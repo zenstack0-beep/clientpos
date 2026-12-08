@@ -8,7 +8,7 @@ Mode: both
 
 ## Local start
 
-Run npm install, then npm start for the Electron application. Run npm run build:customer to prepare the web application. Configure a customer-owned Vercel project and independent MongoDB cluster before online deployment.
+Run npm install, then npm start for the Electron application. Run npm run build:customer to prepare the web application. Configure a customer-owned Vercel project and independent MongoDB cluster before online deployment. The Vercel environment needs `MONGODB_URI`, `MONGODB_DB`, `MONGODB_EXPECTED_CLUSTER_HOST`, and a unique `POS_SESSION_SECRET` of at least 32 characters. Keep these values out of source control.
 
 ## Product license and signing keys
 
