@@ -180,11 +180,12 @@ function validateProtectedPricing(previous = {}, next = {}, role = '') {
   return '';
 }
 module.exports = async (req,res) => {
-  const s = authorized(req,res); if (!s) return;
   try {
-    // Keep the snapshot, user, and entitlement reads scoped to this tenant.
+    const s = authorized(req,res); if (!s) return;
+    // This customer installation has one fixed shop scope for all online data.
     const database = await db({ fast: true });
     const tid = tenantId(s), users = database.collection('users'), state = database.collection('pos_state');
+    if (tid !== 'main') return json(res,403,{error:'This session does not belong to this POS',code:'SHOP_MISMATCH'});
     const isGet = req.method === 'GET', metaOnly = isGet && req.query?.meta === '1';
     // Independent reads run together instead of one after another. The 2-second
     // sync probe uses ?meta=1, which reads only the revision, not the whole shop.
@@ -252,5 +253,5 @@ module.exports = async (req,res) => {
       return json(res,200,{revision:baseRevision + 1});
     }
     return json(res,405,{error:'Method not allowed'});
-  } catch(e) { console.error('POS data failure:',e.message); return json(res,500,{error:describeDbError(e) || 'Could not sync POS data'}); }
+  } catch(e) { const dbMessage = describeDbError(e); console.error('POS data failure:',e.message); return json(res,e.statusCode || (dbMessage ? 503 : 500),{error:e.publicMessage || dbMessage || 'Could not sync POS data'}); }
 };

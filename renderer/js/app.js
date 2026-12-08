@@ -176,11 +176,11 @@ ${[['business', 'Business name', s.business], ['phone', 'Phone', s.phone], ['add
     await flush(); if (window.posApi) licenseInfo = await window.posApi.startLicense(); loginScreen(); toast('Setup complete. Your 24-hour trial has started.'); };
 }
 
-let liveSetupRequired = null, liveRegistrationOpen = false, liveTenant = null, liveSiteLogo = '';
+let liveSetupRequired = null, liveShop = null, liveSiteLogo = '';
 const effectiveLogo = () => S().logoData || liveSiteLogo;
-function applyTenantBranding() {
-  if (!liveTenant?.branding || !db?.settings) return;
-  const branding = liveTenant.branding;
+function applyShopBranding() {
+  if (!liveShop?.branding || !db?.settings) return;
+  const branding = liveShop.branding;
   db.settings.business = branding.business || db.settings.business;
   db.settings.tagline = branding.tagline || db.settings.tagline;
   db.settings.accent = branding.accent || db.settings.accent || defaults().settings.accent;
@@ -193,21 +193,10 @@ function showProcessing(title, message) {
   el.hidden = false;
 }
 function hideProcessing() { const el = document.getElementById('authProcessing'); if (el) el.hidden = true; }
-async function openNewTenant(tenantUrl, handoffToken) {
-  const target = new URL(tenantUrl);
-  if (target.protocol !== 'https:' || !target.hostname) throw new Error('The new POS address is invalid. Please contact support.');
-  target.searchParams.set('handoff', handoffToken);
-  // Registration only succeeds after the tenant record is stored and the
-  // verified wildcard is confirmed, so go straight to its secure handoff.
-  location.replace(target.href);
-}
-const isTenantHost = () => liveTenant ? liveTenant.slug !== 'main' : false;
-
 async function liveSignIn(username, password) {
   const r = await fetchWithTimeout('/api/auth?mode=login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({username,password})});
   const result = await readApiResponse(r, 'Sign-in failed');
-  // The login response includes this tenant's snapshot, avoiding a second
-  // sequential round trip after the password has already been verified.
+  // Login returns the single shop snapshot so sign-in needs one round trip.
   const response = result.data && Number.isInteger(result.revision)
     ? { data: result.data, revision: result.revision }
     : await readApiResponse(await fetchWithTimeout('/api/data',{credentials:'same-origin'}), 'Could not load cloud data');
@@ -217,43 +206,6 @@ async function liveSignIn(username, password) {
   if (conflict) { conflict.remote = JSON.parse(JSON.stringify(db)); conflict.revision = cloudRevision; localStorage.setItem(CLOUD_CONFLICT_KEY, JSON.stringify(conflict)); }
   localStorage.setItem(LS_KEY, JSON.stringify(db));
   me = result.user; licenseInfo=result.license||null; log('login', me.username); shell();
-}
-
-// Network half of the sign-in handoff. It does not touch the screen, so boot() can start it at once, alongside the
-// status check, instead of waiting for it. The handoff reply already carries the signed-in user and licence, so the
-// extra /api/auth call that used to follow it is only a fallback.
-async function fetchLoginHandoff() {
-  const params=new URLSearchParams(location.search), token=params.get('handoff');
-  if(!token)return null;
-  params.delete('handoff');
-  history.replaceState(null,'',location.pathname+(params.size?`?${params}`:'')+location.hash);
-  const r=await fetchWithTimeout('/api/auth?mode=handoff',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({token})});
-  const result=await readApiResponse(r,'Sign-in could not be completed');
-  let status={authenticated:!!result.user,user:result.user,license:result.license,siteBranding:result.siteBranding};
-  if(result.data && Number.isInteger(result.revision))return {status,response:{data:result.data,revision:result.revision}};
-  const cloudRequest=fetchWithTimeout('/api/data',{credentials:'same-origin'});
-  if(!result.user){
-    const signed=await fetchWithTimeout('/api/auth',{credentials:'same-origin',cache:'no-store'});
-    status=await readApiResponse(signed,'Could not load your shop');
-  }
-  if(!status.authenticated||!status.user){cloudRequest.catch(()=>{});throw new Error('Sign-in could not be completed. Please try again.');}
-  const response=await readApiResponse(await cloudRequest,'Could not load cloud data');
-  return {status,response};
-}
-function applyLoginHandoff({status,response}) {
-  cloudRevision=response.revision;cloudBaseData=JSON.parse(JSON.stringify(response.data));cloudMutationId='';db=normalizeData(response.data);
-  const slug=location.hostname.split('.')[0]||'main';
-  liveSiteLogo=status.siteBranding?.logo||'';
-  liveTenant={name:S().business||'POS',slug,branding:{business:S().business||'POS',tagline:S().tagline||'',accent:S().accent||defaults().settings.accent,logo:S().logoData||liveSiteLogo}};
-  liveSetupRequired=false;liveRegistrationOpen=false;window.tenantCreationOnly=false;
-  const favicon=document.getElementById('site-favicon');if(favicon&&status.siteBranding?.favicon)favicon.href=status.siteBranding.favicon;
-  me=status.user;licenseInfo=status.license||null;applyTenantBranding();localStorage.setItem(LS_KEY,JSON.stringify(db));hideProcessing();shell();startCloudPolling();
-}
-async function completeLoginHandoff() {
-  if(!location.search.includes('handoff='))return false;
-  showProcessing('Signing you in…','Opening your shop securely.');
-  applyLoginHandoff(await fetchLoginHandoff());
-  return true;
 }
 
 function startupScreen() {
@@ -274,76 +226,64 @@ function liveStartupError(message) {
 }
 
 function liveAuthScreen(view, opts = {}) {
-  const s = S(), isSetup = view === 'setup', isRegister = view === 'register', mainDomainLogin=!!window.tenantCreationOnly;
-  const tab = (id, label) => `<button type="button" role="tab" aria-selected="${view === id}" data-view="${id}" class="btn ${view === id ? 'btn-p' : ''}" style="flex:1">${label}</button>`;
-  const alertBox = cloudLastError ? `<p class="mut" role="alert" style="font-size:13px">${esc(cloudLastError)} <a href="#" id="liveRetry">Retry</a></p>` : (licenseInfo?.state === 'suspended' || licenseInfo?.state === 'cancelled' || licenseInfo?.state === 'deleted') ? `<p class="mut" role="alert" style="font-size:13px">${esc(licenseInfo.message || 'This shop account is suspended. Contact support.')}</p>` : '';
+  const s = S(), isSetup = view === 'setup';
+  const alertBox = cloudLastError
+    ? `<p class="mut" role="alert" style="font-size:13px">${esc(cloudLastError)} <a href="#" id="liveRetry">Retry</a></p>`
+    : (licenseInfo?.state === 'suspended' || licenseInfo?.state === 'cancelled' || licenseInfo?.state === 'deleted')
+      ? `<p class="mut" role="alert" style="font-size:13px">${esc(licenseInfo.message || 'This POS is suspended. Contact support.')}</p>` : '';
   let panel;
-  if (!isSetup && !isRegister) {
-    panel = `<form id="lf"><input id="lu" type="${mainDomainLogin?'email':'text'}" placeholder="${mainDomainLogin?'Email address':'Username or email'}" autocomplete="username" required><input id="lp" type="password" placeholder="Password" autocomplete="current-password" required><button class="btn btn-p btn-lg" type="submit">${mainDomainLogin?'Sign in to your POS':'Sign in'}</button></form>${mainDomainLogin ? '<p class="mut" style="margin-top:12px;font-size:13px;text-align:center">Enter the email used to create your shop and we’ll open your POS.</p>' : liveSetupRequired ? '<p class="mut" style="margin-top:14px;font-size:13px;text-align:center">No account exists yet. <a href="#" data-view="setup">Create the owner account</a></p>' : liveRegistrationOpen && !isTenantHost() ? '<p class="mut" style="margin-top:14px;font-size:13px;text-align:center">New to this shop? <a href="#" data-view="register">Create an account</a></p>' : ''}`;
-  } else if (isRegister) {
-    panel = `<form id="liveRegister" class="fg"><p class="mut full" style="margin:0;font-size:13px;text-align:center">Create a separate POS shop. Your data and users will be isolated from every other shop.</p><label class="f full"><span>Business name *</span><input name="business" autocomplete="organization" required></label><div class="f full"><span>Your POS address</span><div style="display:flex;align-items:center;gap:0;border:1px solid var(--line,#ddd);border-radius:8px;overflow:hidden"><input name="slug" aria-label="Your POS address" autocomplete="off" required minlength="2" maxlength="49" pattern="[a-z0-9][a-z0-9-]{1,48}" style="min-width:0;flex:1;border:0;border-radius:0"><span id="tenantDomain" style="padding:10px 12px;background:var(--bg2,#f4f4f4);white-space:nowrap">Loading domain…</span></div><small id="slugAvailability" class="mut">Your POS address will be based on your business name.</small></div><label class="f full"><span>Owner name *</span><input name="name" autocomplete="name" required></label><label class="f full"><span>Contact number *</span><input name="phone" type="tel" autocomplete="tel" required maxlength="40" pattern="[+0-9() .-]{5,40}" title="Enter a valid contact number"></label><label class="f full"><span>Email address *</span><input name="email" type="email" autocomplete="email" required></label><label class="f"><span>Password * <small>(at least 10 characters)</small></span><input name="password" type="password" autocomplete="new-password" required minlength="10"></label><label class="f"><span>Repeat password *</span><input name="password2" type="password" autocomplete="new-password" required minlength="10"></label><button class="btn btn-p btn-lg full" type="submit">Create shop</button></form>`;
+  if (!isSetup) {
+    panel = `<form id="lf"><input id="lu" type="text" placeholder="Username" autocomplete="username" required><input id="lp" type="password" placeholder="Password" autocomplete="current-password" required><button class="btn btn-p btn-lg" type="submit">Sign in</button></form>`;
   } else if (liveSetupRequired === false) {
-    // If an old link or stale UI state opens setup after initialization, show
-    // the normal sign-in choice instead of a dead-end owner setup message.
     liveAuthScreen('login', { animate: true });
     return;
   } else {
     panel = `<form id="liveSetup" class="fg">
-<p class="mut full" style="margin:0;font-size:13px;text-align:center">Create the owner account for your shop. You only do this once.</p>
-<label class="f full"><span>Shop name *</span><input name="business" value="${esc(s.business)}" required></label>
+<p class="mut full" style="margin:0;font-size:13px;text-align:center">Create the owner account for this POS. You only do this once.</p>
+<label class="f full"><span>Business name *</span><input name="business" value="${esc(s.business)}" required></label>
 <label class="f"><span>Your name *</span><input name="name" autocomplete="name" required></label><label class="f"><span>Choose a username *</span><input name="username" autocomplete="username" required minlength="3"></label>
 <label class="f"><span>Choose a password * <small>(at least 10 characters)</small></span><input name="password" type="password" autocomplete="new-password" required minlength="10"></label><label class="f"><span>Type the password again *</span><input name="password2" type="password" autocomplete="new-password" required minlength="10"></label>
-<details class="full"><summary class="mut" style="cursor:pointer;font-size:13px">More shop details (optional)</summary><div class="fg" style="margin-top:8px">${[['phone', 'Phone', s.phone], ['currency', 'Currency symbol', s.currency], ['address', 'Address', s.address]].map(([k, l, v]) => `<label class="f ${k === 'address' ? 'full' : ''}"><span>${l}</span><input name="${k}" value="${esc(v)}"></label>`).join('')}</div></details>
+<details class="full"><summary class="mut" style="cursor:pointer;font-size:13px">More business details (optional)</summary><div class="fg" style="margin-top:8px">${[['phone', 'Phone', s.phone], ['currency', 'Currency symbol', s.currency], ['address', 'Address', s.address]].map(([k, l, v]) => `<label class="f ${k === 'address' ? 'full' : ''}"><span>${l}</span><input name="${k}" value="${esc(v)}"></label>`).join('')}</div></details>
 <button class="btn btn-p btn-lg full" type="submit">Create & start</button></form>`;
   }
-  const tenantHost = isTenantHost(), showAuthTabs = liveRegistrationOpen && !tenantHost && !isSetup;
-  $('#app').innerHTML = `<div class="login"><div class="card" style="width:min(480px,100%)"><div style="text-align:center"><img ${(s.logoData||liveSiteLogo) ? `src="${esc(s.logoData||liveSiteLogo)}"` : ''} alt="Business logo"><h2 style="margin:4px 0">${esc(mainDomainLogin?'Welcome back':s.business || liveTenant?.branding?.business || 'POS')}</h2><p class="mut">${esc(mainDomainLogin?'Sign in to your shop POS':s.tagline || liveTenant?.branding?.tagline || '')}</p></div>${alertBox}${showAuthTabs ? `<div role="tablist" style="display:flex;gap:6px;margin:12px 0">${tab('login', 'Sign in')}${tab('register', 'Create POS')}</div>` : ''}<div id="liveAuthPanel" style="text-align:left">${panel}</div></div></div>`;
+  $('#app').innerHTML = `<div class="login"><div class="card" style="width:min(480px,100%)"><div style="text-align:center"><img ${(s.logoData||liveSiteLogo) ? `src="${esc(s.logoData||liveSiteLogo)}"` : ''} alt="Business logo"><h2 style="margin:4px 0">${esc(s.business || liveShop?.branding?.business || 'RetailPro POS')}</h2><p class="mut">${esc(s.tagline || liveShop?.branding?.tagline || '')}</p></div>${alertBox}<div id="liveAuthPanel" style="text-align:left">${panel}</div></div></div>`;
 
-  document.querySelectorAll('#app [data-view]').forEach(el => { el.onclick = ev => { ev.preventDefault(); if (el.dataset.view !== view || el.tagName === 'A') liveAuthScreen(el.dataset.view, { animate: true }); }; });
-  const retry = $('#liveRetry'); if (retry) retry.onclick = ev => { ev.preventDefault(); location.reload(); };
+  const retry = $('#liveRetry');
+  if (retry) retry.onclick = ev => { ev.preventDefault(); location.reload(); };
   if (opts.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) $('#liveAuthPanel').animate?.([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
 
-  if (!isSetup && !isRegister) {
+  if (!isSetup) {
     if (opts.username) { $('#lu').value = opts.username; $('#lp').focus(); } else $('#lu').focus();
-    $('#lf').onsubmit = async e => { e.preventDefault();
-      const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; showProcessing('Signing you in…','Connecting to your shop and loading its latest data.');
-      try {
-        const username=$('#lu').value.trim().toLowerCase(),password=$('#lp').value;
-        if(mainDomainLogin){const r=await fetchWithTimeout('/api/auth?mode=login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({username,password})}),d=await readApiResponse(r,'Sign-in failed');if(!d.tenantUrl)throw new Error('We couldn’t open your shop. Please try again.');showProcessing('Your POS is ready','Opening your shop securely…');location.assign(d.tenantUrl);return;}
-        await liveSignIn(username,password);
-      }
-      catch (err) { hideProcessing(); toast(err.message || 'Live sign-in failed', 'err'); btn.disabled = false; }
+    $('#lf').onsubmit = async e => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true;
+      showProcessing('Signing you in…', 'Connecting to your POS and loading its latest data.');
+      try { await liveSignIn($('#lu').value.trim().toLowerCase(), $('#lp').value); }
+      catch (err) { hideProcessing(); toast(err.message || 'Sign-in failed', 'err'); btn.disabled = false; }
     };
-  } else if (isRegister && $('#liveRegister')) {
-    const f=$('#liveRegister').elements, availability=$('#slugAvailability'), slugInput=f.namedItem('slug');
-    const showDomain=d=>{const domain=d.displayDomain||d.subdomain?.split('.').slice(1).join('.')||'';if(domain)$('#tenantDomain').textContent=`.${domain}`;};
-    fetch('/api/auth?mode=slug&value=shopzen',{cache:'no-store'}).then(r=>r.json()).then(showDomain).catch(()=>{});
-    const slugify=value=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,49).replace(/-+$/g,'');
-    let timer, manuallyEdited=false;
-    const checkSlug=async()=>{const slug=slugInput.value.trim().toLowerCase();if(!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug)){availability.textContent=slug?'Use 2–49 lowercase letters, numbers, and dashes.':'Enter a business name to create your POS address.';return;}availability.textContent='Checking shop address…';try{const r=await fetch(`/api/auth?mode=slug&value=${encodeURIComponent(slug)}`),d=await r.json();if(slug!==slugInput.value.trim().toLowerCase())return;showDomain(d);const host=d.subdomain||'';availability.textContent=!d.subdomain?'This Vercel address cannot host shop subdomains. Configure a custom root domain with wildcard DNS and TLS to enable shop creation.':d.valid?(d.available?`${host} is available`:`${host} is already taken`):'Use 2–49 lowercase letters, numbers, and dashes.';}catch{availability.textContent='Could not check this POS address. It will be checked again when you create the shop.';}};
-    const scheduleCheck=()=>{clearTimeout(timer);timer=setTimeout(checkSlug,250);};
-    f.business.addEventListener('input',()=>{if(!manuallyEdited){slugInput.value=slugify(f.business.value);scheduleCheck();}});
-    slugInput.addEventListener('input',()=>{manuallyEdited=true;slugInput.value=slugify(slugInput.value);scheduleCheck();});
-    f.business.focus();
-    $('#liveRegister').onsubmit = async e => { e.preventDefault(); const btn=e.target.querySelector('button[type=submit]'); if(!e.target.reportValidity())return; if(f.password.value!==f.password2.value)return toast('Passwords do not match','err'); const email=f.email.value.trim().toLowerCase(),slug=slugInput.value.trim().toLowerCase(); if(!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug))return toast('Enter a valid POS address with at least 2 letters, numbers, or dashes','err');btn.disabled=true; showProcessing('Creating your POS…','Creating your shop and secure address. Usually just a few seconds.'); try {const r=await fetch('/api/auth?mode=register',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({business:f.business.value.trim(),slug,name:f.name.value.trim(),phone:f.phone.value.trim(),email,password:f.password.value})}); const d=await readApiResponse(r,'Shop creation failed'); if(!d.tenantUrl||!d.handoffToken)throw Error('Shop created, but secure sign-in could not be prepared. Contact support.'); showProcessing('Your shop is coming online','Opening your new POS securely…'); await openNewTenant(d.tenantUrl,d.handoffToken); } catch(err) { hideProcessing(); toast(err.message||'Shop creation failed','err'); btn.disabled=false; } };
-  } else if ($('#liveSetup')) {
-    $('#liveSetup').elements.business.focus();
-    $('#liveSetup').onsubmit = async e => { e.preventDefault(); const f = e.target.elements, btn = e.target.querySelector('button[type=submit]');
-      if (f.password.value !== f.password2.value) return toast('Passwords do not match', 'err');
-      const un = f.username.value.trim().toLowerCase();
-      if (!/^[a-z0-9._-]{3,40}$/.test(un)) return toast('Username must be 3-40 characters: letters, digits, dot, dash or underscore', 'err');
-      const body = { business: f.business.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), currency: f.currency.value.trim(), name: f.name.value.trim(), username: un, password: f.password.value };
-      btn.disabled = true; showProcessing('Creating your account…','Saving your owner account and preparing the shop.');
-      try {
-        const r = await fetch('/api/auth?mode=setup',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});
-        await readApiResponse(r, 'Setup failed');
-        hideProcessing(); liveSetupRequired = false; toast('Owner account created. Sign in to start.'); liveAuthScreen('login', { animate: true, username: un });
-      } catch (err) {
-        if (/already complete/i.test(err.message || '')) { liveSetupRequired = false; toast('This shop is already set up. Please sign in.'); liveAuthScreen('login', { animate: true }); return; }
-        hideProcessing(); toast(err.message || 'Setup failed', 'err'); btn.disabled = false;
-      }
-    };
+    return;
   }
+
+  $('#liveSetup').elements.business.focus();
+  $('#liveSetup').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target.elements, btn = e.target.querySelector('button[type=submit]');
+    if (f.password.value !== f.password2.value) return toast('Passwords do not match', 'err');
+    const un = f.username.value.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,40}$/.test(un)) return toast('Username must be 3-40 characters: letters, digits, dot, dash or underscore', 'err');
+    const body = { business: f.business.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), currency: f.currency.value.trim(), name: f.name.value.trim(), username: un, password: f.password.value };
+    btn.disabled = true;
+    showProcessing('Creating your account…', 'Saving the owner account for this POS.');
+    try {
+      const r = await fetch('/api/auth?mode=setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
+      await readApiResponse(r, 'Setup failed');
+      hideProcessing(); liveSetupRequired = false; toast('Owner account created. Sign in to start.'); liveAuthScreen('login', { animate: true, username: un });
+    } catch (err) {
+      if (/already complete/i.test(err.message || '')) { liveSetupRequired = false; toast('This POS is already set up. Please sign in.'); liveAuthScreen('login', { animate: true }); return; }
+      hideProcessing(); toast(err.message || 'Setup failed', 'err'); btn.disabled = false;
+    }
+  };
 }
 
 function liveSetupScreen() { liveAuthScreen('setup'); }
@@ -364,10 +304,9 @@ document.addEventListener('keydown', e => {
 
 (async function boot() {
   if (LIVE_WEB) {
-    // Do not show a sign-in form until this host and any saved session have
-    // been checked. In particular, an unknown tenant host must not look valid.
+    // Do not show a sign-in form until the saved session has been checked.
     db = defaults();
-    // Use this tenant's last local snapshot immediately for a warm start. It
+    // Use this shop's last local snapshot immediately for a warm start. It
     // remains provisional until the server confirms the session and revision.
     try {
       const cached = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
@@ -377,57 +316,35 @@ document.addEventListener('keydown', e => {
       }
     } catch (_) { db = defaults(); }
     startupScreen();
-    // Start the tenant snapshot request immediately, even on a new device, so
-    // authenticated startup can load it alongside status and session checks.
-    let hasHandoff = location.search.includes('handoff=');
-    let handoffPromise = null, dataPromise = null;
-    if (hasHandoff) { handoffPromise = fetchLoginHandoff(); handoffPromise.catch(() => {}); }
-    else { dataPromise = fetchWithTimeout('/api/data',{credentials:'same-origin'}); dataPromise.catch(() => {}); }
-    if (hasHandoff) {
-      try {
-        showProcessing('Signing you in…','Opening your shop securely.');
-        applyLoginHandoff(await handoffPromise);
-        startupReady = true; window.updateUi?.start(); return;
-      } catch (err) {
-        hideProcessing(); cloudLastError = err.message || 'Sign-in could not be completed. Please try again.';
-        hasHandoff = false;
-      }
-    }
-    // Web local storage is a cache only; cloud data below is authoritative.
+    const dataPromise = fetchWithTimeout('/api/data', { credentials: 'same-origin' });
+    dataPromise.catch(() => {});
     let status, setup, signed;
     try {
       [status, signed] = await Promise.all([
-        fetchWithTimeout('/api/auth?mode=status',{credentials:'same-origin'}),
-        hasHandoff ? null : fetchWithTimeout('/api/auth',{credentials:'same-origin'})
+        fetchWithTimeout('/api/auth?mode=status', { credentials: 'same-origin' }),
+        fetchWithTimeout('/api/auth', { credentials: 'same-origin' })
       ]);
       const responses = await Promise.all([
-        readApiResponse(status, 'Could not check live account setup'),
-        signed ? readApiResponse(signed, 'Could not check sign-in status') : { authenticated: false }
+        readApiResponse(status, 'Could not check POS setup'),
+        readApiResponse(signed, 'Could not check sign-in status')
       ]);
       setup = responses[0]; signed = responses[1];
     } catch (err) {
       cloudLastError = `Could not connect to the live account service. ${err.message || ''}`.trim();
       db = defaults(); liveStartupError(cloudLastError); window.updateUi?.start(); return;
     }
-    if (!setup.setupRequired && !setup.tenant && !setup.tenantCreationOnly && location.hostname.split('.').length > 2) {
-      cloudLastError = 'This shop address is not configured. Check the subdomain and try again.';
-      db = defaults(); loginScreen(); window.updateUi?.start(); return;
-    }
-    liveSetupRequired = !!setup.setupRequired; liveRegistrationOpen=!!setup.registrationOpen; liveTenant=setup.tenant||null; liveSiteLogo=setup.siteBranding?.logo||''; window.tenantCreationOnly=!!setup.tenantCreationOnly;
-    const favicon=document.getElementById('site-favicon'); if(favicon&&setup.siteBranding?.favicon)favicon.href=setup.siteBranding.favicon;
-    if (setup.tenantCreationOnly) {
-      db = normalizeData(defaults()); liveAuthScreen('login'); startupReady = true; window.updateUi?.start(); return;
-    }
-    applyTenantBranding();
+    liveSetupRequired = !!setup.setupRequired; liveShop = setup.shop || null; liveSiteLogo = setup.siteBranding?.logo || '';
+    const favicon = document.getElementById('site-favicon'); if (favicon && setup.siteBranding?.favicon) favicon.href = setup.siteBranding.favicon;
+    applyShopBranding();
     licenseInfo=signed.license||setup.license||null;
     if (setup.setupRequired && !signed.authenticated) { liveSetupScreen(); window.updateUi?.start(); return; }
     if (signed.authenticated) {
-      const cloud=dataPromise ? await dataPromise : await fetchWithTimeout('/api/data',{credentials:'same-origin'}), response=await readApiResponse(cloud, 'Could not load cloud data');
+      const cloud=await dataPromise, response=await readApiResponse(cloud, 'Could not load cloud data');
       if (!response.data || typeof response.data !== 'object' || Array.isArray(response.data)) throw new Error('The shop data is missing or invalid. Contact support to restore this shop.');
       cloudRevision=response.revision; cloudBaseData=JSON.parse(JSON.stringify(response.data)); cloudMutationId=''; db=normalizeData(response.data);
-      applyTenantBranding();
+      applyShopBranding();
       const cached=JSON.parse(localStorage.getItem(LS_KEY)||'null'),pending=JSON.parse(localStorage.getItem(LS_KEY+':pending')||'null');
-      if(pending && pending.revision===cloudRevision && cached){db=cached;cloudMutationId=pending.mutationId||uid();applyTenantBranding();}
+      if(pending && pending.revision===cloudRevision && cached){db=cached;cloudMutationId=pending.mutationId||uid();applyShopBranding();}
       else {localStorage.removeItem(LS_KEY+':pending');localStorage.setItem(LS_KEY,JSON.stringify(db));}
       applyTheme();
       me=signed.user; licenseInfo=signed.license||null; shell(); startCloudPolling(); if(cloudMutationId)queueCloudSync();

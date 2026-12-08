@@ -7,7 +7,16 @@ const json = (res, status, body, headers = {}) => {
   res.statusCode = status;
   res.end(JSON.stringify(body));
 };
-const key = () => { if (!process.env.POS_SESSION_SECRET || process.env.POS_SESSION_SECRET.length < 32) throw new Error('POS_SESSION_SECRET is not configured'); return process.env.POS_SESSION_SECRET; };
+const key = () => {
+  const uri = String(process.env.MONGODB_URI || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  if (!uri || uri.length < 32) {
+    const error = new Error('MongoDB is not configured for POS sessions');
+    error.statusCode = 503;
+    error.publicMessage = 'MongoDB is not configured: set MONGODB_URI for this deployment.';
+    throw error;
+  }
+  return crypto.createHash('sha256').update('retailpro-pos-session-v1\0').update(uri).digest();
+};
 function sign(value) { return crypto.createHmac('sha256', key()).update(value).digest('base64url'); }
 function cookie(req) { const item = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(COOKIE + '=')); return item ? decodeURIComponent(item.slice(COOKIE.length + 1)) : ''; }
 function session(req) {

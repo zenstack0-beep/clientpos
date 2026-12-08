@@ -8,7 +8,9 @@ Mode: both
 
 ## Local start
 
-Run npm install, then npm start for the Electron application. Run npm run build:customer to prepare the web application. Configure a customer-owned Vercel project and independent MongoDB cluster before online deployment. The Vercel environment needs `MONGODB_URI`, `MONGODB_DB`, `MONGODB_EXPECTED_CLUSTER_HOST`, and a unique `POS_SESSION_SECRET` of at least 32 characters. Keep these values out of source control.
+Run `npm install`, then `npm start` for the Electron application. To preview the web UI in a local browser, run `npm run build:customer` and `python3 -m http.server 8000 --bind 127.0.0.1 --directory public`, then open `http://127.0.0.1:8000`. Stop the preview with Ctrl+C. Localhost intentionally uses the offline/local POS mode; this static preview does not run the Vercel API routes.
+
+Configure this single-shop POS in its customer-owned Vercel project and MongoDB cluster before online use. The only required server environment variable is `MONGODB_URI`; the database name and allowed cluster are fixed by `product.config.json`. Session cookies are signed with a key derived from the private MongoDB URI, so no separate session-secret setting is needed. Keep the URI out of source control.
 
 ## Product license and signing keys
 

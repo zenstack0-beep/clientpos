@@ -31,7 +31,7 @@
   "database": {
     "provider": "mongodb",
     "databaseName": "retailpro_db",
-    "connectionSecretReference": "RETAILPRO_MONGODB_URI",
+    "connectionSecretReference": "MONGODB_URI",
     "expectedClusterHost": "cluster0.1evmb27.mongodb.net"
   },
   "licensing": {
