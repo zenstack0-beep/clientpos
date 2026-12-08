@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "customerId": "customer-002",
+  "productId": "retailpro",
+  "slug": "retailpro",
+  "customerName": "RetailPro Solutions",
+  "companyName": "RetailPro Solutions",
+  "productName": "RetailPro POS",
+  "businessCategory": "Retail & Wholesale",
+  "applicationType": "both",
+  "appId": "com.zenstack360.retailpro",
+  "applicationVersion": "1.0.0",
+  "baseTemplateVersion": "1.4.4-sanitized.2",
+  "online": {
+    "enabled": true,
+    "publicUrl": "https://retailpro.zenstack360.com",
+    "apiBaseUrl": "https://retailpro.zenstack360.com/api"
+  },
+  "offline": {
+    "enabled": true,
+    "dataDirectory": "retailpro",
+    "releaseChannel": "stable"
+  },
+  "updates": {
+    "manifestUrl": "https://retailpro.zenstack360.com/updates/latest.json"
+  },
+  "deployment": {
+    "provider": "vercel",
+    "projectName": "retailpro-live"
+  },
+  "database": {
+    "provider": "mongodb",
+    "databaseName": "retailpro_db",
+    "connectionSecretReference": "RETAILPRO_MONGODB_URI",
+    "expectedClusterHost": "cluster0.1evmb27.mongodb.net"
+  },
+  "licensing": {
+    "mode": "signed-offline",
+    "issuer": "ZenStack360 POS Studio",
+    "productId": "retailpro"
+  },
+  "branding": {
+    "primaryColor": "#2563eb",
+    "secondaryColor": "#172033",
+    "logo": "",
+    "icon": "",
+    "currency": "LKR",
+    "language": "en",
+    "timeZone": "Asia/Colombo"
+  },
+  "customFeatures": [],
+  "requirements": "",
+  "security": {
+    "allowedUpdateHosts": [
+      "retailpro.zenstack360.com"
+    ],
+    "protectedMongoHostsReference": "POS_STUDIO_BLOCKED_MONGO_HOSTS",
+    "offlineRecoveryKeyHash": "be868dddf83b37b1add033877eed4cb9bb8ebc2356f4aa8a71cac5354fd59c31"
+  }
+}

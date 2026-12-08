@@ -1,0 +1,64 @@
+{
+  "name": "retailpro",
+  "version": "1.0.0",
+  "description": "RetailPro POS customer POS application",
+  "main": "main.js",
+  "scripts": {
+    "start": "node launch.js",
+    "test": "node --test",
+    "build:customer": "node scripts/build-customer.js",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac dmg --arm64 && electron-builder --mac dmg --x64",
+    "dist:mac:x64": "electron-builder --mac dmg --x64",
+    "db:init": "node --env-file=.env.local scripts/db-init.js",
+    "build:desktop": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^24.13.3",
+    "electron-reload": "^2.0.0-alpha.1"
+  },
+  "dependencies": {
+    "@vercel/functions": "^2.2.13",
+    "mongodb": "^6.12.0"
+  },
+  "build": {
+    "appId": "com.zenstack360.retailpro",
+    "productName": "RetailPro POS",
+    "files": [
+      "main.js",
+      "preload.js",
+      "customer-preload.js",
+      "updater.js",
+      "renderer/**/*",
+      "product.config.json",
+      "product-security.js",
+      "license-public.pem",
+      "update-public.pem"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "The-Smart-POS-Setup-${version}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "artifactName": "The-Smart-POS-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "artifactName": "retailpro-Setup-${version}.${ext}"
+  },
+  "uiMinShell": "1.4.2"
+}
