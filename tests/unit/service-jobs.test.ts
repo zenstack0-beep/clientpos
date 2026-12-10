@@ -3,7 +3,7 @@ import type { ClientSession, Db } from 'mongodb';
 import { serviceJobCreateSchema, serviceJobUpdateSchema } from '@/lib/validation/service';
 import { applyServiceJobCommand } from '@/modules/service/jobs';
 
-type CollectionName = 'divisions' | 'customers' | 'users' | 'service_jobs' | 'service_job_events';
+type CollectionName = 'divisions' | 'customers' | 'users' | 'service_locations' | 'service_jobs' | 'service_job_events';
 type State = Record<CollectionName, Array<Record<string, unknown>>>;
 
 function matches(row: Record<string, unknown>, filter: Record<string, unknown>) {
@@ -49,7 +49,7 @@ function emptyState(): State {
   return {
     divisions: [{ id: 'aquarium-service', active: true }],
     customers: [{ id: customerId, name: 'Harbour Hotel', phone: '011 555 0101', active: true }],
-    users: [serviceTechnician], service_jobs: [], service_job_events: []
+    users: [serviceTechnician], service_locations: [], service_jobs: [], service_job_events: []
   };
 }
 
@@ -84,6 +84,19 @@ describe('aquarium service job workflow', () => {
     expect(state.service_jobs).toHaveLength(1);
     expect(state.service_job_events).toHaveLength(1);
     expect(state.service_job_events[0]).toMatchObject({ eventType: 'created', createdByUserId: owner.id, assignedTechnicianId: technicianId });
+  });
+
+  it('links an active saved customer site and snapshots its authoritative address', async () => {
+    const state = emptyState();
+    const locationId = 'f27ea302-4614-40a7-a15b-52a2e690f014';
+    state.service_locations.push({ id: locationId, customerId, name: 'Aquarium lobby', address: '20 Galle Road, Colombo', active: true });
+    const database = fakeDatabase(state);
+    const command = serviceJobCreateSchema.parse({ ...createCommand(), serviceLocationId: locationId, serviceLocationName: 'Tampered label', serviceAddress: 'Old address' });
+    const result = await applyServiceJobCommand(database, {} as ClientSession, owner, command);
+    expect(result).toMatchObject({ job: { serviceLocationId: locationId, serviceLocationName: 'Aquarium lobby', serviceAddress: '20 Galle Road, Colombo' } });
+
+    const mismatch = serviceJobCreateSchema.parse({ ...createCommand(), jobId: 'f27ea302-4614-40a7-a15b-52a2e690f015', eventId: 'f27ea302-4614-40a7-a15b-52a2e690f016', serviceLocationId: 'f27ea302-4614-40a7-a15b-52a2e690f017' });
+    await expect(applyServiceJobCommand(database, {} as ClientSession, owner, mismatch)).rejects.toThrow('SERVICE_LOCATION_UNAVAILABLE');
   });
 
   it('records checklist and notes, requires completion, and rejects stale revisions', async () => {

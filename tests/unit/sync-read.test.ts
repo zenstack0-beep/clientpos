@@ -25,8 +25,8 @@ describe('synchronization read authorization', () => {
     const reader = parseSyncReader({ id: 'technician-1', role: 'service_technician' });
     const plan = await getSyncReadPlan(database(), reader);
     const jobs = plan.find(policy => policy.collection === 'service_jobs')!;
-    const base = { id: 'job-1', jobNumber: 'SJ-1', divisionId: 'aquarium-service', assignedTechnicianId: 'technician-1', revision: 1, updatedAt: new Date() };
-    expect(projectSyncEntity(jobs, base, reader, 1)).not.toBeNull();
+    const base = { id: 'job-1', jobNumber: 'SJ-1', divisionId: 'aquarium-service', serviceLocationId: 'location-1', assignedTechnicianId: 'technician-1', revision: 1, updatedAt: new Date() };
+    expect(projectSyncEntity(jobs, base, reader, 1)?.data).toMatchObject({ serviceLocationId: 'location-1' });
     expect(projectSyncEntity(jobs, { ...base, assignedTechnicianId: 'technician-2' }, reader, 1)).toBeNull();
     const events = plan.find(policy => policy.collection === 'service_job_events')!;
     expect(projectSyncEntity(events, { id: 'event-1', jobId: 'job-1', divisionId: 'aquarium-service', assignedTechnicianId: 'technician-2' }, reader, 1)).toBeNull();

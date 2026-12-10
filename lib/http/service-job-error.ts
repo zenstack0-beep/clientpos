@@ -6,6 +6,7 @@ export function serviceJobError(error: unknown) {
     SERVICE_NOT_AUTHORIZED: ['You do not have permission to manage service jobs.', 403],
     SERVICE_DIVISION_UNAVAILABLE: ['The Aquarium Service division is unavailable.', 409],
     SERVICE_CUSTOMER_UNAVAILABLE: ['Choose an active customer.', 409],
+    SERVICE_LOCATION_UNAVAILABLE: ['Choose an active saved service location for this customer.', 409],
     SERVICE_TECHNICIAN_UNAVAILABLE: ['Choose an active service employee.', 409],
     SERVICE_ASSIGNMENT_FORBIDDEN: ['Technicians can only assign jobs to themselves.', 403],
     SERVICE_JOB_UNAVAILABLE: ['This service job is unavailable to your account.', 404],
@@ -20,7 +21,7 @@ export function serviceJobError(error: unknown) {
     SERVICE_CHECKLIST_ITEM_UNAVAILABLE: ['The checklist changed. Reload the job before updating it.', 409],
     SERVICE_JOB_NO_CHANGE: ['Make a change before saving the job.', 400]
   };
-  if (errors[message]) return NextResponse.json({ error: errors[message][0] }, { status: errors[message][1] });
-  if ((error as { code?: number })?.code === 11000) return NextResponse.json({ error: 'A matching service job or history event already exists.' }, { status: 409 });
-  return NextResponse.json({ error: 'Service job could not be saved.' }, { status: 500 });
+  if (errors[message]) return NextResponse.json({ error: errors[message][0] }, { status: errors[message][1], headers: { 'Cache-Control': 'no-store' } });
+  if ((error as { code?: number })?.code === 11000) return NextResponse.json({ error: 'A matching service job or history event already exists.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ error: 'Service job could not be saved.' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
 }

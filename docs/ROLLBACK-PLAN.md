@@ -24,6 +24,8 @@ Migration 0018 is additive: it creates unique and lookup indexes for `service_jo
 
 Migration 0019 is additive: it creates indexes for `service_locations`, `service_location_events`, `service_contracts`, and `service_contract_events`, then records migration history. It does not create or rewrite customer, location, or contract data. If application code is rolled back, retain all site/agreement snapshots, immutable events, and indexes; disable further location/contract writes in application code. Do not delete sites, agreements, event history, or customers automatically. Contract records contain fee and billing terms but do not post invoices or balances. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
 
+Migration 0020 adds a service-job index on saved site, scheduled time, and status; it does not alter existing jobs or snapshots. If application code is rolled back, retain the optional site IDs and site snapshots on created jobs and keep the index/history. Do not clear site IDs or rewrite saved work-order details automatically. The migration is backup-gated and has not been run against any database.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

@@ -6,7 +6,7 @@ import type { ServiceJobCommand, ServiceJobCreate, ServiceJobStatus, ServiceJobU
 type Actor = { id: string; name: string; role: string };
 export type ServiceJobRecord = {
   id: string; jobNumber: string; divisionId: 'aquarium-service'; customerId: string; customerName: string; customerPhone: string;
-  serviceLocationName: string; serviceAddress: string; serviceType: string; scheduledAt?: Date | null;
+  serviceLocationId?: string; serviceLocationName: string; serviceAddress: string; serviceType: string; scheduledAt?: Date | null;
   assignedTechnicianId?: string | null; assignedTechnicianName?: string | null; description: string;
   checklist: Array<{ id: string; label: string; completed: boolean; completedAt: Date | null; completedByUserId: string | null }>;
   status: ServiceJobStatus; latestNote?: string; latestNoteAt?: Date; customerAcknowledgement?: { name: string; acknowledgedAt: Date; recordedByUserId: string };
@@ -61,6 +61,9 @@ async function createJob(database: Db, session: ClientSession, actor: Actor, com
   const customer = await database.collection<{ id: string; name: string; phone?: string; active: boolean }>('customers')
     .findOne({ id: command.customerId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, phone: 1, active: 1 } });
   if (!customer) throw new Error('SERVICE_CUSTOMER_UNAVAILABLE');
+  const location = command.serviceLocationId ? await database.collection<{ id: string; customerId: string; name: string; address: string; active: boolean }>('service_locations')
+    .findOne({ id: command.serviceLocationId, customerId: customer.id, active: true }, { session, projection: { _id: 0, id: 1, customerId: 1, name: 1, address: 1, active: 1 } }) : null;
+  if (command.serviceLocationId && !location) throw new Error('SERVICE_LOCATION_UNAVAILABLE');
   const technician = await assignedUser(database, session, command.assignedTechnicianId);
   if (actor.role === 'service_technician' && command.assignedTechnicianId !== actor.id) throw new Error('SERVICE_ASSIGNMENT_FORBIDDEN');
 
@@ -70,7 +73,8 @@ async function createJob(database: Db, session: ClientSession, actor: Actor, com
   const job: ServiceJobRecord = {
     id: command.jobId, jobNumber: jobNumber(command.jobId), divisionId: command.divisionId,
     customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || '',
-    serviceLocationName: command.serviceLocationName, serviceAddress: command.serviceAddress, serviceType: command.serviceType,
+    ...(location ? { serviceLocationId: location.id } : {}),
+    serviceLocationName: location?.name || command.serviceLocationName, serviceAddress: location?.address || command.serviceAddress, serviceType: command.serviceType,
     ...(command.scheduledAt ? { scheduledAt: new Date(command.scheduledAt) } : {}),
     ...(technician ? { assignedTechnicianId: technician.id, assignedTechnicianName: technician.name } : {}),
     description: command.description,

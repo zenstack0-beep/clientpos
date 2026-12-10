@@ -465,9 +465,46 @@ Job writes and append-only event history share a MongoDB transaction. Migration 
 - `docs/REQUIREMENTS-TRACEABILITY.md`
 - `docs/ROLLBACK-PLAN.md`
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
 - `docs/USER-GUIDE.md`
 - `migrations/README.md`
 - `package.json`
 - `tests/unit/service-contracts.test.ts`
 
-Locations and contract terms are owner/manager-only online administration; service-job queueing remains the only offline service slice. Contract fee/cadence terms do not create invoices or balances. Migration 0019 is additive and backup-gated for existing databases; no database migration or deployment has been run.
+Locations and contract terms are owner/manager-only online administration; service-job queueing remains the only offline service slice. Jobs can reference a saved site and the server snapshots its current name/address after revalidating the active customer/site relationship. Contract fee/cadence terms do not create invoices or balances. Migrations 0019–0020 are additive and backup-gated for existing databases; no database migration or deployment has been run.
+
+## Aquarium-service job linkage to saved sites (current slice)
+
+### Added
+
+- `migrations/0020-service-job-locations.ts`
+- `scripts/migrate-service-job-locations.mjs`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/service/jobs/route.ts`
+- `app/dashboard/service/page.tsx`
+- `app/dashboard/service/service-workspace.tsx`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/http/service-job-error.ts`
+- `lib/validation/service.ts`
+- `migrations/README.md`
+- `modules/service/jobs.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+- `tests/unit/service-jobs.test.ts`
+- `tests/unit/sync-read.test.ts`
+
+Owner/manager job forms can select an active saved site for a shared customer; field staff still receive only assigned job projections. The site name and address come from current server data, including when the job was queued offline. Migration 0020 adds the site/schedule/status lookup index only and has not been run.

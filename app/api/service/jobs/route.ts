@@ -17,6 +17,7 @@ function originAllowed(request: Request) {
 function publicJob(job: ServiceJobRecord) {
   return {
     id: job.id, divisionId: job.divisionId, jobNumber: job.jobNumber, customerId: job.customerId, customerName: job.customerName, customerPhone: job.customerPhone,
+    ...(job.serviceLocationId ? { serviceLocationId: job.serviceLocationId } : {}),
     serviceLocationName: job.serviceLocationName, serviceAddress: job.serviceAddress, serviceType: job.serviceType,
     ...(job.scheduledAt ? { scheduledAt: job.scheduledAt.toISOString() } : {}),
     ...(job.assignedTechnicianId ? { assignedTechnicianId: job.assignedTechnicianId, assignedTechnicianName: job.assignedTechnicianName } : {}),

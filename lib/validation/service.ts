@@ -10,6 +10,7 @@ export const serviceJobCreateSchema = z.object({
   eventId: uuid,
   divisionId: z.literal('aquarium-service'),
   customerId: uuid,
+  serviceLocationId: uuid.optional(),
   serviceLocationName: z.string().trim().min(2).max(100),
   serviceAddress: z.string().trim().min(4).max(500),
   serviceType: z.string().trim().min(2).max(80),
