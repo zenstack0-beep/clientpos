@@ -4,7 +4,9 @@ import { loginSchema, setupSchema, userCreateSchema, userUpdateSchema, usernameS
 describe('authentication validation', () => {
   it('normalizes usernames and rejects unsupported characters', () => {
     expect(usernameSchema.parse('  Shop.Owner  ')).toBe('shop.owner');
+    expect(usernameSchema.parse(' Admin@Gmail.com ')).toBe('admin@gmail.com');
     expect(usernameSchema.safeParse('shop owner').success).toBe(false);
+    expect(usernameSchema.safeParse('admin@localhost').success).toBe(false);
   });
 
   it('requires a strong password for initial setup', () => {

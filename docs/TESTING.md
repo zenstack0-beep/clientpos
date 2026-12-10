@@ -16,7 +16,7 @@ npm run build -- --webpack
 - `npm test` — passed: 11 files, 32 tests.
 - `npm run build -- --webpack` — passed. Next.js compiled, generated static pages, and produced all configured application and API routes, including `/api/inventory/adjustments` and `/dashboard/inventory/adjustments`.
 
-Unit coverage currently includes authentication and built-in staff role validation, password hashing, permissions, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
+Unit coverage currently includes authentication, email-form usernames, and built-in staff role validation, password hashing, permissions, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
 
 ## Missing acceptance coverage
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const usernameSchema = z.string().trim().toLowerCase().min(3).max(40).regex(/^[a-z0-9._-]+$/);
+export const usernameSchema = z.string().trim().toLowerCase().min(3).max(254).regex(/^[a-z0-9._+-]+(?:@[a-z0-9-]+(?:\.[a-z0-9-]+)+)?$/);
 export const loginSchema = z.object({ username: usernameSchema, password: z.string().min(1).max(256) }).strict();
 export const setupSchema = z.object({
   setupToken: z.string().min(32).max(256),
