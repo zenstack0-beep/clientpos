@@ -121,9 +121,10 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
       } else if (operation.kind === 'product.upsert') {
         const parsed = productSchema.safeParse(operation.payload.record);
         if (!parsed.success) throw new Error('INVALID_PRODUCT');
-        const config = await database.collection<{ _id: string; categories: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session: transaction });
+        const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session: transaction });
         const unit = config?.units.find(row => row.id === parsed.data.unitId);
-        if (!config?.categories.includes(parsed.data.category) || !unit || decimal(parsed.data.minimumStock).decimalPlaces() > unit.precision) throw new Error('INVALID_PRODUCT_CONFIGURATION');
+        const activeCategories = config?.categories.filter(category => !config.inactiveCategories?.includes(category)) || [];
+        if (!activeCategories.includes(parsed.data.category) || !unit || decimal(parsed.data.minimumStock).decimalPlaces() > unit.precision) throw new Error('INVALID_PRODUCT_CONFIGURATION');
         if (decimal(parsed.data.retailPrice).lt(parsed.data.cost) || (parsed.data.wholesalePrice && decimal(parsed.data.wholesalePrice).isPositive() && decimal(parsed.data.wholesalePrice).lt(parsed.data.cost))) throw new Error('INVALID_PRODUCT_PRICING');
         const supplier = parsed.data.supplierId ? await database.collection<{ id: string; name: string }>('suppliers').findOne({ id: parsed.data.supplierId, active: true }, { session: transaction, projection: { _id: 0, id: 1, name: 1 } }) : null;
         if (parsed.data.supplierId && !supplier) throw new Error('INVALID_PRODUCT_SUPPLIER');

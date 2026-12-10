@@ -65,6 +65,14 @@ describe('product maintenance', () => {
     expect(state.product_price_history).toHaveLength(0);
   });
 
+  it('rejects a category change to an inactive category but allows existing assignments to remain', async () => {
+    const { database, state } = memoryDatabase();
+    state.catalog_config[0].inactiveCategories = ['Equipment'];
+    await expect(updateProductInTransaction(database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ category: 'Equipment' }))).rejects.toThrow('PRODUCT_CATEGORY_UNAVAILABLE');
+    const unchanged = await updateProductInTransaction(database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ name: 'Food updated', category: 'Food' }));
+    expect(unchanged.product.category).toBe('Food');
+  });
+
   it('updates the brand and stores the selected active supplier name with its ID', async () => {
     const { database, state } = memoryDatabase();
     const supplierId = '2ad2f341-a32a-4c20-96f1-c72f28b09f8b';

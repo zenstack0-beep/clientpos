@@ -34,6 +34,10 @@ Migration 0021 adds unique issue-ID and job/time indexes and records migration h
 
 Migration 0022 creates indexes and records migration history only. Product edits update the product document with an optimistic revision and append an event; price edits also append old/new price history. The optional brand and primary-supplier fields are backward-compatible and require no migration. If application code is rolled back, retain updated product fields, supplier snapshots, events, price history, and indexes. Do not restore earlier prices, delete audit records, or delete products automatically. Disable product edits in a later code release if necessary. Offline edits remain encrypted on the originating browser until acknowledged; resolve or preserve every pending/conflicted operation before rolling back code. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
 
+## Product category management
+
+Migration 0023 adds indexes and records migration history only. Category create/activate/deactivate commands update the shared catalog configuration with a revision and append an actor event in one transaction. Deactivation preserves category definitions and product assignments. If application code is rolled back, retain the current category configuration and category events; do not reactivate categories, rewrite product categories, or delete history automatically. Offline product operations remain in their encrypted outboxes and must be retained for review. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

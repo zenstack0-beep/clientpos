@@ -30,9 +30,10 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   if (product.revision !== command.expectedRevision) throw new Error('PRODUCT_REVISION_CONFLICT');
 
   const changes = command.changes;
-  const config = await database.collection<{ _id: string; categories: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config')
-    .findOne({ _id: 'main' }, { session, projection: { categories: 1, units: 1 } });
-  if (changes.category !== undefined && changes.category !== product.category && !config?.categories.includes(changes.category)) throw new Error('PRODUCT_CATEGORY_UNAVAILABLE');
+  const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config')
+    .findOne({ _id: 'main' }, { session, projection: { categories: 1, inactiveCategories: 1, units: 1 } });
+  const activeCategories = config?.categories.filter(category => !config.inactiveCategories?.includes(category)) || [];
+  if (changes.category !== undefined && changes.category !== product.category && !activeCategories.includes(changes.category)) throw new Error('PRODUCT_CATEGORY_UNAVAILABLE');
   if (changes.minimumStock !== undefined && !decimal(changes.minimumStock).eq(asText(product.minimumStock))) {
     const unit = config?.units.find(row => row.id === product.unitId);
     if (!unit || decimal(changes.minimumStock).decimalPlaces() > unit.precision) throw new Error('PRODUCT_UNIT_PRECISION_INVALID');

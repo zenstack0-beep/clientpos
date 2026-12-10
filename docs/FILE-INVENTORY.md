@@ -648,3 +648,43 @@ The POS product list now includes barcode and category values. It supports categ
 - `package.json`
 
 Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run. Product import/export, bulk edits, variations, images, barcode labels, and manager conflict-resolution UX remain incomplete.
+
+## Product category management
+
+### Added
+
+- `app/api/catalog/categories/route.ts`
+- `app/dashboard/products/category-manager.tsx`
+- `migrations/0023-catalog-categories.ts`
+- `modules/catalog/categories.ts`
+- `scripts/migrate-catalog-categories.mjs`
+- `tests/unit/catalog-categories.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/products/[productId]/route.ts`
+- `app/api/products/route.ts`
+- `app/dashboard/products/page.tsx`
+- `app/dashboard/products/product-table.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/validation/product.ts`
+- `migrations/README.md`
+- `modules/catalog/products.ts`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+- `tests/unit/product-update.test.ts`
+- `tests/unit/sync-read.test.ts`
+
+Category changes require `products.manage`, use a catalogue revision, and append an immutable event. Deactivation retains existing product values; new direct and synchronized products must use active categories. Category updates are online-only but distribute through the catalog configuration sync projection. Migration 0023 adds category-history indexes and must be applied to an existing workspace only after a verified restorable backup. No migration, data write, or deployment was run for this slice.

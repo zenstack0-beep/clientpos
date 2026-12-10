@@ -43,9 +43,10 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* handled by schema validation */ }
   const parsed = productSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the product details and try again.' }, { status: 400 });
-  const config = await context.database.collection<{ _id: string; categories?: string[]; units?: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { categories: 1, units: 1 } });
+  const config = await context.database.collection<{ _id: string; categories?: string[]; inactiveCategories?: string[]; units?: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { categories: 1, inactiveCategories: 1, units: 1 } });
   const unit = config?.units?.find(value => value.id === parsed.data.unitId);
-  if (!config?.categories?.includes(parsed.data.category) || !unit) return NextResponse.json({ error: 'Choose a configured category and unit.' }, { status: 400 });
+  const activeCategories = config?.categories?.filter(category => !config.inactiveCategories?.includes(category)) || [];
+  if (!activeCategories.includes(parsed.data.category) || !unit) return NextResponse.json({ error: 'Choose an active configured category and unit.' }, { status: 400 });
   const supplier = parsed.data.supplierId ? await context.database.collection<{ id: string; name: string }>('suppliers').findOne({ id: parsed.data.supplierId, active: true }, { projection: { _id: 0, id: 1, name: 1 } }) : null;
   if (parsed.data.supplierId && !supplier) return NextResponse.json({ error: 'Choose an active supplier.' }, { status: 400 });
   if (decimal(parsed.data.minimumStock).decimalPlaces() > unit.precision) return NextResponse.json({ error: `This unit supports at most ${unit.precision} decimal places.` }, { status: 400 });

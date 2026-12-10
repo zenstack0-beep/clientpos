@@ -10,7 +10,8 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `inventory_locations` | Main Warehouse, Shop, Farm, Service, In-Transit | Physical location, separate from division |
 | `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |
 | `chart_of_accounts` | Initial accounting accounts plus bank/card/advance/cash-variance accounts | Additive `$setOnInsert` versioned migrations; account 4100 remains sales returns and account 4300 records cash overages |
-| `catalog_config` | Product categories and units | Owner configuration workflow incomplete |
+| `catalog_config` | Product categories, inactive category names, units, and optional optimistic revision | Category updates are revisioned; deactivation retains existing product assignments; units still lack a complete configuration workflow |
+| `catalog_config_events` | Append-only category create/activate/deactivate history with actor and revision snapshots | Unique event ID and config/time history index from migration 0023 |
 | `products` | Shared product catalogue with optional brand and primary-supplier ID/name snapshot, latest purchase cost/prices, revisioned metadata and active state | Unique SKU/barcode indexes; supplier snapshots resolve from active suppliers; sale snapshots retain cost/price; edits do not change purchase cost, unit, stock tracking, or historical sales. Brand/supplier fields are optional and backward-compatible; no migration is required |
 | `product_price_history` | Append-only retail/wholesale price changes, old/new values, actor, and time | Unique history ID and product/time index from migration 0022 |
 | `product_events` | Append-only product metadata/activation audit events with idempotency payload hash | Unique event ID and product/time index from migration 0022 |
@@ -47,7 +48,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `sync_devices` | User-bound browser sync registration, label, active/revoked state, and last-seen time | MongoDB `_id` is the browser UUID; migration 0012 indexes owner, active state, and last-seen; owner can revoke/restore without deleting history |
 | `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
 | `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
-| `schema_migrations` | Applied initial business, account, operational-index, farm, service, product, and synchronization migration IDs | Additive repeatable history through version 0022 |
+| `schema_migrations` | Applied initial business, account, operational-index, farm, service, product, and synchronization migration IDs | Additive repeatable history through version 0023 |
 | `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
 
 ## Transaction flows

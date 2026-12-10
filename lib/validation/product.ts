@@ -22,6 +22,13 @@ export const productSchema = z.object({
 
 export const productQuerySchema = z.object({ search: z.string().trim().max(100).optional(), category: z.string().trim().max(80).optional(), active: z.enum(['true','false']).optional() });
 
+export const catalogCategoryCommandSchema = z.object({
+  eventId: z.string().uuid(),
+  expectedRevision: z.number().int().positive(),
+  action: z.enum(['create', 'activate', 'deactivate']),
+  category: z.string().trim().min(1).max(80).regex(/^[\p{L}\p{N}][\p{L}\p{N} &/()._-]*$/u)
+}).strict();
+
 export const productUpdateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   sku: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/).optional(),

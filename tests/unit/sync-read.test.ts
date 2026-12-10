@@ -49,6 +49,14 @@ describe('synchronization read authorization', () => {
     expect(projectSyncEntity(managerProducts, product, manager, 1)?.data).toMatchObject({ supplierId: 'supplier-1', supplierName: 'Aqua Wholesale' });
   });
 
+  it('sends category activation state and revision in the catalogue configuration projection', async () => {
+    const reader = parseSyncReader({ id: 'cashier-1', role: 'cashier' });
+    const plan = await getSyncReadPlan(database(), reader);
+    const config = plan.find(policy => policy.collection === 'catalog_config')!;
+    const entity = projectSyncEntity(config, { _id: 'main', categories: ['Food', 'Medicine'], inactiveCategories: ['Medicine'], revision: 7, units: [] }, reader, 1);
+    expect(entity?.data).toMatchObject({ categories: ['Food', 'Medicine'], inactiveCategories: ['Medicine'], revision: 7 });
+  });
+
   it('syncs service material costs only for accounting readers', async () => {
     const technician = parseSyncReader({ id: 'technician-1', role: 'service_technician' });
     const technicianPlan = await getSyncReadPlan(database(), technician);

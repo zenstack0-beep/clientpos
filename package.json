@@ -22,7 +22,8 @@
     "migrate:service-contracts": "node scripts/migrate-service-contracts.mjs",
     "migrate:service-job-locations": "node scripts/migrate-service-job-locations.mjs",
     "migrate:service-materials": "node scripts/migrate-service-materials.mjs",
-    "migrate:product-history": "node scripts/migrate-product-history.mjs"
+    "migrate:product-history": "node scripts/migrate-product-history.mjs",
+    "migrate:catalog-categories": "node scripts/migrate-catalog-categories.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.13",

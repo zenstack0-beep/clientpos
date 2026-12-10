@@ -23,6 +23,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 |---|---|---|---|
 | GET/POST | `/api/products` | `products.read` / `products.manage` | Search catalogue and create product with optional brand and primary supplier; selected suppliers must be active. Supplier links are returned only to `suppliers.manage` users |
 | GET/PATCH | `/api/products/{productId}` | `products.read` / `products.manage` | Read product and price history; revisioned metadata/brand/supplier/price/active-state edits with append-only audit. Supplier links are returned only to `suppliers.manage` users; wholesale edits additionally require `accounting.read`; edits can also queue through `/api/sync/push` while offline |
+| POST | `/api/catalog/categories` | `products.manage` | Add, activate, or deactivate a category with an expected catalogue revision and append-only event; category changes require a live connection |
 | GET/POST | `/api/customers` | `customers.read` / `customers.manage` | Search directory and create customer |
 | GET/POST | `/api/suppliers` | `suppliers.manage` | Search directory and create supplier |
 | GET/POST | `/api/sales` | `sales.read.all` or own / `sales.create` | Read recent invoices or post transactional shop sale |
