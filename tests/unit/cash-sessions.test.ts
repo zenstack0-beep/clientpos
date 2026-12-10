@@ -11,10 +11,11 @@ describe('cash register accounting', () => {
       cashReceipts: Decimal128.fromString('7.25'),
       cashPayments: Decimal128.fromString('3.10'),
       cashRefunds: Decimal128.fromString('5.00'),
+      cashPurchaseRefunds: Decimal128.fromString('4.35'),
       cashIn: Decimal128.fromString('20.01'),
       cashOut: Decimal128.fromString('10.00'),
       cashExpenses: Decimal128.fromString('5.50')
-    })).toBe('133.65');
+    })).toBe('138.00');
   });
 
   it.each([

@@ -13,8 +13,8 @@ npm run build -- --webpack
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 18 files, 57 tests, including cash drawer math and journal mapping, pre-close detection of unresolved cash operations in the current browser, farm, sale return, purchase return validation, sync cursor/device authorization, inventory history permissions, cost allocation, and inventory valuation rounding.
-- `npm run build -- --webpack` — passed; generated `/api/cash-sessions`, `/api/sales/[saleId]/returns`, `/dashboard/cash-registers`, and `/dashboard/sales/[saleId]` along with the existing PWA routes.
+- `npm test` — passed: 18 files, 58 tests, including cash drawer math and journal mapping, purchase cash-session validation, pre-close detection of unresolved cash purchases and other cash operations in the current browser, farm, sale/purchase return validation, sync cursor/device authorization, inventory history permissions, cost allocation, and inventory valuation rounding.
+- `npm run build -- --webpack` — passed; generated `/api/cash-sessions`, `/api/purchases`, `/api/sales/[saleId]/returns`, `/dashboard/cash-registers`, `/dashboard/purchases`, and `/dashboard/sales/[saleId]` along with the existing PWA routes.
 
 Unit coverage currently includes authentication, email-form usernames, built-in staff role validation, password hashing, permissions, fish farm batch/mortality payload validation, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
 

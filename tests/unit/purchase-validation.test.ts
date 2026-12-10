@@ -6,6 +6,7 @@ const validPurchase = {
   supplierId: '8d5d812c-e4a3-4329-bd00-26af49edc87f',
   supplierInvoiceNumber: 'SUP-1001', divisionId: 'aquarium-shop', locationId: 'main-warehouse',
   items: [{ productId: '6ded7790-803b-4b2d-81e0-470859cb54d7', quantity: '2.5', unitCost: '100.00' }],
+  cashSessionId: 'f3820f95-0c7b-4c1b-9247-b5dd11bd6e98',
   payments: [{ method: 'cash', amount: '200.00' }]
 };
 
@@ -23,5 +24,11 @@ describe('purchase request validation', () => {
     expect(purchaseSchema.safeParse({ ...validPurchase, items: [{ ...validPurchase.items[0], unitCost: '-1.00' }] }).success).toBe(false);
     expect(purchaseSchema.safeParse({ ...validPurchase, payments: [{ method: 'cash', amount: '0.00' }] }).success).toBe(false);
     expect(purchaseSchema.safeParse({ ...validPurchase, cardNumber: '4111111111111111' }).success).toBe(false);
+  });
+
+  it('requires a cash session only when the purchase includes a cash payment', () => {
+    expect(purchaseSchema.safeParse({ ...validPurchase, cashSessionId: undefined }).success).toBe(false);
+    expect(purchaseSchema.safeParse({ ...validPurchase, cashSessionId: undefined, payments: [{ method: 'bank_transfer', amount: '200.00' }] }).success).toBe(true);
+    expect(purchaseSchema.safeParse({ ...validPurchase, payments: [{ method: 'bank_transfer', amount: '200.00' }], cashSessionId: validPurchase.cashSessionId }).success).toBe(false);
   });
 });

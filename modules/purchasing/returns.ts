@@ -4,6 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { purchaseReturnSchema, type PurchaseReturnDraft } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from './return-math';
 
@@ -29,6 +30,13 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
   }
   const purchase = await database.collection<PurchaseRecord>('purchases').findOne({ id: draft.purchaseId, divisionId: draft.divisionId }, { session });
   if (!purchase) throw new Error('PURCHASE_RETURN_SOURCE_UNAVAILABLE');
+  let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
+  if (draft.refundMethod === 'cash') {
+    if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
+    if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, purchase.divisionId);
+    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
 
   const previousLines = await returns.aggregate<LineAggregate>([
     { $match: { purchaseId: purchase.id } }, { $unwind: '$lines' },
@@ -135,6 +143,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     id: draft.returnId, returnNumber, payloadHash: bodyHash, purchaseId: purchase.id, purchaseNumber: purchase.purchaseNumber,
     divisionId: purchase.divisionId, locationId: purchase.locationId, supplierId: purchase.supplierId, supplierName: purchase.supplierName,
     refundMethod: draft.refundMethod, refundStatus, refundAmount: Decimal128.fromString(refundAmount.toFixed(2)), payableApplied: Decimal128.fromString(payableApplied.toFixed(2)),
+    ...(cashSession ? { cashSessionId: cashSession.id } : {}),
     supplierAdvance: Decimal128.fromString(supplierAdvance.toFixed(2)), lines: savedLines, reason: draft.reason, notes: draft.notes,
     originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });
@@ -150,6 +159,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     ...(variance.lt(0) ? [{ accountId: 'account-5200', debit: variance.abs().toFixed(2), credit: '0.00', divisionId: purchase.divisionId, memo: 'Purchase return cost variance' }] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: purchase.divisionId, occurredAt, description: `Purchase return ${returnNumber} · ${purchase.purchaseNumber}`, lines: journalLines });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: purchase.divisionId, field: 'cashPurchaseRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
 }
 

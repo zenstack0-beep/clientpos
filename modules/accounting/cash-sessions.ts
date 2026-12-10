@@ -5,15 +5,15 @@ import { decimal, money } from '@/lib/financial/decimal';
 import { appendJournalEntry } from './ledger';
 
 type CashActor = { id: string; name: string; role: string };
-type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashRefunds?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
+type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashRefunds?: Decimal128; cashPurchaseRefunds?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
 type CashSessionDraft = { sessionId: string; registerId: string; openingCash: string };
 type CashEntryDraft = { eventId: string; sessionId: string; kind: 'cash_in' | 'cash_out' | 'expense'; amount: string; note: string };
 
 const text = (value?: Decimal128) => value?.toString() || '0.00';
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSales' | 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashIn' | 'cashOut' | 'cashExpenses'>): string {
-  return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashReceipts)).plus(text(session.cashIn)).minus(text(session.cashPayments)).minus(text(session.cashRefunds)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
+export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSales' | 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashPurchaseRefunds' | 'cashIn' | 'cashOut' | 'cashExpenses'>): string {
+  return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashReceipts)).plus(text(session.cashPurchaseRefunds)).plus(text(session.cashIn)).minus(text(session.cashPayments)).minus(text(session.cashRefunds)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
 }
 
 export async function findOpenCashSession(database: Db, transaction: ClientSession, actorId: string, sessionId: string, divisionId: string) {
@@ -24,7 +24,7 @@ export async function findOpenCashSession(database: Db, transaction: ClientSessi
 }
 
 export async function addCashSessionAmount(database: Db, transaction: ClientSession, input: {
-  sessionId: string; actorId: string; divisionId: string; field: 'cashReceipts' | 'cashPayments' | 'cashRefunds'; amount: string
+  sessionId: string; actorId: string; divisionId: string; field: 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashPurchaseRefunds'; amount: string
 }) {
   const amount = money(input.amount);
   if (!amount.isPositive()) throw new Error('CASH_SESSION_AMOUNT_INVALID');
@@ -84,7 +84,7 @@ export async function openCashSession(database: Db, transaction: ClientSession, 
     id: draft.sessionId, registerId: register.id, registerName: register.name, divisionId: register.divisionId, locationId: register.locationId,
     cashierUserId: actor.id, cashierName: actor.name, status: 'open',
     openingCash: Decimal128.fromString(money(draft.openingCash).toFixed(2)), cashSales: Decimal128.fromString('0.00'),
-    cashReceipts: Decimal128.fromString('0.00'), cashPayments: Decimal128.fromString('0.00'), cashRefunds: Decimal128.fromString('0.00'),
+    cashReceipts: Decimal128.fromString('0.00'), cashPayments: Decimal128.fromString('0.00'), cashRefunds: Decimal128.fromString('0.00'), cashPurchaseRefunds: Decimal128.fromString('0.00'),
     cashIn: Decimal128.fromString('0.00'), cashOut: Decimal128.fromString('0.00'), cashExpenses: Decimal128.fromString('0.00'),
     openedAt: now, createdAt: now, updatedAt: now
   };

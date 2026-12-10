@@ -51,6 +51,8 @@ describe('IndexedDB outbox', () => {
     const sessionId = 'f3820f95-0c7b-4c1b-9247-b5dd11bd6e98';
     const saleOperationId = '5c1847f5-e670-4c75-aef2-06a6b80e6b56';
     const paymentOperationId = '65be1d30-1d1b-4512-89ac-8cb6c914e8dd';
+    const purchaseOperationId = 'd4d9b5bf-1333-4cc6-94b9-a7324767095c';
+    const purchaseReturnOperationId = '19d6a23d-3ce7-42cb-bd3e-36a50fde5972';
     await commitOfflineOperation({ operation: {
       ...operation, operationId: saleOperationId, createdByUserId: userId, kind: 'sale.create',
       payload: { recordId: '82169023-cc27-4539-af69-e5997aeff278', record: { cashSessionId: sessionId, payments: [{ method: 'cash', amount: '10.00' }] } }
@@ -60,10 +62,20 @@ describe('IndexedDB outbox', () => {
       payload: { recordId: 'b4475714-70e4-4de7-8c24-6f0822b88cda', record: { cashSessionId: sessionId, method: 'cash' } }
     } });
     await commitOfflineOperation({ operation: {
+      ...operation, operationId: purchaseOperationId, createdByUserId: userId, kind: 'purchase.create',
+      payload: { recordId: '43e29d8f-0ed4-43f6-9c98-5ce7f5250b63', record: { cashSessionId: sessionId, payments: [{ method: 'cash', amount: '15.00' }] } }
+    } });
+    await commitOfflineOperation({ operation: {
+      ...operation, operationId: purchaseReturnOperationId, createdByUserId: userId, kind: 'purchase.return',
+      payload: { recordId: '91d76c46-5c10-4c90-8302-d8f2ac5e35c7', record: { cashSessionId: sessionId, refundMethod: 'cash' } }
+    } });
+    await commitOfflineOperation({ operation: {
       ...operation, operationId: 'dc067d70-6eef-42dc-bc4e-b4d461fbd6b1', createdByUserId: userId, kind: 'supplier.payment',
       payload: { recordId: '0ae4e0e5-77c6-49a8-9267-bc9237862bcf', record: { cashSessionId: '07b5ab70-97a4-4727-af19-e837ab107786', method: 'cash' } }
     } });
-    expect(await unresolvedCashSessionOperations(userId, sessionId)).toHaveLength(2);
+    expect(await unresolvedCashSessionOperations(userId, sessionId)).toHaveLength(4);
+    expect(await unresolvedCashSessionOperations(userId, sessionId)).toContainEqual({ operationId: purchaseOperationId, kind: 'purchase.create', status: 'pending' });
+    expect(await unresolvedCashSessionOperations(userId, sessionId)).toContainEqual({ operationId: purchaseReturnOperationId, kind: 'purchase.return', status: 'pending' });
     await markOperationConflicted(userId, saleOperationId, 'Session closed');
     expect(await unresolvedCashSessionOperations(userId, sessionId)).toContainEqual({ operationId: saleOperationId, kind: 'sale.create', status: 'conflict' });
     expect((await unresolvedCashSessionOperations(userId, sessionId)).map(row => row.operationId)).not.toContain('dc067d70-6eef-42dc-bc4e-b4d461fbd6b1');

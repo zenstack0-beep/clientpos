@@ -50,7 +50,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
       SUPPLIER_LEDGER_RECONCILIATION_REQUIRED: ['The supplier balance needs reconciliation before applying this credit.', 409],
       PRODUCT_UNIT_UNAVAILABLE: ['The product unit is no longer configured.', 409],
       CATALOG_CONFIGURATION_UNAVAILABLE: ['Catalogue settings are incomplete.', 409],
-      PURCHASE_RETURN_AMOUNT_INVALID: ['The return amount must be greater than zero.', 400]
+      PURCHASE_RETURN_AMOUNT_INVALID: ['The return amount must be greater than zero.', 400],
+      CASH_SESSION_REQUIRED: ['Open your cash register session before receiving a cash purchase refund.', 400],
+      CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
+      CASH_REFUND_REQUIRES_ONLINE: ['Cash purchase refunds must be recorded while connected to the internet.', 400]
     };
     const [message, status] = errors[code] || ['Return could not be recorded. No return was posted.', 500];
     return NextResponse.json({ error: message }, { status });

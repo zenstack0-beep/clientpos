@@ -4,6 +4,10 @@
 
 No Blue Water Vercel deployment or production database write has occurred. The existing Vercel production deployment and legacy database settings have not been changed. The old application files were removed from the working tree after source backups were verified.
 
+## Purchase cash-session linkage
+
+The current purchasing cash-session change is additive and has no database migration. It writes optional `cashSessionId` metadata to new purchases/returns and increments existing session aggregates in the same transaction as each receipt/refund. Rolling back application code does not remove those records or reverse the aggregates; keep the records and expected-cash history intact. Before any production release, verify a restorable database backup and reconcile session totals against immutable purchase and return records. Do not manually decrement a session aggregate as a rollback step.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

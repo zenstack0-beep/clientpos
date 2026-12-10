@@ -14,10 +14,19 @@ export const purchaseSchema = z.object({
   freightCost: currency.default('0.00'),
   otherLandedCost: currency.default('0.00'),
   invoiceDiscount: currency.default('0.00'),
+  cashSessionId: z.string().uuid().optional(),
   payments: z.array(z.object({ method: z.enum(['cash','bank_transfer','supplier_advance']), amount: positiveCurrency }).strict()).max(20).default([]),
   originMode: z.enum(['online','offline']).default('online'),
   occurredAt: z.string().datetime().optional(),
   notes: z.string().trim().max(500).default('')
-}).strict();
+}).strict().superRefine((value, context) => {
+  const hasCashPayment = value.payments.some(payment => payment.method === 'cash');
+  if (hasCashPayment && !value.cashSessionId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['cashSessionId'], message: 'Cash purchase payments require an open cash session.' });
+  }
+  if (!hasCashPayment && value.cashSessionId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['cashSessionId'], message: 'Cash sessions can only be attached to cash purchase payments.' });
+  }
+});
 
 export type PurchaseDraft = z.infer<typeof purchaseSchema>;

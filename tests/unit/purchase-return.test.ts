@@ -7,6 +7,7 @@ describe('purchase return validation and amount allocation', () => {
     returnId: 'e2c07247-b7eb-4216-8e1b-1a30b8e2cb45',
     purchaseId: '9d3b1c51-a64c-4cd1-bfb6-ec96e3cf91c9',
     divisionId: 'aquarium-shop',
+    cashSessionId: 'f3820f95-0c7b-4c1b-9247-b5dd11bd6e98',
     lines: [{ lineIndex: 0, quantity: '1' }],
     refundMethod: 'cash',
     reason: 'Damaged item'
@@ -14,7 +15,9 @@ describe('purchase return validation and amount allocation', () => {
 
   it('accepts supported refund methods and rejects duplicate source lines', () => {
     expect(purchaseReturnSchema.safeParse(base).success).toBe(true);
+    expect(purchaseReturnSchema.safeParse({ ...base, cashSessionId: undefined }).success).toBe(false);
     expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_advance' }).success).toBe(false);
+    expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_credit', cashSessionId: undefined }).success).toBe(true);
     expect(purchaseReturnSchema.safeParse({ ...base, lines: [{ lineIndex: 0, quantity: '1' }, { lineIndex: 0, quantity: '1' }] }).success).toBe(false);
   });
 

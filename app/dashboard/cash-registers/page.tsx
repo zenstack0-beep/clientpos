@@ -6,7 +6,7 @@ import { CashRegisterWorkspace, type Register } from './cash-register-workspace'
 
 export const dynamic = 'force-dynamic';
 
-type CashSessionRow = { id: string; divisionId: string; registerName: string; cashierUserId: string; cashierName: string; status: string; openingCash: unknown; cashSales: unknown; cashReceipts?: unknown; cashPayments?: unknown; cashRefunds?: unknown; cashIn: unknown; cashOut: unknown; cashExpenses: unknown; expectedCash?: unknown; countedCash?: unknown; variance?: unknown; closingNote?: string; openedAt: Date; closedAt?: Date };
+type CashSessionRow = { id: string; divisionId: string; registerName: string; cashierUserId: string; cashierName: string; status: string; openingCash: unknown; cashSales: unknown; cashReceipts?: unknown; cashPayments?: unknown; cashRefunds?: unknown; cashPurchaseRefunds?: unknown; cashIn: unknown; cashOut: unknown; cashExpenses: unknown; expectedCash?: unknown; countedCash?: unknown; variance?: unknown; closingNote?: string; openedAt: Date; closedAt?: Date };
 const amountText = (value: unknown) => value && typeof value === 'object' && 'toString' in value ? String(value) : String(value || '0.00');
 
 export default async function CashRegisterPage() {
@@ -16,11 +16,11 @@ export default async function CashRegisterPage() {
   const sessionFilter = canReview ? {} : { cashierUserId: user.id };
   const [registerRows, sessionRows] = await Promise.all([
     database.collection<Register>('cash_registers').find(canReview ? { active: true } : { active: true, divisionId: 'aquarium-shop' }, { projection: { _id: 0, id: 1, name: 1, divisionId: 1, locationId: 1 }, sort: { divisionId: 1, name: 1 } }).toArray(),
-    database.collection<CashSessionRow>('cash_sessions').find(sessionFilter, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1, cashierUserId: 1, cashierName: 1, status: 1, openingCash: 1, cashSales: 1, cashReceipts: 1, cashPayments: 1, cashRefunds: 1, cashIn: 1, cashOut: 1, cashExpenses: 1, expectedCash: 1, countedCash: 1, variance: 1, closingNote: 1, openedAt: 1, closedAt: 1 }, sort: { openedAt: -1 }, limit: 100 }).toArray()
+    database.collection<CashSessionRow>('cash_sessions').find(sessionFilter, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1, cashierUserId: 1, cashierName: 1, status: 1, openingCash: 1, cashSales: 1, cashReceipts: 1, cashPayments: 1, cashRefunds: 1, cashPurchaseRefunds: 1, cashIn: 1, cashOut: 1, cashExpenses: 1, expectedCash: 1, countedCash: 1, variance: 1, closingNote: 1, openedAt: 1, closedAt: 1 }, sort: { openedAt: -1 }, limit: 100 }).toArray()
   ]);
   const sessions = sessionRows.map(row => ({
     id: row.id, divisionId: row.divisionId, registerName: row.registerName, cashierUserId: row.cashierUserId, cashierName: row.cashierName, status: row.status,
-    openingCash: amountText(row.openingCash), cashSales: amountText(row.cashSales), cashReceipts: amountText(row.cashReceipts), cashPayments: amountText(row.cashPayments), cashRefunds: amountText(row.cashRefunds), cashIn: amountText(row.cashIn), cashOut: amountText(row.cashOut), cashExpenses: amountText(row.cashExpenses),
+    openingCash: amountText(row.openingCash), cashSales: amountText(row.cashSales), cashReceipts: amountText(row.cashReceipts), cashPayments: amountText(row.cashPayments), cashRefunds: amountText(row.cashRefunds), cashPurchaseRefunds: amountText(row.cashPurchaseRefunds), cashIn: amountText(row.cashIn), cashOut: amountText(row.cashOut), cashExpenses: amountText(row.cashExpenses),
     ...(row.expectedCash !== undefined ? { expectedCash: amountText(row.expectedCash) } : {}),
     ...(row.countedCash !== undefined ? { countedCash: amountText(row.countedCash) } : {}),
     ...(row.variance !== undefined ? { variance: amountText(row.variance) } : {}),

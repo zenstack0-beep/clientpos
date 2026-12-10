@@ -43,13 +43,15 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
     if (code === 'PURCHASE_ID_CONFLICT' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'This purchase ID or supplier invoice already exists.' }, { status: 409 });
+    if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });
     const messages: Record<string, string> = {
       DIVISION_UNAVAILABLE: 'This business division is unavailable.', LOCATION_UNAVAILABLE: 'This location is unavailable for the selected division.',
       SUPPLIER_UNAVAILABLE: 'This supplier is unavailable.', CATALOG_CONFIGURATION_UNAVAILABLE: 'Catalogue settings are incomplete.',
       PRODUCT_UNAVAILABLE: 'A product is unavailable, inactive, or not stock tracked.', PRODUCT_UNIT_UNAVAILABLE: 'A product unit is not configured.',
       INVALID_PURCHASE_LINE: 'A purchase quantity or cost is invalid.', INVALID_PURCHASE_DISCOUNT: 'The purchase discount exceeds goods value.',
       PURCHASE_TOTAL_INVALID: 'The purchase total must be greater than zero.', PAYMENT_EXCEEDS_TOTAL: 'Payments exceed the purchase total.',
-      SUPPLIER_ADVANCE_INSUFFICIENT: 'The supplier advance is not sufficient for this payment.'
+      SUPPLIER_ADVANCE_INSUFFICIENT: 'The supplier advance is not sufficient for this payment.',
+      CASH_SESSION_REQUIRED: 'Open your cash register session before paying cash for this purchase.'
     };
     if (messages[code]) return NextResponse.json({ error: messages[code] }, { status: 400 });
     return NextResponse.json({ error: 'Purchase could not be completed. No stock or accounting records were posted.' }, { status: 500 });

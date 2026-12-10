@@ -42,7 +42,7 @@ export async function unresolvedCashSessionOperations(userId: string, sessionId:
   await prepareLocalData(userId);
   const database = getLocalDatabase();
   const candidates = await database.outbox.where('createdByUserId').equals(userId).toArray();
-  const relevant = candidates.filter(operation => ['sale.create', 'sale.return', 'customer.payment', 'supplier.payment'].includes(operation.kind));
+  const relevant = candidates.filter(operation => ['sale.create', 'sale.return', 'purchase.create', 'purchase.return', 'customer.payment', 'supplier.payment'].includes(operation.kind));
   const matches: Array<{ operationId: string; kind: PendingOperation['kind']; status: PendingOperation['status'] }> = [];
   for (const operation of relevant) {
     const payload = await decryptPayload<Record<string, unknown>>(operation.encryptedPayload);
@@ -53,6 +53,11 @@ export async function unresolvedCashSessionOperations(userId: string, sessionId:
       belongsToSession = record.cashSessionId === sessionId && payments.some(payment => payment.method === 'cash');
     } else if (operation.kind === 'customer.payment' || operation.kind === 'supplier.payment') {
       belongsToSession = record.cashSessionId === sessionId && record.method === 'cash';
+    } else if (operation.kind === 'purchase.create') {
+      const payments = Array.isArray(record.payments) ? record.payments as Array<Record<string, unknown>> : [];
+      belongsToSession = record.cashSessionId === sessionId && payments.some(payment => payment.method === 'cash' && Number(payment.amount) > 0);
+    } else if (operation.kind === 'purchase.return') {
+      belongsToSession = record.refundMethod === 'cash' && record.cashSessionId === sessionId;
     } else if (operation.kind === 'sale.return') {
       belongsToSession = record.refundMethod === 'cash' && (!record.cashSessionId || record.cashSessionId === sessionId);
     }

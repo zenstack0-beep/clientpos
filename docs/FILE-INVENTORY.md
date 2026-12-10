@@ -196,4 +196,43 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `migrations/README.md`
 - `scripts/migrate-cash-sessions.mjs`
 
-The cash-session workflow is online-only for cash drawer updates. It covers cash POS sale, customer receipt, supplier payment, and cash refund linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including retained conflicts. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
+The cash-session workflow is online-only for cash drawer updates. It covers cash POS sales, cash paid at goods receipt, customer receipts, supplier payments, customer refunds, supplier purchase-return refunds, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including cash purchases and purchase returns and retained conflicts. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
+
+## Purchase cash-session linkage (current slice)
+
+### Updated
+
+- `app/api/purchases/route.ts`
+- `app/api/purchases/[purchaseId]/returns/route.ts`
+- `app/api/cash-sessions/route.ts`
+- `app/dashboard/cash-registers/cash-register-workspace.tsx`
+- `app/dashboard/cash-registers/page.tsx`
+- `app/dashboard/purchases/[purchaseId]/page.tsx`
+- `app/dashboard/purchases/[purchaseId]/return-form.tsx`
+- `app/dashboard/purchases/page.tsx`
+- `app/dashboard/purchases/purchase-form.tsx`
+- `docs/ACCOUNTING-RULES.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/ACCOUNTING-RULES.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/outbox.ts`
+- `lib/validation/purchase.ts`
+- `lib/validation/purchase-return.ts`
+- `modules/accounting/cash-sessions.ts`
+- `modules/purchasing/receive.ts`
+- `modules/purchasing/returns.ts`
+- `tests/unit/cash-sessions.test.ts`
+- `tests/unit/offline.test.ts`
+- `tests/unit/purchase-validation.test.ts`
+- `tests/unit/purchase-return.test.ts`
+
+No migration is required: purchase session references and the supplier-return cash total are additive, and MongoDB initializes that total on its first increment. No existing purchase, return, or cash-session records were rewritten. Rollback guidance is in `ROLLBACK-PLAN.md`. Current-browser pre-close checks include queued cash purchases and returns; cross-device reconciliation remains open.
