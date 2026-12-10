@@ -712,3 +712,21 @@ Category changes require `products.manage`, use a catalogue revision, and append
 - `docs/USER-GUIDE.md`
 
 Product managers can select active products and print A4 cut sheets with one to 50 labels per product. Code 128 set B encodes the saved barcode or falls back to SKU; values must be printable ASCII and at most 24 characters so the fixed 70 mm labels remain scannable. Printing is client-side and makes no database writes. It does not assign barcodes or support EAN/UPC or dedicated thermal label stock. There is no migration or offline mutation; already cached products can be labeled while offline. Browser/printer and physical scanner acceptance remain outstanding.
+
+## Product CSV export
+
+### Added
+
+- `lib/catalog/product-csv.ts`
+- `tests/unit/product-csv.test.ts`
+
+### Updated
+
+- `app/dashboard/products/product-table.tsx`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+
+The Products table exports its visible product rows as UTF-8 CSV with a byte-order mark, fully quoted cells, escaped embedded quotes, and a leading apostrophe for formula-like values. Purchase cost and wholesale price are omitted unless the row projection is authorized for accounting fields. This uses the current client-side catalogue list, including offline pending rows; the server page currently supplies at most 200 products. It adds no database writes, routes, dependencies, or migration. Import, template, preview, history, pagination, and browser-download acceptance remain outstanding.

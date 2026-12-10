@@ -8,6 +8,7 @@ import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { buildProductDuplicateInput, type ProductDuplicateDraft } from '@/lib/catalog/duplicate-product';
 import { canEncodeCode128B } from '@/lib/catalog/code128';
+import { buildProductCsv } from '@/lib/catalog/product-csv';
 import { BarcodePrintSheet } from './barcode-print-sheet';
 import labelStyles from './barcode-label-tools.module.css';
 
@@ -177,8 +178,22 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
   const visibleRows = rows.filter(row => showInactive || row.active !== false);
   const labelableRows = visibleRows.filter(row => row.active && canEncodeCode128B(row.barcode || row.sku));
   const selectedLabelRows = labelableRows.filter(row => selectedLabelIds.has(row.id));
+  function exportVisibleProducts() {
+    const csv = buildProductCsv(visibleRows.map(row => ({
+      id: row.id, name: row.name, sku: row.sku, barcode: row.barcode, brand: row.brand, category: row.category,
+      type: row.type, unit: units.find(unit => unit.id === row.unitId)?.name || row.unitId, retailPrice: row.retailPrice,
+      ...(showCost ? { wholesalePrice: row.wholesalePrice, cost: row.cost } : {}),
+      minimumStock: row.minimumStock, trackStock: row.trackStock, active: row.active
+    })), showCost);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `blue-water-products-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return <>
-    {canManage && <div className="product-table-tools"><label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label><span>{visibleRows.length} products</span></div>}
+    <div className="product-table-tools">{canManage && <label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label>}<span>{visibleRows.length} products</span><button type="button" className="outline-button" onClick={exportVisibleProducts}>Export visible CSV</button></div>
     {canManage && <div className={labelStyles.toolbar}>
       <div className={labelStyles.details}><b>Barcode labels</b><small>Use the product barcode, or its SKU when no barcode is saved. Codes must be up to 24 printable ASCII characters.</small></div>
       <label className={labelStyles.copies}>Copies per product<input type="number" min="1" max="50" step="1" value={labelCopies} onChange={event => setLabelCopies(Math.max(1, Math.min(50, Number(event.target.value) || 1)))}/></label>
