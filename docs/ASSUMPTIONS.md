@@ -11,6 +11,10 @@
 - Use the existing customer-owned Atlas target represented by local `.env.local` for development. The configured development database namespace is `blue_water_aquarium_dev`.
 - Do not reuse, delete, or migrate RetailPro/POS360 records without separate authorization and a verified backup.
 
+## Implementation assumptions (not client-confirmed)
+
+- Farm tank capacity is stored in litres as physical-volume reference data. It does not cap fish counts because safe stocking depends on species and size. Existing free-text batch tank labels are left unlinked and do not contribute to tracked tank counts.
+
 ## Verified infrastructure (read-only)
 
 - Vercel project: `clientpos`, owner workspace `zenstack0-beeps-projects`.

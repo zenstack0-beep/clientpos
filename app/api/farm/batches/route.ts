@@ -51,9 +51,15 @@ export async function POST(request: Request) {
       FARM_NOT_AUTHORIZED: ['You are not authorized for farm records.', 403],
       FARM_RECORD_CONFLICT: ['This record ID conflicts with an earlier operation.', 409],
       FARM_BATCH_UNAVAILABLE: ['The fish batch is unavailable.', 404],
-      FARM_INSUFFICIENT_BATCH_STOCK: ['Mortality exceeds the batch quantity currently available.', 409]
+      FARM_INSUFFICIENT_BATCH_STOCK: ['Mortality exceeds the batch quantity currently available.', 409],
+      FARM_TANK_UNAVAILABLE: ['Choose an active farm tank.', 409],
+      FARM_TANK_CHANGED: ['The tank changed while this record was being saved. Retry the operation.', 409],
+      FARM_BATCH_TANK_MISMATCH: ['The selected tank does not match this fish batch.', 409],
+      FARM_TANK_QUANTITY_CONFLICT: ['Tank fish counts no longer match the batch record. Review the tank before retrying.', 409],
+      FARM_BATCH_CHANGED: ['The batch changed while this record was being saved. Reload and retry.', 409]
     };
-    const [detail, status] = errors[message] || ['Farm activity could not be recorded. No farm quantity was changed.', 500];
+    const duplicate = (error as { code?: number }).code === 11000;
+    const [detail, status] = errors[message] || (duplicate ? ['A batch with this code already exists.', 409] : ['Farm activity could not be recorded. No farm quantity was changed.', 500]);
     return NextResponse.json({ error: detail }, { status });
   } finally { await session.endSession(); }
 }

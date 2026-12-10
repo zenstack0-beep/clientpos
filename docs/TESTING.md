@@ -13,10 +13,10 @@ npm run build -- --webpack
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 20 files, 65 tests, including cash drawer math and journal mapping, Asia/Colombo business-day boundaries, decimal-safe daily cash totals, browser binding, owner recovery idempotency/target-cashier checks, purchase cash-session validation, pre-close detection of unresolved cash purchases and other cash operations in the current browser, farm, sale/purchase return validation, sync cursor/device authorization, inventory history permissions, cost allocation, and inventory valuation rounding.
-- `npm run build -- --webpack` — passed; generated `/api/cash-sessions`, `/api/purchases`, `/api/sales/[saleId]/returns`, `/dashboard/cash-registers` with owner browser recovery and daily close report, `/dashboard/purchases`, and `/dashboard/sales/[saleId]` along with the existing PWA routes.
+- `npm test` — passed: 21 files, 70 tests. Coverage includes cash drawer math, daily report boundaries/totals, owner browser recovery, tank creation/status/count behavior, farm batch/mortality validation, offline tank projection protection, returns, sync, inventory, costing, and statements.
+- `npm run build -- --webpack` — passed. The build includes `/api/farm/tanks`, `/api/farm/tanks/[tankId]`, `/api/farm/batches`, `/dashboard/farm`, `/api/cash-sessions`, `/api/purchases`, `/api/sales/[saleId]/returns`, `/dashboard/cash-registers`, `/dashboard/purchases`, and `/dashboard/sales/[saleId]` alongside the existing PWA routes.
 
-Unit coverage currently includes authentication, email-form usernames, built-in staff role validation, password hashing, permissions including owner-only recovery rights, cash-session same/mismatched browser ID comparison, owner reassignment idempotency and same-cashier/active-device enforcement, business-date boundaries and decimal-safe close summaries, fish farm batch/mortality payload validation, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
+Unit coverage includes authentication, staff-role validation, password hashing, permissions, cash-session browser checks, owner reassignment, decimal-safe close summaries, farm tank schema validation and idempotent service behavior, tank count changes for production/mortality, deactivation protection, catalog and inventory validation, Decimal128/journal balancing, weighted-average costing, account statements, encrypted IndexedDB outbox lifecycle, and sale, purchase, and payment validation.
 
 ## Missing acceptance coverage
 
@@ -24,7 +24,7 @@ Unit coverage currently includes authentication, email-form usernames, built-in 
 - End-to-end reconciliation tests for sales, purchases, customer/supplier payments, inventory movements, balances, and journal entries.
 - Browser e2e, including login/setup, full cashier and receiving flows, print layouts, authorization, and error recovery.
 - Offline network loss, browser restart, local login, sync pull, duplicate replay across devices, conflict review, multi-tab, and device authorization.
-- Farm and service workflows beyond batch/mortality, purchase return and sales return DB transaction/reconciliation and refund integration, stock transfer/count/adjustment DB coverage, cash-session transaction/concurrency/close approval, and financial statement/report reconciliation.
+- Farm and service workflows beyond tank registry and batch/mortality, tank/batch MongoDB transaction acceptance, migration idempotency/index verification, purchase return and sales return DB reconciliation, stock transfer/count/adjustment DB coverage, cash-session transaction/concurrency/close approval, and financial statement/report reconciliation.
 - Chrome, Edge, Safari, and mobile-device acceptance; accessibility and load/performance checks.
 - Production backup/restore rehearsal and production-domain acceptance.
 

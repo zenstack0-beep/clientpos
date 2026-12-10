@@ -339,3 +339,44 @@ The report filters closed/review-required sessions by close date in Asia/Colombo
 - `tests/unit/purchase-return.test.ts`
 
 No migration is required: purchase session references and the supplier-return cash total are additive, and MongoDB initializes that total on its first increment. No existing purchase, return, or cash-session records were rewritten. Rollback guidance is in `ROLLBACK-PLAN.md`. Current-browser pre-close checks include queued cash purchases and returns; cross-device reconciliation remains open.
+
+## Fish-farm tank and pond register (current slice)
+
+### Added
+
+- `app/api/farm/tanks/route.ts`
+- `app/api/farm/tanks/[tankId]/route.ts`
+- `migrations/0017-farm-infrastructure.ts`
+- `modules/farm/tanks.ts`
+- `scripts/migrate-farm-infrastructure.mjs`
+- `tests/unit/farm-tanks.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/farm/batches/route.ts`
+- `app/dashboard/farm/farm-workspace.tsx`
+- `app/dashboard/farm/page.tsx`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/ASSUMPTIONS.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/validation/farm.ts`
+- `lib/validation/sync.ts`
+- `migrations/README.md`
+- `modules/farm/batches.ts`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+
+The farm page now supports tank/pond creation, litres capacity metadata, active/maintenance/inactive status, append-only status history, and tracked current fish counts for batches created with a tank ID. Production and mortality adjust tank counts within the same MongoDB transaction as batch/event writes. Tank creation, production, and mortality are queued offline and synchronize in order; status updates remain online-only. Migration 0017 creates indexes and records its version without rewriting existing batch labels or quantities. No database write or migration was run. Fish transfers, feeding, growth, treatment, harvest, farm sales, and biological costing remain incomplete.

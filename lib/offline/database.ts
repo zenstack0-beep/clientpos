@@ -6,7 +6,7 @@ export type OperationKind =
   | 'sale.create' | 'sale.return' | 'purchase.create' | 'purchase.return'
   | 'customer.payment' | 'supplier.payment' | 'expense.create'
   | 'inventory.adjust' | 'inventory.transfer' | 'inventory.consume'
-  | 'farm.production' | 'farm.mortality' | 'farm.sale'
+  | 'farm.production' | 'farm.mortality' | 'farm.tank.create' | 'farm.sale'
   | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert';
 
 export type CachedEntity = {
@@ -82,11 +82,13 @@ export function projectionTargets(kind: OperationKind, payload: Record<string, u
     'purchase.create': 'purchases', 'purchase.return': 'purchase_returns', 'customer.payment': 'customer_payments',
     'supplier.payment': 'supplier_payments', 'expense.create': 'expenses', 'inventory.adjust': 'inventory_adjustments',
     'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'inventory_movements', 'farm.production': 'fish_batches',
-    'farm.mortality': 'farm_events', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices'
+    'farm.mortality': 'farm_events', 'farm.tank.create': 'farm_tanks', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices'
   };
   const result = recordId ? [{ collection: target[kind], id: recordId }] : [];
   const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : null;
   if (kind === 'farm.mortality' && typeof record?.batchId === 'string') result.push({ collection: 'fish_batches', id: record.batchId });
+  if ((kind === 'farm.production' || kind === 'farm.mortality') && typeof record?.tankId === 'string') result.push({ collection: 'farm_tanks', id: record.tankId });
+  if (kind === 'farm.tank.create' && typeof record?.eventId === 'string') result.push({ collection: 'farm_tank_events', id: record.eventId });
   return result;
 }
 

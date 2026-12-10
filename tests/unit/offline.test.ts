@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { getLocalDatabase, prepareUserSync } from '../../lib/offline/database';
+import { getLocalDatabase, prepareUserSync, projectionTargets } from '../../lib/offline/database';
 import { decryptPayload } from '../../lib/offline/crypto';
 import { acknowledgeOperation, applyRemoteSyncPage, commitOfflineOperation, markOperationConflicted, pendingOperations, unresolvedCashSessionOperations } from '../../lib/offline/outbox';
 
@@ -44,6 +44,31 @@ describe('IndexedDB outbox', () => {
     const retained = await getLocalDatabase().outbox.get(conflictOperation.operationId);
     expect(retained?.status).toBe('conflict');
     expect(retained?.lastError).toBe('Server stock changed');
+  });
+
+  it('protects the tank projection while offline production or mortality is pending', async () => {
+    const userId = '4c86f803-56c3-4eab-9a5c-7beddb159693';
+    const tankId = 'fd88a555-02a4-497e-9eb3-18f8e1db0477';
+    const batchId = 'e495c9ef-2938-42a0-804d-006e73178a5e';
+    const eventId = '31439dd5-eac6-44fe-9eaa-b9ef8886d1fd';
+    const operationId = '1122ca17-0357-435e-87e1-6c76e01236ed';
+    const record = { batchId, tankId, quantity: '3' };
+    await commitOfflineOperation({
+      operation: { ...operation, operationId, createdByUserId: userId, kind: 'farm.mortality', divisionId: 'fish-farm', payload: { recordId: eventId, record } },
+      projections: [{ collection: 'farm_tanks', id: tankId, divisionId: 'fish-farm', data: { id: tankId, currentFishCount: 7 }, serverRevision: 0, updatedAt: Date.now() }]
+    });
+    expect(projectionTargets('farm.mortality', { recordId: eventId, record })).toEqual([
+      { collection: 'farm_events', id: eventId },
+      { collection: 'fish_batches', id: batchId },
+      { collection: 'farm_tanks', id: tankId }
+    ]);
+    expect(projectionTargets('farm.production', { recordId: batchId, record: { tankId } })).toEqual([
+      { collection: 'fish_batches', id: batchId },
+      { collection: 'farm_tanks', id: tankId }
+    ]);
+    await applyRemoteSyncPage(userId, [{ collection: 'farm_tanks', id: tankId, divisionId: 'fish-farm', revision: 9, updatedAt: Date.now() + 10_000, data: { id: tankId, currentFishCount: 10 } }], {});
+    const localTank = await getLocalDatabase().scopedEntities.get([userId, 'farm_tanks', tankId]);
+    expect(await decryptPayload(localTank!.encryptedData)).toEqual({ id: tankId, currentFishCount: 7 });
   });
 
   it('finds unresolved cash operations for a drawer and retains conflict status', async () => {

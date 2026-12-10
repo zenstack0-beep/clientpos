@@ -12,6 +12,10 @@ The current purchasing cash-session change is additive and has no database migra
 
 The browser binding adds optional `deviceId` metadata to new open sessions and cash-entry rows; no existing record is rewritten in bulk. An older open session is assigned on its first valid cash operation or close. Owner recovery can reassign an open session only to another active browser of the same cashier; the session update and append-only audit event commit together. Migration 0016 adds audit-history and close-date lookup indexes for existing workspaces. Rolling back the application can ignore these fields, indexes, and event documents; do not unset device IDs, delete audit events, or adjust cash-session totals. No database writes or deployment were made for these changes.
 
+## Fish-farm tank registry
+
+Migration 0017 is additive: it creates unique/lookup indexes for `farm_tanks` and `farm_tank_events`, then records the migration version. Tank documents, tank history, tank IDs on new batches, and tracked count changes are preserved if the application is rolled back. Do not delete tank or event records, remove IDs from batches, or recalculate tank counts automatically. Existing free-text tank labels are not migrated or linked. The migration script is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

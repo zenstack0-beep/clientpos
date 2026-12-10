@@ -18,6 +18,8 @@ import type { z } from 'zod';
 import { syncPushSchema } from '@/lib/validation/sync';
 import { recordFarmMortality, recordFarmProduction } from '@/modules/farm/batches';
 import { farmMortalitySchema, farmProductionSchema } from '@/lib/validation/farm';
+import { farmTankCreateSchema } from '@/lib/validation/farm';
+import { recordFarmTank } from '@/modules/farm/tanks';
 import { saleReturnSchema } from '@/lib/validation/sale-return';
 import { createSaleReturnInTransaction } from '@/modules/shop/returns';
 import { purchaseReturnSchema } from '@/lib/validation/purchase-return';
@@ -50,6 +52,7 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     'inventory.adjust': { permission: 'inventory.adjust', collection: 'inventory_adjustments' },
     'farm.production': { permission: 'farm.manage', collection: 'fish_batches' },
     'farm.mortality': { permission: 'farm.manage', collection: 'farm_events' },
+    'farm.tank.create': { permission: 'farm.manage', collection: 'farm_tanks' },
     'sale.return': { permission: 'sales.refund', collection: 'sale_returns' },
     'purchase.return': { permission: 'purchases.manage', collection: 'purchase_returns' }
   };
@@ -142,6 +145,11 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         if (!parsed.success || parsed.data.adjustmentId !== recordId || parsed.data.divisionId !== operation.divisionId) throw new Error('INVALID_ADJUSTMENT');
         const result = await adjustStockInTransaction(database, transaction, actor, parsed.data);
         adjustmentResult = { adjustmentNumber: result.adjustmentNumber, quantityDelta: 'quantityDelta' in result && typeof result.quantityDelta === 'string' ? result.quantityDelta : '', totalCost: 'totalCost' in result && typeof result.totalCost === 'string' ? result.totalCost : '0.00' };
+      } else if (operation.kind === 'farm.tank.create') {
+        const parsed = farmTankCreateSchema.safeParse(operation.payload.record);
+        if (!parsed.success || parsed.data.tankId !== recordId || parsed.data.divisionId !== operation.divisionId) throw new Error('INVALID_FARM_TANK');
+        await recordFarmTank(database, transaction, actor, parsed.data);
+        farmResult = { recordId };
       } else if (operation.kind === 'farm.production' || operation.kind === 'farm.mortality') {
         if (operation.kind === 'farm.production') {
           const parsed = farmProductionSchema.safeParse(operation.payload.record);
@@ -180,8 +188,8 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     if (message === 'DIVISION_UNAVAILABLE') return { operationId: operation.operationId, status: 'rejected', error: 'This business division is unavailable.' };
     if (message === 'INVALID_CUSTOMER' || message.startsWith('INVALID_PRODUCT') || message === 'INVALID_SALE' || message === 'INVALID_PURCHASE' || message === 'INVALID_PAYMENT' || message === 'INVALID_ADJUSTMENT') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
     if (message === 'CASH_REFUND_REQUIRES_ONLINE') return { operationId: operation.operationId, status: 'rejected', error: 'Cash refunds must be posted online with an open drawer session.' };
-    if (message === 'SALE_ID_CONFLICT' || message === 'RETURN_ID_CONFLICT' || message === 'RETURN_QUANTITY_EXCEEDS_SOLD' || message === 'RETURN_EXCEEDS_REFUNDABLE_TENDER' || message === 'RETURN_AMOUNT_RECONCILIATION_REQUIRED' || message === 'RETURN_COST_RECONCILIATION_REQUIRED' || message.startsWith('PURCHASE_RETURN_') || message === 'FARM_RECORD_CONFLICT' || message === 'FARM_INSUFFICIENT_BATCH_STOCK' || message === 'INSUFFICIENT_STOCK' || message === 'CASH_SESSION_UNAVAILABLE' || message === 'CASH_SESSION_REQUIRED' || message === 'CASH_SESSION_DEVICE_MISMATCH' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
-    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD' || message === 'INVALID_SALE_RETURN' || message === 'INVALID_PURCHASE_RETURN') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
+    if (message === 'SALE_ID_CONFLICT' || message === 'RETURN_ID_CONFLICT' || message === 'RETURN_QUANTITY_EXCEEDS_SOLD' || message === 'RETURN_EXCEEDS_REFUNDABLE_TENDER' || message === 'RETURN_AMOUNT_RECONCILIATION_REQUIRED' || message === 'RETURN_COST_RECONCILIATION_REQUIRED' || message.startsWith('PURCHASE_RETURN_') || message.startsWith('FARM_') || message === 'INSUFFICIENT_STOCK' || message === 'CASH_SESSION_UNAVAILABLE' || message === 'CASH_SESSION_REQUIRED' || message === 'CASH_SESSION_DEVICE_MISMATCH' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
+    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD' || message === 'INVALID_FARM_TANK' || message === 'INVALID_SALE_RETURN' || message === 'INVALID_PURCHASE_RETURN') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
     if (message === 'INVALID_ADJUSTMENT_QUANTITY' || message === 'INVALID_ADJUSTMENT_COST') return { operationId: operation.operationId, status: 'rejected', error: 'The adjustment no longer meets server quantity or cost rules.' };
     return { operationId: operation.operationId, status: 'rejected', error: 'This operation could not be accepted. It remains saved on this device.' };
   } finally { await transaction.endSession(); }

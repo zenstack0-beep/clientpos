@@ -17,13 +17,25 @@ export async function recordFarmProduction(database: Db, session: ClientSession,
     return { batchId, duplicate: true };
   }
   const now = new Date(), occurredAt = new Date(draft.occurredAt || now);
+  let tankLabel = draft.tankLabel;
+  if (draft.tankId) {
+    const tank = await database.collection<{ id: string; name: string; status: string }>('farm_tanks').findOne({ id: draft.tankId, divisionId: draft.divisionId, status: 'active' }, { session });
+    if (!tank) throw new Error('FARM_TANK_UNAVAILABLE');
+    const updatedTank = await database.collection('farm_tanks').updateOne(
+      { id: draft.tankId, divisionId: draft.divisionId, status: 'active' },
+      { $inc: { currentFishCount: Number(draft.quantity), revision: 1 }, $set: { updatedAt: now } },
+      { session }
+    );
+    if (updatedTank.matchedCount !== 1) throw new Error('FARM_TANK_CHANGED');
+    tankLabel = tank.name;
+  }
   await batches.insertOne({
     id: batchId, divisionId: draft.divisionId, batchCode: draft.batchCode, batchCodeNormalized: draft.batchCode.toLocaleLowerCase('en'),
-    species: draft.species, tankLabel: draft.tankLabel, producedQuantity: draft.quantity, remainingQuantity: draft.quantity,
+    species: draft.species, ...(draft.tankId ? { tankId: draft.tankId } : {}), tankLabel, producedQuantity: draft.quantity, remainingQuantity: draft.quantity,
     costingStatus: 'pending-accounting-policy', status: 'active', notes: draft.notes, payloadHash,
-    createdByUserId: actor.id, originMode: draft.originMode, occurredAt, createdAt: now, updatedAt: now
+    createdByUserId: actor.id, originMode: draft.originMode, occurredAt, createdAt: now, updatedAt: now, revision: 1
   }, { session });
-  await database.collection('farm_events').insertOne({ id: batchId, type: 'production', divisionId: draft.divisionId, batchId, quantity: draft.quantity, occurredAt, notes: draft.notes, createdByUserId: actor.id, originMode: draft.originMode, createdAt: now }, { session });
+  await database.collection('farm_events').insertOne({ id: batchId, type: 'production', divisionId: draft.divisionId, batchId, ...(draft.tankId ? { tankId: draft.tankId } : {}), quantity: draft.quantity, occurredAt, notes: draft.notes, createdByUserId: actor.id, originMode: draft.originMode, createdAt: now }, { session });
   return { batchId, duplicate: false };
 }
 
@@ -37,13 +49,23 @@ export async function recordFarmMortality(database: Db, session: ClientSession, 
     return { eventId: draft.eventId, duplicate: true };
   }
   const batches = database.collection('fish_batches');
-  const batch = await batches.findOne({ id: draft.batchId, divisionId: draft.divisionId, status: 'active' }, { session });
+  const batch = await batches.findOne<{ id: string; remainingQuantity: string; tankId?: string }>({ id: draft.batchId, divisionId: draft.divisionId, status: 'active' }, { session });
   if (!batch) throw new Error('FARM_BATCH_UNAVAILABLE');
+  if (draft.tankId && draft.tankId !== batch.tankId) throw new Error('FARM_BATCH_TANK_MISMATCH');
   const nextCount = Number(batch.remainingQuantity) - Number(draft.quantity);
   if (nextCount < 0) throw new Error('FARM_INSUFFICIENT_BATCH_STOCK');
   const now = new Date(), occurredAt = new Date(draft.occurredAt || now);
-  await batches.updateOne({ id: draft.batchId, remainingQuantity: batch.remainingQuantity }, { $set: { remainingQuantity: String(nextCount), status: nextCount === 0 ? 'depleted' : 'active', updatedAt: now } }, { session });
-  await events.insertOne({ id: draft.eventId, type: 'mortality', divisionId: draft.divisionId, batchId: draft.batchId, quantity: draft.quantity, reason: draft.reason, notes: draft.notes, occurredAt, payloadHash, createdByUserId: actor.id, originMode: draft.originMode, createdAt: now }, { session });
+  const updatedBatch = await batches.updateOne({ id: draft.batchId, remainingQuantity: batch.remainingQuantity }, { $set: { remainingQuantity: String(nextCount), status: nextCount === 0 ? 'depleted' : 'active', updatedAt: now }, $inc: { revision: 1 } }, { session });
+  if (updatedBatch.matchedCount !== 1) throw new Error('FARM_BATCH_CHANGED');
+  if (batch.tankId) {
+    const updatedTank = await database.collection('farm_tanks').updateOne(
+      { id: batch.tankId, divisionId: draft.divisionId, currentFishCount: { $gte: Number(draft.quantity) } },
+      { $inc: { currentFishCount: -Number(draft.quantity), revision: 1 }, $set: { updatedAt: now } },
+      { session }
+    );
+    if (updatedTank.matchedCount !== 1) throw new Error('FARM_TANK_QUANTITY_CONFLICT');
+  }
+  await events.insertOne({ id: draft.eventId, type: 'mortality', divisionId: draft.divisionId, batchId: draft.batchId, ...(batch.tankId ? { tankId: batch.tankId } : {}), quantity: draft.quantity, reason: draft.reason, notes: draft.notes, occurredAt, payloadHash, createdByUserId: actor.id, originMode: draft.originMode, createdAt: now }, { session });
   return { eventId: draft.eventId, remainingQuantity: String(nextCount), duplicate: false };
 }
 
