@@ -57,7 +57,7 @@ export function PosWorkspace({ products, customers, userId, canDiscount, canCred
     });
     window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
     window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-    if (navigator.onLine) await syncPendingOperations();
+    if (navigator.onLine) await syncPendingOperations(userId);
     const queued = await getLocalDatabase().outbox.get(saleId);
     setCart([]); setDiscount('0.00'); setPayments([{ method: 'cash', amount: '0.00' }]);
     if (queued?.status === 'conflict' || queued?.status === 'rejected') {

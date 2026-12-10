@@ -56,7 +56,7 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-        if (navigator.onLine) await syncPendingOperations();
+        if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(purchaseId);
         setLines([]); setInvoice(''); setPayments([{ method: 'cash', amount: '0.00' }]);
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved on this device; review required before stock can be received: ${queued.lastError || 'the server needs more information.'}`);

@@ -186,8 +186,25 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
   } finally { await transaction.endSession(); }
 }
 
-export async function pushOperations(database: Db, actor: Actor, operations: Operation[]) {
+export async function pushOperations(database: Db, actor: Actor, operations: Operation[], deviceId?: string) {
   const outcomes: Outcome[] = [];
-  for (const operation of operations) outcomes.push(await applyOperation(database, actor, operation));
+  const conflicts = database.collection<{ _id: string; userId: string; operationId: string; kind: string; divisionId: string; deviceId: string | null; status: string; message: string; attempts: number; createdAt: Date; updatedAt: Date }>('sync_conflicts');
+  for (const operation of operations) {
+    const outcome = await applyOperation(database, actor, operation);
+    outcomes.push(outcome);
+    const conflictId = `${actor.id}:${operation.operationId}`;
+    if (outcome.status === 'acked') {
+      await conflicts.deleteOne({ _id: conflictId, userId: actor.id });
+    } else {
+      await conflicts.updateOne({ _id: conflictId, userId: actor.id }, {
+        $set: {
+          userId: actor.id, operationId: operation.operationId, kind: operation.kind, divisionId: operation.divisionId,
+          deviceId: deviceId || null, status: outcome.status, message: outcome.error || 'This operation needs review.', updatedAt: new Date()
+        },
+        $setOnInsert: { createdAt: new Date() },
+        $inc: { attempts: 1 }
+      }, { upsert: true });
+    }
+  }
   return outcomes;
 }

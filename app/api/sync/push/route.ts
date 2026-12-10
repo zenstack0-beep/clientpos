@@ -20,6 +20,6 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* handled by the schema below */ }
   const parsed = syncPushSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid sync batch.' }, { status: 400 });
-  const results = await pushOperations(context.database, { id: context.user.id, role: context.user.role }, parsed.data.operations);
+  const results = await pushOperations(context.database, { id: context.user.id, role: context.user.role }, parsed.data.operations, parsed.data.deviceId);
   return NextResponse.json({ results }, { headers: { 'Cache-Control': 'no-store' } });
 }

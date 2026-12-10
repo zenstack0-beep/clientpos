@@ -24,7 +24,7 @@ export function ProductForm({ categories, units, userId }: Props) {
       });
       window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
       window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-      if (navigator.onLine) await syncPendingOperations();
+      if (navigator.onLine) await syncPendingOperations(userId);
       const pending = await getLocalDatabase().outbox.get(operationId);
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Saved on this device, but sync needs attention: ${pending.lastError || 'resolve this record before syncing.'}`);
       form.reset(); setOpen(false); setNotice(pending ? 'Saved on this device. It will sync when the connection returns.' : 'Product saved and synchronized.');

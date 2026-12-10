@@ -31,7 +31,7 @@ export function PaymentForm({ kind, parties, userId, canPay }: Props) {
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-        if (navigator.onLine) await syncPendingOperations();
+        if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(paymentId);
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved locally; review required before posting: ${queued.lastError || 'the server needs more information.'}`);
         else setNotice(queued ? 'Payment saved locally and pending synchronization.' : 'Payment synchronized.');

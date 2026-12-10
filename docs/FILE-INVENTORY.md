@@ -54,6 +54,7 @@ Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `co
 - `docs/TESTING.md`
 - `docs/OFFLINE-ARCHITECTURE.md`
 - `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/SECURITY.md`
 - `docs/REQUIREMENTS.md`
 - `docs/SECURITY.md`
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
@@ -66,3 +67,60 @@ Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `co
 - `modules/synchronization/push.ts`
 - `modules/shop/sales.ts`
 - `scripts/create-super-admin.mjs`
+
+## Authenticated bidirectional sync slice (current work)
+
+### Added
+
+- `app/api/sync/bootstrap/route.ts`
+- `app/api/sync/conflicts/route.ts`
+- `app/api/sync/pull/route.ts`
+- `app/api/sync/status/route.ts`
+- `modules/synchronization/bootstrap.ts`
+- `modules/synchronization/cursor.ts`
+- `modules/synchronization/pull.ts`
+- `modules/synchronization/read.ts`
+- `tests/unit/sync-cursor.test.ts`
+- `migrations/0011-sync-conflicts.ts`
+- `scripts/migrate-sync-conflicts.mjs`
+
+### Updated
+
+- `app/api/sync/push/route.ts`
+- `app/dashboard/customers/customer-form.tsx`
+- `app/dashboard/customers/customer-table.tsx`
+- `app/dashboard/customers/page.tsx`
+- `app/dashboard/inventory/adjustment-workspace.tsx`
+- `app/dashboard/inventory/adjustments/page.tsx`
+- `app/dashboard/inventory/transfer-workspace.tsx`
+- `app/dashboard/inventory/transfers/page.tsx`
+- `app/dashboard/layout.tsx`
+- `app/dashboard/outbox-sync.tsx`
+- `app/dashboard/payments/payment-form.tsx`
+- `app/dashboard/pos/pos-workspace.tsx`
+- `app/dashboard/products/page.tsx`
+- `app/dashboard/products/product-form.tsx`
+- `app/dashboard/products/product-table.tsx`
+- `app/dashboard/purchases/[purchaseId]/return-form.tsx`
+- `app/dashboard/purchases/page.tsx`
+- `app/dashboard/purchases/purchase-form.tsx`
+- `app/dashboard/purchases/purchase-table.tsx`
+- `app/dashboard/sales/[saleId]/return-form.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/FILE-INVENTORY.md`
+- `migrations/README.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `lib/validation/sync.ts`
+- `app/api/auth/setup/route.ts`
+- `package.json`
+- `modules/synchronization/push.ts`
+- `tests/unit/offline.test.ts`
+
+The synchronization files in this inventory are delivered together in this repository update. `AGENTS.md` has an unrelated pre-existing workspace modification and is intentionally excluded.

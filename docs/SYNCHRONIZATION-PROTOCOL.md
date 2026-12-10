@@ -1,11 +1,40 @@
-# Synchronization protocol (current)
+# Synchronization protocol
 
-The browser persists a UUID operation envelope and encrypted local projection atomically. The envelope contains `operationId`, `createdByUserId`, schema version, operation kind, division ID, and payload. `/api/sync/push` accepts batches up to 50.
+## Current request flow
 
-The server validates the session, actor identity, permission, operation payload, and domain dependencies. A supported command, its business records, stock/journal changes, and `sync_operations` receipt commit in the same MongoDB transaction. Retrying the same operation ID and payload returns the stored result; a reused ID with different content conflicts.
+The browser stores encrypted local projections and outbox commands in IndexedDB. Version 2 adds a user-keyed entity store and a `createdByUserId` outbox index while retaining the old store. A one-time browser migration associates old local projections only when an encrypted pending command identifies both their collection and record ID. Unattributed legacy projections remain in the old encrypted store and are not read by the application.
 
-Supported kinds: `customer.create`, `product.upsert` (insert-only), `sale.create`, `sale.return`, `purchase.create`, `purchase.return`, `customer.payment`, `supplier.payment`, `inventory.transfer` for one product within one division, `farm.production` batch registration, and `farm.mortality`. Farm operations require `farm.manage`, validate the `fish-farm` division, and commit the batch/event with an operation receipt in the same transaction. Mortality is rejected as a conflict if it exceeds remaining batch quantity. Farm operations do not post financial values. Sale returns require `sales.refund`; purchase returns require `purchases.manage`. Each return, stock mutation, payable/receivable credit, journal, and operation receipt commit together after the server rechecks original quantities, tender/credit caps, and stock or ledger balances. Other values in the current operation enum are rejected and retained for review.
+The active push envelope includes the operation ID, authenticated creator, schema version, command kind, division, payload, and a browser-generated device ID. `/api/sync/push` accepts up to 50 operations. The server revalidates the actor, role, payload, business dependencies, and current inventory/ledger constraints. A supported command, its business records, stock or journal effects, and idempotency receipt commit in one MongoDB transaction. Reusing the same operation ID and payload returns the original result. Unresolved local records remain encrypted until the server acknowledges them.
 
-The client acknowledges only server-confirmed operations. Rejected and conflicted operations stay encrypted in IndexedDB. Network failures return syncing records to pending with a retry message. Push is triggered on app startup, online events, and local queue events.
+## Endpoints
 
-Not implemented: pull/bootstrap cursors, change feed, tombstones, device/user-scoped sessions, cross-device stock allocations, dependency graph, exponential backoff, multi-tab locking, conflict dashboard, recovery import/export, or background sync after the app is closed. Full offline readiness is not available.
+- `POST /api/sync/bootstrap` scans the initial authorized dataset in pages of 50 and returns a signed continuation cursor. The final page returns a pull cursor anchored to the MongoDB operation-time watermark captured before scanning.
+- `POST /api/sync/pull` resumes a MongoDB change stream from that watermark or its opaque resume token, returns up to 50 authorized entity updates, and advances the signed cursor.
+- `POST /api/sync/push` accepts the idempotent operation batch described above.
+- `GET /api/sync/status` reports the signed-in user's acknowledged operation count, unresolved server outcomes, latest acknowledgement time, and readable collection names.
+- `GET /api/sync/conflicts` returns only that signed-in user's saved rejection/conflict summaries. The operation payload is not copied into the conflict collection.
+
+Bootstrap and pull cursors are HMAC-signed with `AUTH_SECRET` and bound to user ID, current role, browser device ID, purpose, and a seven-day expiry. A role or device mismatch, expired cursor, or change-stream history loss requires a new bootstrap. The cursor contains BSON Extended JSON so MongoDB timestamps and resume tokens survive JSON transport.
+
+Readable collections are selected from built-in role permissions. Cashier sales are filtered to the authenticated creator. Inventory records are limited to the role's current division scope and visible locations. Products omit cost and wholesale fields unless the user has `accounting.read`. Every collection is projected through an explicit allowlist; authentication, session, password, and sync receipt collections are never sent to the browser. Financial and inventory side effects are not guessed from command payloads: the feed sends the server's current projected records.
+
+The browser applies each entity page and its cursor in one IndexedDB transaction. It skips records targeted by unresolved local outbox commands, preventing cloud data from replacing a pending projection. It syncs on dashboard start, connectivity recovery, tab visibility, local queue events, and a 30-second foreground retry. A `/api/sync/status` request is used as the cloud/API health check; `navigator.onLine` alone does not decide whether sync is available. Browsers with the Web Locks API serialize sync per user across tabs.
+
+## Supported push commands
+
+`customer.create`, `product.upsert` (insert-only), `sale.create`, `sale.return`, `purchase.create`, `purchase.return`, `customer.payment`, `supplier.payment`, one-product same-division `inventory.transfer`, `inventory.adjust`, `farm.production`, and `farm.mortality`. Farm records require `farm.manage`, validate the `fish-farm` division, and do not post financial values. Sale returns recheck original quantities, tenders, stock, and balances. Supplier returns recheck quantities, tenders, available stock, payable/advance balances, and carrying value. Enums without a domain handler remain rejected and visible for review.
+
+## Current limits and acceptance still required
+
+- Bootstrap is a bounded scan of live collections, not a database snapshot held across HTTP pages. Its watermark is acquired before the scan, and the later change stream replays intervening inserts/updates/replacements. Replayed records are safe to apply repeatedly. This does not provide a strict multi-collection snapshot guarantee.
+- The feed currently includes inserts, updates, and replacements. Business UI uses soft deactivation; physical-delete tombstones and removed-record reconciliation are not implemented.
+- The change stream was not tested against the customer's Atlas deployment in this work. MongoDB change streams require a replica-set or sharded deployment and retained history. A lost history returns a bootstrap-required response.
+- The local cache is user-scoped, but there is no device registration/revocation, cryptographic device authorization, offline login, or offline dashboard authorization. The browser device ID identifies a cursor only; it is not proof of a trusted device.
+- No stock allocation is reserved for offline devices. Pending offline sales, adjustments, transfers, and receipts do not change authoritative cloud balances until accepted.
+- Conflict outcomes are stored server-side, but manager conflict-resolution UI, payload correction/replay workflows, dependency ordering, attachment sync, and durable recovery import/export are not implemented.
+- Web Locks serialize tabs in supporting browsers. A fallback browser without Web Locks has only per-page promise deduplication; robust cross-tab coordination is still incomplete.
+- Periodic retries run while the authenticated dashboard is open. Closed-app background sync is not implemented.
+
+No Atlas writes, migrations, Vercel setting changes, deployments, or production verification were performed as part of this implementation slice.
+
+For existing databases, migration 0011 adds the conflict lookup index. Run `npm run migrate:sync-conflicts -- --backup-verified` only after verifying a restorable backup. It was not run during this implementation.

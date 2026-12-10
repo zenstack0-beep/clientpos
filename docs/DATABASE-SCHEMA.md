@@ -27,9 +27,10 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `payment_allocations`, `supplier_payment_allocations` | FIFO allocation of receipts to open invoices | Unique payment/invoice pair |
 | `journal_entries` | Balanced immutable double-entry postings | Unique source transaction; corrections need reversals (not yet implemented) |
 | `sync_operations` | Idempotent push receipt per operation | Unique operation ID; created atomically with supported commands |
+| `sync_conflicts` | User-scoped safe summaries for rejected/conflicted operations | Unique `_id` per user/operation; migration 0011 adds a user/status/history lookup index; raw payloads are not stored |
 | `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
 | `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
-| `schema_migrations` | Applied initial business, account, and operational-index migration IDs | Additive repeatable history |
+| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0011 |
 | `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
 
 ## Transaction flows

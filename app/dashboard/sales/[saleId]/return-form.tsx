@@ -33,7 +33,7 @@ export function SaleReturnForm({ saleId, divisionId, customerId, userId, lines, 
         setMessage(`Return ${result.saleReturn.returnNumber} recorded for LKR ${result.saleReturn.refundAmount}.`);
         setBusy(false); window.location.reload(); return;
       }
-      if (navigator.onLine) await syncPendingOperations();
+      if (navigator.onLine) await syncPendingOperations(userId);
       const pending = await getLocalDatabase().outbox.get(operationId);
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Return is saved on this device and needs review: ${pending.lastError || 'server validation failed.'}`);
       setMessage(pending ? 'Return saved on this device. It will sync when connected.' : 'Return synchronized successfully.');

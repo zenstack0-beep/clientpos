@@ -9,4 +9,4 @@ const operation = z.object({
   payload: z.record(z.string(), z.unknown())
 }).strict();
 
-export const syncPushSchema = z.object({ operations: z.array(operation).min(1).max(50) }).strict();
+export const syncPushSchema = z.object({ deviceId: z.string().uuid().optional(), operations: z.array(operation).min(1).max(50) }).strict();

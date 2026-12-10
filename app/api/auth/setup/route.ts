@@ -14,6 +14,7 @@ import { applyInventoryAdjustmentMigration, ensureInventoryAdjustmentIndexes } f
 import { ensureFarmRecordIndexes, recordFarmRecordsMigration } from '@/migrations/0008-farm-records';
 import { applySaleReturnMigration, ensureSaleReturnIndexes } from '@/migrations/0009-sale-returns';
 import { applyPurchaseReturnMigration, ensurePurchaseReturnIndexes } from '@/migrations/0010-purchase-returns';
+import { ensureSyncConflictIndexes, recordSyncConflictMigration } from '@/migrations/0011-sync-conflicts';
 
 export const runtime = 'nodejs';
 
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
   await ensureFarmRecordIndexes(database);
   await ensureSaleReturnIndexes(database);
   await ensurePurchaseReturnIndexes(database);
+  await ensureSyncConflictIndexes(database);
   const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
   const client = database.client;
   const transaction = client.startSession();
@@ -62,6 +64,7 @@ export async function POST(request: Request) {
       await recordFarmRecordsMigration(database, transaction, now);
       await applySaleReturnMigration(database, transaction, now);
       await applyPurchaseReturnMigration(database, transaction, now);
+      await recordSyncConflictMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });

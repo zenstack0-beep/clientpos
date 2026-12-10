@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { decryptPayload } from '@/lib/offline/crypto';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 
 export type ProductRow = {
   id: string;
@@ -14,22 +14,26 @@ export type ProductRow = {
   retailPrice: string;
   cost?: string;
   unitId: string;
+  active?: boolean;
 };
 
-export function ProductTable({ serverRows, showCost, units }: {
+export function ProductTable({ serverRows, showCost, units, userId, role }: {
   serverRows: ProductRow[];
   showCost: boolean;
   units: Array<{ id: string; name: string; precision: number }>;
+  userId: string;
+  role: string;
 }) {
   const [rows, setRows] = useState(serverRows);
 
   const refresh = useCallback(async () => {
     try {
-      const local = await getLocalDatabase().entities.where('collection').equals('products').toArray();
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'products']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         const row = await decryptPayload<Partial<ProductRow>>(entity.encryptedData);
-        if (typeof row.id === 'string' && typeof row.name === 'string' && !combined.has(row.id)) {
+        if (typeof row.id === 'string' && typeof row.name === 'string' && row.active !== false && !combined.has(row.id)) {
           combined.set(row.id, {
             id: row.id,
             name: row.name,
@@ -47,7 +51,7 @@ export function ProductTable({ serverRows, showCost, units }: {
     } catch {
       setRows(serverRows);
     }
-  }, [serverRows, showCost]);
+  }, [serverRows, showCost, userId, role]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void refresh(), 0);

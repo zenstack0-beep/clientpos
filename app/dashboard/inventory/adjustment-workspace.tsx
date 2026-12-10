@@ -4,19 +4,19 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type AdjustmentRow = { id: string; adjustmentNumber: string; division: string; locationName: string; productName: string; sku: string; quantityDelta: string; unitName: string; totalCost: string; reason: string; occurredAt: string; status: string };
-type Props = { products: Product[]; locations: Location[]; balances: Record<string, { onHand: string; available: string; unitCost: string }>; userId: string; serverRows: AdjustmentRow[] };
+type Props = { products: Product[]; locations: Location[]; balances: Record<string, { onHand: string; available: string; unitCost: string }>; userId: string; role: string; serverRows: AdjustmentRow[] };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
 const reasons = [{ id: 'stocktake', name: 'Count correction' }, { id: 'damage', name: 'Damage or loss' }, { id: 'found', name: 'Found stock' }, { id: 'opening-balance', name: 'Opening balance' }, { id: 'other', name: 'Other' }];
 const reasonName = (reason: string) => reasons.find(row => row.id === reason)?.name || reason;
 
-export function AdjustmentWorkspace({ products, locations, balances, userId, serverRows }: Props) {
+export function AdjustmentWorkspace({ products, locations, balances, userId, role, serverRows }: Props) {
   const router = useRouter();
   const [divisionId, setDivisionId] = useState('aquarium-shop');
   const [locationId, setLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop'))?.id || '');
@@ -36,7 +36,8 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, ser
 
   const refreshLocalRows = useCallback(async () => {
     try {
-      const local = await getLocalDatabase().entities.where('collection').equals('inventory_adjustments').toArray();
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'inventory_adjustments']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         const row = await decryptPayload<Partial<AdjustmentRow>>(entity.encryptedData);
@@ -50,7 +51,7 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, ser
       }
       setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows]);
+  }, [serverRows, userId, role]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshLocalRows(), 0);
@@ -93,7 +94,7 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, ser
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-        if (navigator.onLine) await syncPendingOperations();
+        if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(adjustmentId);
         setDeltaText(''); setNotes(''); setUnitCostEdit(null);
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved on this device; review required before stock changes: ${queued.lastError || 'the server needs more information.'}`);

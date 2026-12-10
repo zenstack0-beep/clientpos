@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { decryptPayload } from '@/lib/offline/crypto';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 
 export type PurchaseRow = { id: string; purchaseNumber: string; supplierInvoiceNumber: string; supplierName: string; division: string; totalAmount: string; paidAmount: string; dueAmount: string; occurredAt: string; status: string };
 
-export function PurchaseTable({ serverRows }: { serverRows: PurchaseRow[] }) {
+export function PurchaseTable({ serverRows, userId, role }: { serverRows: PurchaseRow[]; userId: string; role: string }) {
   const [rows, setRows] = useState(serverRows);
   const refresh = useCallback(async () => {
     try {
-      const local = await getLocalDatabase().entities.where('collection').equals('purchases').toArray();
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'purchases']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         const row = await decryptPayload<Partial<PurchaseRow>>(entity.encryptedData);
@@ -23,7 +24,7 @@ export function PurchaseTable({ serverRows }: { serverRows: PurchaseRow[] }) {
       }
       setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows]);
+  }, [serverRows, userId, role]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
     window.addEventListener('bw-local-data-updated', refresh);

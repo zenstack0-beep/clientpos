@@ -31,8 +31,12 @@ Password reset, MFA, device registration, and custom role editing are not implem
 | GET/POST | `/api/inventory/transfers` | `inventory.transfer` | List recent transfers or move one product between two locations in the same division |
 | GET/POST | `/api/inventory/adjustments` | `inventory.adjust` | List recent adjustments or add/remove one product at one location with a reason |
 | POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations |
+| POST | `/api/sync/bootstrap` | Authenticated, per-collection read permission | Read authorized initial data in 50-record pages and receive signed bootstrap/pull cursors |
+| POST | `/api/sync/pull` | Authenticated, current role/device-bound cursor | Resume authorized insert/update/replace changes from a MongoDB change stream |
+| GET | `/api/sync/status` | Authenticated | Read the current user's acknowledgement/conflict counts and readable collection list |
+| GET | `/api/sync/conflicts` | Authenticated | Read only the current user's saved rejection/conflict summaries |
 
-The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase return, sale void/reversal, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, devices, sync pull, and backup APIs are not available or complete.
+The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase return, sale void/reversal, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, device enrollment/revocation, conflict-resolution UI, tombstones, and backup APIs are not available or complete. See `SYNCHRONIZATION-PROTOCOL.md` for current bootstrap/change-feed boundaries and acceptance requirements.
 
 Customer and supplier statements are server-rendered at `/dashboard/customers/{customerId}` and `/dashboard/suppliers/{supplierId}`. Customer statements require `customers.read` plus `accounting.read`; supplier statements require `suppliers.manage` plus `accounting.read`. They are not exposed as separate JSON endpoints.
 

@@ -4,17 +4,17 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type TransferRow = { id: string; transferNumber: string; division: string; sourceLocationName: string; destinationLocationName: string; productName: string; sku: string; quantity: string; unitName: string; totalCost: string; occurredAt: string; status: string };
-type Props = { products: Product[]; locations: Location[]; availableStock: Record<string, string>; userId: string; serverRows: TransferRow[] };
+type Props = { products: Product[]; locations: Location[]; availableStock: Record<string, string>; userId: string; role: string; serverRows: TransferRow[] };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
 
-export function TransferWorkspace({ products, locations, availableStock, userId, serverRows }: Props) {
+export function TransferWorkspace({ products, locations, availableStock, userId, role, serverRows }: Props) {
   const router = useRouter();
   const [divisionId, setDivisionId] = useState('aquarium-shop');
   const [sourceLocationId, setSourceLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop'))?.id || '');
@@ -31,7 +31,8 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
 
   const refreshLocalRows = useCallback(async () => {
     try {
-      const local = await getLocalDatabase().entities.where('collection').equals('inventory_transfers').toArray();
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'inventory_transfers']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         const row = await decryptPayload<Partial<TransferRow>>(entity.encryptedData);
@@ -44,7 +45,7 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
       }
       setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows]);
+  }, [serverRows, userId, role]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshLocalRows(), 0);
@@ -79,7 +80,7 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-        if (navigator.onLine) await syncPendingOperations();
+        if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(transferId);
         setAmount('1');
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved on this device; review required before stock moves: ${queued.lastError || 'the server needs more information.'}`);

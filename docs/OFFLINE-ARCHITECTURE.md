@@ -4,7 +4,7 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 
 ## Current offline boundary
 
-- Product and customer creation, shop sales and returns, goods receipts, customer/supplier payments, same-division location transfers, and fish-farm batch/mortality counts can be queued while their form is already open in an authenticated browser session.
+- Product and customer creation, shop sales and returns, goods receipts, customer/supplier payments, same-division location transfers, inventory adjustments, and fish-farm batch/mortality counts can be queued while their form is already open in an authenticated browser session.
 - A queued sale does not receive a final invoice number or reduce authoritative cloud stock until the server accepts it. Cloud inventory and credit checks run in a transaction when synchronized.
 - A queued goods receipt does not increase authoritative stock until accepted.
 - A queued inventory transfer does not move or reserve stock until accepted; the server rechecks available source stock when synchronizing.
@@ -12,18 +12,22 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 - Sale returns are tentative offline records. The server rechecks prior returns, original sale snapshots, refund tender limits, customer ledger balances, and stock before posting; unresolved returns stay in the outbox.
 - Supplier purchase returns are tentative offline records. The server rechecks prior return quantities, original payment tenders, stock availability, supplier payable/advance balances, and carrying value before posting; unresolved returns stay in the outbox.
 - Card and bank declarations remain unverified; no card data is collected.
-- Push sync runs on app startup, connectivity recovery, and a local outbox event. Acknowledged records receive server metadata; conflicts/rejections remain in the local outbox.
+- Authenticated dashboard startup performs a paginated cloud bootstrap, then pulls server change-stream updates while the tab is active. Pull is retried after tab focus and every 30 seconds while the dashboard remains open.
+- IndexedDB active projections and pending operations are partitioned by signed-in user. Local unresolved projections are not replaced by cloud updates. On role changes the active cache and cursor are cleared, the encrypted outbox is retained, and server cache is refreshed under the new role.
+- The IndexedDB v2 upgrade creates a user-scoped entity table and retains the old encrypted entity table. It associates old projections only when an encrypted outbox operation identifies their owner; the first role-bound refresh clears that unverified cache before downloading the current authorized view. The encrypted outbox is retained.
+- Sync checks `/api/sync/status` as a cloud/API health check. A false `navigator.onLine` value alone does not prevent a network attempt. Retryable uploads use exponential backoff, and browsers with the Web Locks API serialize sync per user across tabs.
 - The service worker caches only the public shell (`/`, `/login`, `/setup`, `/offline`, and manifest), never APIs or authenticated dashboard pages.
 
-This is not full offline operation. Offline use requires the dashboard form to have been opened while online. Refreshing or reopening the dashboard offline, offline login/authorization, local permission snapshots, device revocation, stock allocations, conflict tools, pull sync, and local recovery export/import are not implemented. The service worker does not cache private SSR pages to avoid leaking customer or financial data.
+This is not full offline operation. Offline use requires the dashboard form to have been opened while online. Refreshing or reopening the dashboard offline, offline login/authorization, device registration/revocation, stock allocations, manager conflict resolution, physical-delete tombstones, and local recovery export/import are not implemented. Pull cursors are bound to user, role, and browser ID, but browser IDs are not authenticated or revocable device credentials. The service worker does not cache private SSR pages to avoid leaking customer or financial data.
 
-## Push sequence
+## Synchronization sequence
 
 ```mermaid
 sequenceDiagram
   participant UI as Authenticated browser session
   participant IDB as Encrypted IndexedDB
   participant API as Sync push endpoint
+  participant Pull as Bootstrap and change feed
   participant DB as MongoDB Atlas
   UI->>IDB: Commit operation and local projection
   UI->>API: Push stable operation IDs and payloads
@@ -31,6 +35,10 @@ sequenceDiagram
   DB-->>API: Acknowledgement or conflict/rejection
   API-->>UI: Per-operation outcome and server document number
   UI->>IDB: Reconcile acknowledgement; retain failed operations
+  UI->>Pull: Bootstrap or pull authorized user changes
+  Pull->>DB: Scan initial records or resume change stream
+  Pull-->>UI: Role-filtered entities and signed cursor
+  UI->>IDB: Apply entities and cursor atomically; skip pending records
 ```
 
-The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales and returns, purchases/goods receiving and supplier returns, customer payments, supplier payments, same-division inventory transfers, and farm production/mortality records. Other enum values are rejected as unsupported.
+Accepted push types include customer creation, product creation/upsert-as-insert, shop sales and returns, purchases/goods receiving and supplier returns, customer and supplier payments, same-division inventory transfers, inventory adjustments, and farm production/mortality records. Other enum values are rejected as unsupported. Pull is documented in [SYNCHRONIZATION-PROTOCOL.md](SYNCHRONIZATION-PROTOCOL.md), including its live-scan, tombstone, device authorization, and deployment acceptance limits.

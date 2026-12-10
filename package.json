@@ -10,7 +10,8 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "migrate:sync-conflicts": "node scripts/migrate-sync-conflicts.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.13",

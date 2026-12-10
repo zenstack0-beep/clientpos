@@ -1,9 +1,9 @@
 'use client';
 
-import { getLocalDatabase, type CachedEntity, type EncryptedPayload, type PendingOperation } from './database';
+import { getLocalDatabase, prepareLocalData, projectionTargets, syncMetadataKeyForUser, type CachedEntity, type EncryptedPayload, type PendingOperation, type RemoteSyncEntity } from './database';
 import { decryptPayload, encryptPayload } from './crypto';
 
-type LocalEntityProjection = Omit<CachedEntity, 'encryptedData'> & { data: Record<string, unknown> };
+type LocalEntityProjection = Omit<CachedEntity, 'userId' | 'encryptedData'> & { data: Record<string, unknown> };
 type LocalOperation = Omit<PendingOperation, 'createdAt' | 'status' | 'attempts' | 'encryptedPayload'> & { payload: Record<string, unknown> };
 export type HydratedOperation = Omit<PendingOperation, 'encryptedPayload'> & { payload: Record<string, unknown> };
 type LocalCommit = {
@@ -12,52 +12,56 @@ type LocalCommit = {
 };
 
 export async function commitOfflineOperation({ operation, projections = [] }: LocalCommit): Promise<void> {
+  await prepareLocalData(operation.createdByUserId);
   const database = getLocalDatabase();
   const now = Date.now();
   const [encryptedPayload, encryptedProjections] = await Promise.all([
     encryptPayload(operation.payload),
     Promise.all(projections.map(async entity => ({ ...entity, encryptedData: await encryptPayload(entity.data) })))
   ]);
-  await database.transaction('rw', database.outbox, database.entities, async () => {
+  await database.transaction('rw', database.outbox, database.scopedEntities, async () => {
     const existing = await database.outbox.get(operation.operationId);
     if (existing) return;
     const { payload: _payload, ...metadata } = operation;
     await database.outbox.add({ ...metadata, encryptedPayload, createdAt: now, status: 'pending', attempts: 0 });
-    if (encryptedProjections.length) await database.entities.bulkPut(encryptedProjections.map(({ data: _data, ...entity }) => ({ ...entity, updatedAt: now })));
+    if (encryptedProjections.length) await database.scopedEntities.bulkPut(encryptedProjections.map(({ data: _data, ...entity }) => ({ ...entity, userId: operation.createdByUserId, updatedAt: now })));
   });
 }
 
-export async function pendingOperations(limit = 100): Promise<HydratedOperation[]> {
+export async function pendingOperations(userId: string, limit = 100): Promise<HydratedOperation[]> {
+  await prepareLocalData(userId);
   const database = getLocalDatabase();
-  const stale = await database.outbox.where('status').equals('syncing').toArray();
+  const stale = await database.outbox.where('[createdByUserId+status]').equals([userId, 'syncing']).toArray();
   const now = Date.now();
   for (const operation of stale) if (!operation.syncStartedAt || now - operation.syncStartedAt > 120_000) await database.outbox.update(operation.operationId, { status: 'pending', syncStartedAt: undefined });
-  const rows = await database.outbox.where('status').equals('pending').sortBy('createdAt').then(items => items.slice(0, Math.min(Math.max(limit, 1), 500)));
+  const rows = await database.outbox.where('[createdByUserId+status]').equals([userId, 'pending']).sortBy('createdAt').then(items => items.filter(item => !item.nextAttemptAt || item.nextAttemptAt <= now).slice(0, Math.min(Math.max(limit, 1), 500)));
   return Promise.all(rows.map(async ({ encryptedPayload, ...operation }) => ({ ...operation, payload: await decryptPayload(encryptedPayload) })));
 }
 
-export async function acknowledgeOperation(operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
+export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
+  await prepareLocalData(userId);
   const database = getLocalDatabase();
   const queuedOperation = await database.outbox.get(operationId);
-  if (!queuedOperation) return;
+  if (!queuedOperation || queuedOperation.createdByUserId !== userId) return;
   // WebCrypto must finish before opening the IndexedDB write transaction. Awaiting
   // crypto work inside an IndexedDB transaction can let browsers auto-close it.
   const payload = await decryptPayload<Record<string, unknown>>(queuedOperation.encryptedPayload);
   const collection = queuedOperation.kind === 'customer.create' ? 'customers' : queuedOperation.kind.startsWith('product.') ? 'products' : queuedOperation.kind === 'sale.create' ? 'sales' : queuedOperation.kind === 'sale.return' ? 'sale_returns' : queuedOperation.kind === 'purchase.create' ? 'purchases' : queuedOperation.kind === 'purchase.return' ? 'purchase_returns' : queuedOperation.kind === 'customer.payment' ? 'customer_payments' : queuedOperation.kind === 'supplier.payment' ? 'supplier_payments' : queuedOperation.kind === 'inventory.transfer' ? 'inventory_transfers' : queuedOperation.kind === 'inventory.adjust' ? 'inventory_adjustments' : queuedOperation.kind === 'farm.production' ? 'fish_batches' : queuedOperation.kind === 'farm.mortality' ? 'farm_events' : '';
-  const entityKey: [string, string] | undefined = collection && typeof payload.recordId === 'string' ? [collection, payload.recordId] : undefined;
-  const entitySnapshot = entityKey ? await database.entities.get(entityKey) : undefined;
+  const entityKey: [string, string, string] | undefined = collection && typeof payload.recordId === 'string' ? [userId, collection, payload.recordId] : undefined;
+  const entitySnapshot = entityKey ? await database.scopedEntities.get(entityKey) : undefined;
   let nextEncryptedData: EncryptedPayload | undefined;
   if (entitySnapshot) {
     const currentData = await decryptPayload<Record<string, unknown>>(entitySnapshot.encryptedData);
     nextEncryptedData = await encryptPayload({ ...currentData, ...result, status: 'synchronized' });
   }
-  await database.transaction('rw', database.outbox, database.entities, async () => {
+  await database.transaction('rw', database.outbox, database.scopedEntities, async () => {
     const operation = await database.outbox.get(operationId);
-    if (!operation) return;
+    if (!operation || operation.createdByUserId !== userId) return;
     if (entityKey && nextEncryptedData) {
-      const current = await database.entities.get(entityKey);
-      if (current) await database.entities.update(entityKey, {
+      const current = await database.scopedEntities.get(entityKey);
+      if (current) await database.scopedEntities.update(entityKey, {
         serverRevision: Math.max(current.serverRevision, 1),
+        updatedAt: 0,
         ...(current.updatedAt === entitySnapshot?.updatedAt ? { encryptedData: nextEncryptedData } : {})
       });
     }
@@ -65,13 +69,17 @@ export async function acknowledgeOperation(operationId: string, result?: { invoi
   });
 }
 
-export async function markOperationRejected(operationId: string, reason: string): Promise<void> {
+export async function markOperationRejected(userId: string, operationId: string, reason: string): Promise<void> {
   const database = getLocalDatabase();
+  const operation = await database.outbox.get(operationId);
+  if (!operation || operation.createdByUserId !== userId) return;
   await database.outbox.update(operationId, { status: 'rejected', syncStartedAt: undefined, lastError: reason.slice(0, 240) });
 }
 
-export async function markOperationConflicted(operationId: string, reason: string): Promise<void> {
+export async function markOperationConflicted(userId: string, operationId: string, reason: string): Promise<void> {
   const database = getLocalDatabase();
+  const operation = await database.outbox.get(operationId);
+  if (!operation || operation.createdByUserId !== userId) return;
   await database.transaction('rw', database.outbox, async () => {
     const operation = await database.outbox.get(operationId);
     if (!operation) return;
@@ -79,7 +87,38 @@ export async function markOperationConflicted(operationId: string, reason: strin
   });
 }
 
-export async function retryOperation(operationId: string): Promise<void> {
+export async function retryOperation(userId: string, operationId: string): Promise<void> {
   const database = getLocalDatabase();
-  await database.outbox.update(operationId, { status: 'pending', lastError: undefined });
+  const operation = await database.outbox.get(operationId);
+  if (operation?.createdByUserId === userId) await database.outbox.update(operationId, { status: 'pending', nextAttemptAt: undefined, lastError: undefined });
+}
+
+export async function applyRemoteSyncPage(userId: string, entities: RemoteSyncEntity[], metadata: { bootstrapCursor?: string | null; pullCursor?: string | null }): Promise<number> {
+  await prepareLocalData(userId);
+  const database = getLocalDatabase();
+  const outbox = await database.outbox.where('createdByUserId').equals(userId).toArray();
+  const pendingTargets = new Set<string>();
+  for (const operation of outbox) {
+    const payload = await decryptPayload<Record<string, unknown>>(operation.encryptedPayload);
+    for (const target of projectionTargets(operation.kind, payload)) pendingTargets.add(`${target.collection}\u0000${target.id}`);
+  }
+  const rows = await Promise.all(entities.filter(entity => !pendingTargets.has(`${entity.collection}\u0000${entity.id}`)).map(async entity => ({
+    userId, collection: entity.collection, id: entity.id, divisionId: entity.divisionId,
+    serverRevision: Math.max(0, entity.revision), updatedAt: Math.max(0, entity.updatedAt),
+    encryptedData: await encryptPayload(entity.data)
+  })));
+  await database.transaction('rw', database.scopedEntities, database.metadata, async () => {
+    for (const row of rows) {
+      const key: [string, string, string] = [userId, row.collection, row.id];
+      const current = await database.scopedEntities.get(key);
+      if (current && current.serverRevision > 0 && current.updatedAt > row.updatedAt) continue;
+      await database.scopedEntities.put(row);
+    }
+    const now = Date.now();
+    if (metadata.bootstrapCursor === null) await database.metadata.delete(syncMetadataKeyForUser(userId, 'bootstrap-cursor'));
+    else if (metadata.bootstrapCursor !== undefined) await database.metadata.put({ key: syncMetadataKeyForUser(userId, 'bootstrap-cursor'), value: metadata.bootstrapCursor, updatedAt: now });
+    if (metadata.pullCursor === null) await database.metadata.delete(syncMetadataKeyForUser(userId, 'pull-cursor'));
+    else if (metadata.pullCursor !== undefined) await database.metadata.put({ key: syncMetadataKeyForUser(userId, 'pull-cursor'), value: metadata.pullCursor, updatedAt: now });
+  });
+  return rows.length;
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { decryptPayload } from '@/lib/offline/crypto';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 
 export type CustomerRow = {
   id: string;
@@ -13,19 +13,21 @@ export type CustomerRow = {
   type: string;
   creditLimit: string;
   address: string;
+  active?: boolean;
 };
 
-export function CustomerTable({ serverRows, canViewStatements = false }: { serverRows: CustomerRow[]; canViewStatements?: boolean }) {
+export function CustomerTable({ serverRows, canViewStatements = false, userId, role }: { serverRows: CustomerRow[]; canViewStatements?: boolean; userId: string; role: string }) {
   const [rows, setRows] = useState(serverRows);
   const serverIds = new Set(serverRows.map(row => row.id));
 
   const refresh = useCallback(async () => {
     try {
-      const local = await getLocalDatabase().entities.where('collection').equals('customers').toArray();
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'customers']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         const row = await decryptPayload<Partial<CustomerRow>>(entity.encryptedData);
-        if (typeof row.id === 'string' && typeof row.name === 'string' && !combined.has(row.id)) {
+        if (typeof row.id === 'string' && typeof row.name === 'string' && row.active !== false && !combined.has(row.id)) {
           combined.set(row.id, {
             id: row.id,
             name: row.name,
@@ -42,7 +44,7 @@ export function CustomerTable({ serverRows, canViewStatements = false }: { serve
       // Server-rendered records remain visible if local browser storage is unavailable.
       setRows(serverRows);
     }
-  }, [serverRows]);
+  }, [serverRows, userId, role]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void refresh(), 0);

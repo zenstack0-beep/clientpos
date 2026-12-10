@@ -35,7 +35,7 @@ export function PurchaseReturnForm({ purchaseId, divisionId, userId, lines, tend
         setMessage(`Return ${result.purchaseReturn.returnNumber} recorded for LKR ${result.purchaseReturn.refundAmount}.`);
         setBusy(false); window.location.reload(); return;
       }
-      if (navigator.onLine) await syncPendingOperations();
+      if (navigator.onLine) await syncPendingOperations(userId);
       const pending = await getLocalDatabase().outbox.get(operationId);
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Return is saved on this device and needs review: ${pending.lastError || 'server validation failed.'}`);
       setMessage(pending ? 'Return saved on this device. It will sync when connected.' : 'Return synchronized successfully.');
