@@ -13,10 +13,10 @@ npm run build -- --webpack
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 11 files, 32 tests.
-- `npm run build -- --webpack` — passed. Next.js compiled, generated static pages, and produced all configured application and API routes, including `/api/inventory/adjustments` and `/dashboard/inventory/adjustments`.
+- `npm test` — passed: 12 files, 35 tests.
+- `npm run build -- --webpack` — passed. Next.js compiled, generated static pages, and produced all configured application and API routes, including `/api/farm/batches`, `/dashboard/farm`, and inventory adjustments/transfers.
 
-Unit coverage currently includes authentication, email-form usernames, and built-in staff role validation, password hashing, permissions, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
+Unit coverage currently includes authentication, email-form usernames, built-in staff role validation, password hashing, permissions, fish farm batch/mortality payload validation, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
 
 ## Missing acceptance coverage
 

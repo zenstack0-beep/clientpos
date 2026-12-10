@@ -1,6 +1,6 @@
 # Replacement requirements baseline
 
-This is a traceable short form of the supplied Blue Water replacement plan. The full client plan remains in the conversation attachment.
+This is a traceable short form of the supplied Blue Water replacement plan. The complete attachment's capability groups and their current evidence are mapped in [REQUIREMENTS-TRACEABILITY.md](REQUIREMENTS-TRACEABILITY.md).
 
 1. Replace the old application in the same repo and existing Vercel project with an independent Blue Water web system.
 2. Support Aquarium Shop, Fish Farm, and Aquarium Service, with shared products, customers, suppliers, inventory, accounting, and reporting.
@@ -16,3 +16,5 @@ This is a traceable short form of the supplied Blue Water replacement plan. The 
 12. Back up source and legacy business data, isolate dev/preview/production databases, deploy a verified preview, then replace the exact approved production target.
 
 Completion requires every requirement to be implemented, tested, reconciled, and verified on the approved production URL. Current progress and release blockers are listed in [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md).
+
+The detailed plan has 20 ordered delivery phases and includes major unfinished areas such as farm and service management, complete finance, full offline synchronization, and device authorization. These remain outstanding; this requirements summary does not imply they are implemented.

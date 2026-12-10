@@ -17,13 +17,16 @@ Status: replacement foundation and core shop flows implemented; full system acce
 - Added role-scoped stock summary, same-division inventory transfers, single-product stock adjustments, append-only inventory movements, journal and ledger foundations. Transfers check available stock and preserve source weighted-average cost. Adjustments check reservations and offline allocations, retain a reason, post gain/shrinkage entries, and synchronize idempotently from the outbox.
 - Added encrypted IndexedDB entity/outbox storage and push synchronization for product, customer, sale, purchase, customer/supplier payment, and inventory adjustment/transfer operations. Replayed requests are idempotent and server acknowledgements are stored locally.
 - Added a PWA manifest and a service worker that caches a small public shell only; authenticated pages and API responses are not cached.
+- Added an initial fish-farm batch register for recording production and mortality counts. The authenticated UI, farm permission, Zod schemas, transaction-backed APIs, encrypted offline outbox push, idempotency, and additive indexes are connected. Monetary production and mortality costing remains disabled pending an approved accounting policy.
+
+Files added/updated for this farm slice: `app/api/farm/batches/route.ts`, `app/dashboard/farm/page.tsx`, `app/dashboard/farm/farm-workspace.tsx`, `lib/validation/farm.ts`, `modules/farm/batches.ts`, `modules/synchronization/push.ts`, `lib/offline/outbox.ts`, `lib/offline/sync-client.ts`, `migrations/0008-farm-records.ts`, `scripts/migrate-farm-records.mjs`, `tests/unit/farm.test.ts`, and the farm sections in this status, traceability, architecture, offline, synchronization, testing, and migration documentation. The previous super-admin HTTP 400 diagnostics remain in `app/api/auth/setup/route.ts`, `scripts/create-super-admin.mjs`, and `docs/SECURITY.md`.
 - Added requirements, architecture, API, accounting, costing, database, security, offline/sync, deployment, backup/recovery, rollback, admin, and user documentation.
 
-Latest local checks: `npm run typecheck`, `npm run lint`, and `npm test` passed (11 test files, 32 tests). `npm run build -- --webpack` passed and generated all configured pages and API routes, including inventory adjustments/transfers, statements, and staff administration.
+Latest local checks: `npm run typecheck`, `npm run lint`, and `npm test` passed (12 test files, 35 tests). `npm run build -- --webpack` passed and generated all configured pages and API routes, including the fish farm batch register and endpoint. These checks do not cover MongoDB integration or deployed browser behavior.
 
 ## Not implemented or not accepted
 
-- Fish-farm workflows: batches, feeding, mortality, growth, treatment, transfers, and farm reporting.
+- Remaining fish-farm workflows: tanks/ponds, feeding, growth, treatment, batch transfers/harvest, farm sales, production costing, mortality accounting, and farm reporting. Quantity-only batch registration and mortality events are implemented as a partial slice.
 - Aquarium service workflows: contracts, recurring schedules, visits, checklists, materials, photos, and service invoices.
 - Multi-product stock count sessions, reservation/allocation management, internal-use, return, and disposal workflows. Current adjustments and transfers affect one product per operation; transfers remain same-division.
 - Purchase orders, supplier returns, sale returns/refunds, void/credit-note workflows, and cash drawer/session reconciliation.
@@ -32,6 +35,12 @@ Latest local checks: `npm run typecheck`, `npm run lint`, and `npm test` passed 
 - Full offline lifecycle: local login after restart, offline dashboard authorization, pull synchronization, device-scoped encryption/authentication, stock allocation, conflict resolution UI, multi-tab coordination, attachment handling, and background/closed-app sync.
 - Object storage for invoices and service/farm attachments, notifications, recurring jobs, monitoring/alerting, automated backups, restore drills, and operational runbooks.
 - MongoDB transaction integration tests, API integration tests, browser/e2e coverage, multi-device tests, and production acceptance/reconciliation.
+
+## Complete production plan audit (2026-12-10)
+
+The attached production implementation plan has been reviewed against the current source tree. It is a full multi-phase product build, not a completed feature request. The current implementation remains a replacement foundation and must not be represented as production-ready. In particular, fish farm, aquarium service, returns/refunds, cash sessions, complete finance/reporting, and offline pull/device authorization are absent or incomplete. No production deployment, external data migration, backup verification, or business acceptance was performed in this review.
+
+The supplied plan's phases 1–20 remain the delivery order. Work on a phase must update [REQUIREMENTS-TRACEABILITY.md](REQUIREMENTS-TRACEABILITY.md), add tests for business-critical behavior, and preserve the production restrictions in this document. Production deployment remains blocked until the exact customer-owned target has an isolated database, verified backup and restore path, successful preview acceptance, and explicit approval for the production release.
 
 ## Production and data safety state
 

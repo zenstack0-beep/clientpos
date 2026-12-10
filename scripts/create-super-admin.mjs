@@ -89,11 +89,15 @@ async function main() {
       stdout.write(`${target.label}: could not reach the app. No account was created by this request.\n`);
       continue;
     }
+    const result = await response.json().catch(() => ({}));
     if (response.status === 201) stdout.write(`${target.label}: owner account created successfully.\n`);
     else if (response.status === 409) stdout.write(`${target.label}: setup is already complete; no account was changed. Use an existing owner account to add another owner.\n`);
     else if (response.status === 403) stdout.write(`${target.label}: setup token was rejected; no account was created.\n`);
     else if (response.status === 404) stdout.write(`${target.label}: protected setup is not enabled on this deployment; no account was created.\n`);
-    else stdout.write(`${target.label}: setup returned HTTP ${response.status}; no success was confirmed. Check the deployment logs without sharing credentials.\n`);
+    else if (response.status === 400) {
+      const fields = Array.isArray(result.invalidFields) ? result.invalidFields.filter(value => typeof value === 'string').join(', ') : '';
+      stdout.write(`${target.label}: setup details were rejected${fields ? ` (check fields: ${fields})` : ''}; no account was created. Redeploy the latest email-username setup fix if username is listed.\n`);
+    } else stdout.write(`${target.label}: setup returned HTTP ${response.status}; no success was confirmed. Check the deployment logs without sharing credentials.\n`);
   }
 }
 

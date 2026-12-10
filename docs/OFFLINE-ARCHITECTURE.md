@@ -4,10 +4,11 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 
 ## Current offline boundary
 
-- Product and customer creation, shop sales, goods receipts, customer/supplier payments, and same-division location transfers can be queued while their form is already open in an authenticated browser session.
+- Product and customer creation, shop sales, goods receipts, customer/supplier payments, same-division location transfers, and fish-farm batch/mortality counts can be queued while their form is already open in an authenticated browser session.
 - A queued sale does not receive a final invoice number or reduce authoritative cloud stock until the server accepts it. Cloud inventory and credit checks run in a transaction when synchronized.
 - A queued goods receipt does not increase authoritative stock until accepted.
 - A queued inventory transfer does not move or reserve stock until accepted; the server rechecks available source stock when synchronizing.
+- Farm batch/mortality operations update only the encrypted local projection while queued; the server rechecks the batch and remaining quantity transactionally. Farm costs are not assigned pending accounting policy.
 - Card and bank declarations remain unverified; no card data is collected.
 - Push sync runs on app startup, connectivity recovery, and a local outbox event. Acknowledged records receive server metadata; conflicts/rejections remain in the local outbox.
 - The service worker caches only the public shell (`/`, `/login`, `/setup`, `/offline`, and manifest), never APIs or authenticated dashboard pages.
@@ -30,4 +31,4 @@ sequenceDiagram
   UI->>IDB: Reconcile acknowledgement; retain failed operations
 ```
 
-The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales, purchases/goods receiving, customer payments, supplier payments, and same-division inventory transfers. All other enum values are rejected as unsupported.
+The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales, purchases/goods receiving, customer payments, supplier payments, same-division inventory transfers, and farm production/mortality records. Other enum values are rejected as unsupported.

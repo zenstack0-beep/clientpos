@@ -11,6 +11,7 @@ import { ensureOperationalIndexes, recordOperationalIndexesMigration } from '@/m
 import { seedUserAdministrationLock } from '@/migrations/0005-user-administration-lock';
 import { ensureInventoryTransferIndexes, recordInventoryTransferMigration } from '@/migrations/0006-inventory-transfers';
 import { applyInventoryAdjustmentMigration, ensureInventoryAdjustmentIndexes } from '@/migrations/0007-inventory-adjustments';
+import { ensureFarmRecordIndexes, recordFarmRecordsMigration } from '@/migrations/0008-farm-records';
 
 export const runtime = 'nodejs';
 
@@ -27,7 +28,10 @@ export async function POST(request: Request) {
   let body: unknown = null;
   try { body = JSON.parse(rawBody); } catch { /* validation returns a generic message below */ }
   const parsed = setupSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: 'Check the setup details and try again.' }, { status: 400 });
+  if (!parsed.success) {
+    const invalidFields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0] || 'request')))];
+    return NextResponse.json({ error: 'Check the setup details and try again.', invalidFields }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (!tokenMatches(parsed.data.setupToken, expectedToken)) return NextResponse.json({ error: 'Setup token is invalid.' }, { status: 403 });
   const database = await getDatabase();
   const users = database.collection('users');
@@ -36,6 +40,7 @@ export async function POST(request: Request) {
   await ensureOperationalIndexes(database);
   await ensureInventoryTransferIndexes(database);
   await ensureInventoryAdjustmentIndexes(database);
+  await ensureFarmRecordIndexes(database);
   const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
   const client = database.client;
   const transaction = client.startSession();
@@ -50,6 +55,7 @@ export async function POST(request: Request) {
       await seedUserAdministrationLock(database, transaction, now);
       await recordInventoryTransferMigration(database, transaction, now);
       await applyInventoryAdjustmentMigration(database, transaction, now);
+      await recordFarmRecordsMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });
