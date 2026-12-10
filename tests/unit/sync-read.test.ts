@@ -33,6 +33,22 @@ describe('synchronization read authorization', () => {
     expect(projectSyncEntity(events, { id: 'event-2', jobId: 'job-1', divisionId: 'aquarium-service', assignedTechnicianId: 'technician-2', revokedTechnicianId: 'technician-1' }, reader, 2)).toMatchObject({ collection: 'service_jobs', id: 'job-1', data: { id: 'job-1', deleted: true } });
   });
 
+  it('keeps supplier links out of product projections for roles without supplier access', async () => {
+    const product = { id: 'product-1', name: 'Flake food', brand: 'AquaFeed', supplierId: 'supplier-1', supplierName: 'Aqua Wholesale', active: true, revision: 1 };
+    const cashier = parseSyncReader({ id: 'cashier-1', role: 'cashier' });
+    const cashierPlan = await getSyncReadPlan(database(), cashier);
+    const cashierProducts = cashierPlan.find(policy => policy.collection === 'products')!;
+    const cashierEntity = projectSyncEntity(cashierProducts, product, cashier, 1);
+    expect(cashierEntity?.data).toHaveProperty('brand', 'AquaFeed');
+    expect(cashierEntity?.data).not.toHaveProperty('supplierId');
+    expect(cashierEntity?.data).not.toHaveProperty('supplierName');
+
+    const manager = parseSyncReader({ id: 'manager-1', role: 'manager' });
+    const managerPlan = await getSyncReadPlan(database(), manager);
+    const managerProducts = managerPlan.find(policy => policy.collection === 'products')!;
+    expect(projectSyncEntity(managerProducts, product, manager, 1)?.data).toMatchObject({ supplierId: 'supplier-1', supplierName: 'Aqua Wholesale' });
+  });
+
   it('syncs service material costs only for accounting readers', async () => {
     const technician = parseSyncReader({ id: 'technician-1', role: 'service_technician' });
     const technicianPlan = await getSyncReadPlan(database(), technician);

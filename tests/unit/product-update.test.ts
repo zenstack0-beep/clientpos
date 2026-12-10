@@ -8,6 +8,7 @@ import { updateProductInTransaction } from '@/modules/catalog/products';
 function memoryDatabase() {
   const state: Record<string, Array<Record<string, unknown>>> = {
     products: [{ id: 'product-1', name: 'Flake food', sku: 'FOOD-1', skuNormalized: 'food-1', barcode: '955001', description: '', category: 'Food', type: 'food', unitId: 'pack', cost: Decimal128.fromString('10.00'), retailPrice: Decimal128.fromString('15.00'), wholesalePrice: Decimal128.fromString('12.00'), minimumStock: Decimal128.fromString('2'), trackStock: true, active: true, revision: 1, updatedAt: new Date() }],
+    suppliers: [{ id: '2ad2f341-a32a-4c20-96f1-c72f28b09f8b', name: 'Aqua Wholesale', active: true }],
     catalog_config: [{ _id: 'main', categories: ['Food', 'Equipment'], units: [{ id: 'pack', precision: 2 }] }],
     product_events: [], product_price_history: []
   };
@@ -62,6 +63,31 @@ describe('product maintenance', () => {
     await expect(updateProductInTransaction(database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ retailPrice: '9.99' }))).rejects.toThrow('PRODUCT_PRICE_BELOW_COST');
     expect(state.products[0].revision).toBe(1);
     expect(state.product_price_history).toHaveLength(0);
+  });
+
+  it('updates the brand and stores the selected active supplier name with its ID', async () => {
+    const { database, state } = memoryDatabase();
+    const supplierId = '2ad2f341-a32a-4c20-96f1-c72f28b09f8b';
+    const result = await updateProductInTransaction(database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ brand: 'AquaFeed', supplierId }));
+    expect(result.product.brand).toBe('AquaFeed');
+    expect(result.product.supplierId).toBe(supplierId);
+    expect(result.product.supplierName).toBe('Aqua Wholesale');
+    expect(state.product_events[0].changedFields).toContain('supplierId');
+  });
+
+  it('clears a supplier and its saved name, and rejects inactive or unknown suppliers', async () => {
+    const { database, state } = memoryDatabase();
+    state.products[0].supplierId = '2ad2f341-a32a-4c20-96f1-c72f28b09f8b';
+    state.products[0].supplierName = 'Aqua Wholesale';
+    const cleared = await updateProductInTransaction(database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ supplierId: '' }));
+    expect(cleared.product).not.toHaveProperty('supplierId');
+    expect(cleared.product).not.toHaveProperty('supplierName');
+
+    const inactiveDatabase = memoryDatabase();
+    inactiveDatabase.state.suppliers[0].active = false;
+    await expect(updateProductInTransaction(inactiveDatabase.database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ supplierId: '2ad2f341-a32a-4c20-96f1-c72f28b09f8b' }))).rejects.toThrow('PRODUCT_SUPPLIER_UNAVAILABLE');
+    inactiveDatabase.state.suppliers[0].active = true;
+    await expect(updateProductInTransaction(inactiveDatabase.database, {} as ClientSession, { id: 'owner-1', name: 'Owner' }, 'product-1', command({ supplierId: 'b4749783-2f9a-4b72-938c-96d6591e390f' }))).rejects.toThrow('PRODUCT_SUPPLIER_UNAVAILABLE');
   });
 
   it('requires an edit and rejects unit cost, unit and stock-tracking fields', () => {

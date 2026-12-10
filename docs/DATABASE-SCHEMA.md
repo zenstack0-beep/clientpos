@@ -11,7 +11,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |
 | `chart_of_accounts` | Initial accounting accounts plus bank/card/advance/cash-variance accounts | Additive `$setOnInsert` versioned migrations; account 4100 remains sales returns and account 4300 records cash overages |
 | `catalog_config` | Product categories and units | Owner configuration workflow incomplete |
-| `products` | Shared product catalogue and latest purchase cost/prices, revisioned metadata and active state | Unique SKU/barcode indexes; sale snapshots retain cost/price; edits do not change purchase cost, unit, stock tracking, or historical sales |
+| `products` | Shared product catalogue with optional brand and primary-supplier ID/name snapshot, latest purchase cost/prices, revisioned metadata and active state | Unique SKU/barcode indexes; supplier snapshots resolve from active suppliers; sale snapshots retain cost/price; edits do not change purchase cost, unit, stock tracking, or historical sales. Brand/supplier fields are optional and backward-compatible; no migration is required |
 | `product_price_history` | Append-only retail/wholesale price changes, old/new values, actor, and time | Unique history ID and product/time index from migration 0022 |
 | `product_events` | Append-only product metadata/activation audit events with idempotency payload hash | Unique event ID and product/time index from migration 0022 |
 | `customers` | Shared customer directory and credit limit | Active records; no merge workflow |

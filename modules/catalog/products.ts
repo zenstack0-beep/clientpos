@@ -6,7 +6,7 @@ import type { productUpdateCommandSchema } from '@/lib/validation/product';
 
 type Command = z.infer<typeof productUpdateCommandSchema>;
 export type ProductRecord = {
-  id: string; name: string; sku: string; skuNormalized: string; barcode?: string; description?: string; category: string; type: string; unitId: string;
+  id: string; name: string; sku: string; skuNormalized: string; barcode?: string; description?: string; brand?: string; supplierId?: string; supplierName?: string; category: string; type: string; unitId: string;
   cost: Decimal128; retailPrice: Decimal128; wholesalePrice?: Decimal128; minimumStock: Decimal128; trackStock: boolean; active: boolean; revision: number; updatedAt: Date;
 };
 
@@ -48,7 +48,7 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   const unset: Record<string, ''> = {};
   const changedFields: string[] = [];
   const scalarChanges: Array<[keyof Command['changes'], keyof ProductRecord]> = [
-    ['name', 'name'], ['description', 'description'], ['category', 'category'], ['type', 'type'], ['active', 'active']
+    ['name', 'name'], ['description', 'description'], ['brand', 'brand'], ['category', 'category'], ['type', 'type'], ['active', 'active']
   ];
   for (const [input, field] of scalarChanges) {
     const next = changes[input];
@@ -61,6 +61,18 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   if (changes.barcode !== undefined && changes.barcode !== (product.barcode || '')) {
     if (changes.barcode) set.barcode = changes.barcode; else unset.barcode = '';
     changedFields.push('barcode');
+  }
+  if (changes.supplierId !== undefined && changes.supplierId !== product.supplierId) {
+    if (changes.supplierId === null) {
+      if (product.supplierId) {
+        unset.supplierId = ''; unset.supplierName = ''; changedFields.push('supplierId');
+      }
+    } else {
+      const supplier = await database.collection<{ id: string; name: string }>('suppliers').findOne({ id: changes.supplierId, active: true }, { session, projection: { _id: 0, id: 1, name: 1 } });
+      if (!supplier) throw new Error('PRODUCT_SUPPLIER_UNAVAILABLE');
+      set.supplierId = supplier.id; set.supplierName = supplier.name;
+      changedFields.push('supplierId');
+    }
   }
   const oldRetail = asText(product.retailPrice);
   const oldWholesale = product.wholesalePrice ? asText(product.wholesalePrice) : null;
@@ -95,10 +107,10 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   return { product: updated, duplicate: false };
 }
 
-export function publicProductRecord(product: ProductRecord, canViewPrices: boolean) {
+export function publicProductRecord(product: ProductRecord, canViewPrices: boolean, canViewSupplier = false) {
   return {
     id: product.id, name: product.name, sku: product.sku, ...(product.barcode ? { barcode: product.barcode } : {}),
-    description: product.description || '', category: product.category, type: product.type, unitId: product.unitId,
+    description: product.description || '', brand: product.brand || '', ...(canViewSupplier && product.supplierId ? { supplierId: product.supplierId, supplierName: product.supplierName || '' } : {}), category: product.category, type: product.type, unitId: product.unitId,
     retailPrice: asText(product.retailPrice), ...(canViewPrices && product.wholesalePrice ? { wholesalePrice: asText(product.wholesalePrice) } : {}),
     ...(canViewPrices ? { cost: asText(product.cost) } : {}), minimumStock: asText(product.minimumStock), trackStock: product.trackStock,
     active: product.active, revision: product.revision, updatedAt: product.updatedAt.toISOString()

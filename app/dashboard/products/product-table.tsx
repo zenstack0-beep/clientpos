@@ -9,20 +9,21 @@ import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { buildProductDuplicateInput, type ProductDuplicateDraft } from '@/lib/catalog/duplicate-product';
 
 export type ProductRow = {
-  id: string; name: string; type: string; sku: string; barcode: string; category: string; description: string;
+  id: string; name: string; type: string; sku: string; barcode: string; category: string; description: string; brand: string; supplierId?: string; supplierName?: string;
   retailPrice: string; wholesalePrice?: string; minimumStock: string; cost?: string; unitId: string; trackStock: boolean; active: boolean; revision: number;
 };
-type ProductDraft = Omit<ProductRow, 'id' | 'cost' | 'revision' | 'unitId'> & { wholesalePrice: string };
+type ProductDraft = { name: string; type: string; sku: string; barcode: string; category: string; description: string; brand: string; supplierId: string; retailPrice: string; wholesalePrice: string; minimumStock: string; active: boolean };
 type DuplicateDraft = ProductDuplicateDraft;
+type SupplierOption = { id: string; name: string };
 type PriceHistory = { id: string; oldRetailPrice: string; newRetailPrice: string; oldWholesalePrice?: string | null; newWholesalePrice?: string | null; changedByName: string; occurredAt: string };
 const draftFrom = (row: ProductRow): ProductDraft => ({
-  name: row.name, type: row.type, sku: row.sku, barcode: row.barcode, category: row.category, description: row.description,
-  retailPrice: row.retailPrice, wholesalePrice: row.wholesalePrice || '', minimumStock: row.minimumStock, trackStock: row.trackStock, active: row.active
+  name: row.name, type: row.type, sku: row.sku, barcode: row.barcode, category: row.category, description: row.description, brand: row.brand,
+  supplierId: row.supplierId || '', retailPrice: row.retailPrice, wholesalePrice: row.wholesalePrice || '', minimumStock: row.minimumStock, active: row.active
 });
 
-export function ProductTable({ serverRows, showCost, units, categories, userId, role, canManage }: {
+export function ProductTable({ serverRows, showCost, units, categories, suppliers, userId, role, canManage }: {
   serverRows: ProductRow[]; showCost: boolean; units: Array<{ id: string; name: string; precision: number }>;
-  categories: string[]; userId: string; role: string; canManage: boolean;
+  categories: string[]; suppliers: SupplierOption[]; userId: string; role: string; canManage: boolean;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(serverRows), [showInactive, setShowInactive] = useState(false);
@@ -41,7 +42,7 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
         if (typeof row.id === 'string' && typeof row.name === 'string' && (canManage || row.active !== false) && !combined.has(row.id)) {
           const localRow: ProductRow = {
             id: row.id, name: row.name, type: row.type || 'equipment', sku: row.sku || '', barcode: row.barcode || '', category: row.category || '',
-            description: row.description || '', retailPrice: row.retailPrice || '0.00', ...(showCost && row.wholesalePrice ? { wholesalePrice: row.wholesalePrice } : {}),
+            description: row.description || '', brand: row.brand || '', ...(row.supplierId ? { supplierId: row.supplierId, supplierName: row.supplierName || '' } : {}), retailPrice: row.retailPrice || '0.00', ...(showCost && row.wholesalePrice ? { wholesalePrice: row.wholesalePrice } : {}),
             minimumStock: row.minimumStock || '0', ...(showCost && row.cost ? { cost: row.cost } : {}), unitId: row.unitId || '', trackStock: row.trackStock !== false, active: row.active ?? true, revision: row.revision || 1
           };
           const remoteRow = combined.get(row.id);
@@ -74,6 +75,7 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
     setSelected(null); setDraft(null); setDuplicateSource(row); setPriceHistory([]); setError(''); setNotice('');
     setDuplicateDraft({
       name: `${row.name.slice(0, 114)} copy`, sku: '', barcode: '', description: row.description,
+      brand: row.brand || '', supplierId: suppliers.some(supplier => supplier.id === row.supplierId) ? row.supplierId : '',
       category: categories.includes(row.category) ? row.category : categories[0] || '', type: row.type as DuplicateDraft['type'],
       unitId: units.some(unit => unit.id === row.unitId) ? row.unitId : units[0]?.id || '',
       cost: showCost ? row.cost || '0.00' : '0.00', retailPrice: row.retailPrice, wholesalePrice: showCost ? row.wholesalePrice || '' : undefined,
@@ -88,10 +90,11 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
     try {
       const record = buildProductDuplicateInput({ ...duplicateDraft, ...(showCost ? {} : { cost: '0.00', wholesalePrice: undefined }) });
       const recordId = crypto.randomUUID(), operationId = crypto.randomUUID();
+      const duplicateSupplier = suppliers.find(supplier => supplier.id === record.supplierId);
       const database = getLocalDatabase();
       await commitOfflineOperation({
         operation: { operationId, createdByUserId: userId, schemaVersion: 1, kind: 'product.upsert', divisionId: 'aquarium-shop', payload: { recordId, record } },
-        projections: [{ collection: 'products', id: recordId, divisionId: 'aquarium-shop', data: { id: recordId, ...record, active: true, revision: 1, syncState: 'pending' }, serverRevision: 0, updatedAt: 0 }]
+        projections: [{ collection: 'products', id: recordId, divisionId: 'aquarium-shop', data: { id: recordId, ...record, ...(duplicateSupplier ? { supplierName: duplicateSupplier.name } : {}), active: true, revision: 1, syncState: 'pending' }, serverRevision: 0, updatedAt: 0 }]
       });
       window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
       window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
@@ -100,6 +103,7 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Saved on this device, but sync needs attention: ${pending.lastError || 'review the new product before retrying.'}`);
       const newRow: ProductRow = {
         id: recordId, name: record.name, sku: record.sku, barcode: record.barcode || '', description: record.description || '', category: record.category,
+        brand: record.brand || '', ...(record.supplierId ? { supplierId: record.supplierId, supplierName: suppliers.find(supplier => supplier.id === record.supplierId)?.name || '' } : {}),
         type: record.type, unitId: record.unitId, trackStock: record.trackStock, active: true, revision: 1, retailPrice: record.retailPrice,
         minimumStock: record.minimumStock, ...(showCost ? { cost: record.cost, ...(record.wholesalePrice ? { wholesalePrice: record.wholesalePrice } : {}) } : {})
       };
@@ -122,8 +126,8 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
       const currentValues: Record<string, unknown> = { ...selected, ...(showCost ? { wholesalePrice: selected.wholesalePrice || '' } : {}) };
       const changes: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(visibleDraft)) {
-        const next = key === 'wholesalePrice' && value === '' ? null : value;
-        const current = key === 'wholesalePrice' && !currentValues[key] ? null : currentValues[key];
+        const next = (key === 'wholesalePrice' || key === 'supplierId') && value === '' ? null : value;
+        const current = (key === 'wholesalePrice' || key === 'supplierId') && !currentValues[key] ? null : currentValues[key];
         if (String(next ?? '') !== String(current ?? '')) changes[key] = next;
       }
       if (Object.keys(changes).length === 0) throw new Error('There are no product changes to save.');
@@ -132,6 +136,9 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
       const cached = await database.scopedEntities.get([userId, 'products', selected.id]);
       const base = cached ? await decryptPayload<Record<string, unknown>>(cached.encryptedData) : selected as unknown as Record<string, unknown>;
       const projection = { ...base, ...editableFields, id: selected.id, revision: selected.revision + 1, syncState: 'pending' } as Record<string, unknown>;
+      const selectedSupplier = suppliers.find(supplier => supplier.id === draft.supplierId);
+      if (draft.supplierId) projection.supplierName = selectedSupplier?.name || selected.supplierName || '';
+      else { delete projection.supplierId; delete projection.supplierName; }
       if (showCost) {
         if (wholesalePrice) projection.wholesalePrice = wholesalePrice;
         else delete projection.wholesalePrice;
@@ -145,7 +152,7 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
       if (navigator.onLine) await syncPendingOperations(userId, role);
       const pending = await database.outbox.get(operationId);
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Saved on this device, but sync needs attention: ${pending.lastError || 'review the product before retrying.'}`);
-      const localRow: ProductRow = { ...selected, ...editableFields, ...(showCost ? { wholesalePrice: wholesalePrice || undefined } : {}), revision: selected.revision + 1 };
+      const localRow: ProductRow = { ...selected, ...editableFields, ...(draft.supplierId ? { supplierName: selectedSupplier?.name || selected.supplierName || '' } : { supplierId: undefined, supplierName: undefined }), ...(showCost ? { wholesalePrice: wholesalePrice || undefined } : {}), revision: selected.revision + 1 };
       setRows(current => current.map(row => row.id === localRow.id ? localRow : row));
       setSelected(localRow); setDraft(draftFrom(localRow));
       setNotice(pending ? 'Product change saved on this device and will sync when a connection is available.' : 'Product updated. Price changes are recorded in its history.');
@@ -171,6 +178,8 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
         <label>Product name<input required maxLength={120} value={duplicateDraft.name} onChange={event => setDuplicateDraft(current => current && ({ ...current, name: event.target.value }))}/></label>
         <label>New SKU<input required maxLength={80} value={duplicateDraft.sku} onChange={event => setDuplicateDraft(current => current && ({ ...current, sku: event.target.value }))}/></label>
         <label>Barcode<input maxLength={80} value={duplicateDraft.barcode} onChange={event => setDuplicateDraft(current => current && ({ ...current, barcode: event.target.value }))}/></label>
+        <label>Brand<input maxLength={120} value={duplicateDraft.brand} onChange={event => setDuplicateDraft(current => current && ({ ...current, brand: event.target.value }))}/></label>
+        <label>Primary supplier<select value={duplicateDraft.supplierId || ''} onChange={event => setDuplicateDraft(current => current && ({ ...current, supplierId: event.target.value }))}><option value="">No supplier</option>{suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>
         <label>Category<select required value={duplicateDraft.category} onChange={event => setDuplicateDraft(current => current && ({ ...current, category: event.target.value }))}>{categories.map(category => <option key={category}>{category}</option>)}</select></label>
         <label>Product type<select value={duplicateDraft.type} onChange={event => setDuplicateDraft(current => current && ({ ...current, type: event.target.value as DuplicateDraft['type'] }))}><option value="live_fish">Live fish</option><option value="equipment">Aquarium equipment</option><option value="accessory">Accessory</option><option value="food">Fish food</option><option value="medicine">Medicine</option><option value="consumable">Consumable</option><option value="service">Service item</option><option value="non_stock">Non-stock item</option></select></label>
         <label>Unit<select required value={duplicateDraft.unitId} onChange={event => setDuplicateDraft(current => current && ({ ...current, unitId: event.target.value }))}>{units.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
@@ -189,6 +198,8 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
         <label>Product name<input required maxLength={120} value={draft.name} onChange={event => setDraft(current => current && ({ ...current, name: event.target.value }))}/></label>
         <label>SKU<input required maxLength={80} value={draft.sku} onChange={event => setDraft(current => current && ({ ...current, sku: event.target.value }))}/></label>
         <label>Barcode<input maxLength={80} value={draft.barcode} onChange={event => setDraft(current => current && ({ ...current, barcode: event.target.value }))}/></label>
+        <label>Brand<input maxLength={120} value={draft.brand} onChange={event => setDraft(current => current && ({ ...current, brand: event.target.value }))}/></label>
+        <label>Primary supplier<select value={draft.supplierId} onChange={event => setDraft(current => current && ({ ...current, supplierId: event.target.value }))}><option value="">No supplier</option>{selected.supplierId && !suppliers.some(supplier => supplier.id === selected.supplierId) && <option value={selected.supplierId}>{selected.supplierName || 'Inactive supplier'} (inactive)</option>}{suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>
         <label>Category<select value={draft.category} onChange={event => setDraft(current => current && ({ ...current, category: event.target.value }))}>{categories.map(category => <option key={category}>{category}</option>)}</select></label>
         <label>Product type<select value={draft.type} onChange={event => setDraft(current => current && ({ ...current, type: event.target.value }))}><option value="live_fish">Live fish</option><option value="equipment">Aquarium equipment</option><option value="accessory">Accessory</option><option value="food">Fish food</option><option value="medicine">Medicine</option><option value="consumable">Consumable</option><option value="service">Service item</option><option value="non_stock">Non-stock item</option></select></label>
         <label>Retail price<input type="number" min="0" step="0.01" required value={draft.retailPrice} onChange={event => setDraft(current => current && ({ ...current, retailPrice: event.target.value }))}/></label>
@@ -201,6 +212,6 @@ export function ProductTable({ serverRows, showCost, units, categories, userId, 
       </form>
       <div className="product-price-history"><h4>Price history</h4>{priceHistory.length ? <ul>{priceHistory.map(item => <li key={item.id}><span>{new Date(item.occurredAt).toLocaleString('en-LK')} · {item.changedByName}</span><b>Retail {item.oldRetailPrice} → {item.newRetailPrice}{showCost && item.oldWholesalePrice !== item.newWholesalePrice ? ` · Wholesale ${item.oldWholesalePrice || '—'} → ${item.newWholesalePrice || '—'}` : ''}</b></li>)}</ul> : <p>No price changes recorded yet.</p>}</div>
     </section>}
-    <div className="table-wrap"><table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Retail price</th>{showCost && <th>Cost</th>}<th>Unit</th>{canManage && <th>State / actions</th>}</tr></thead><tbody>{visibleRows.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.type.replaceAll('_', ' ')}</small></td><td>{row.sku}<small>{row.barcode || 'No barcode'}</small></td><td>{row.category}</td><td>{row.retailPrice}</td>{showCost && <td>{row.cost || '—'}</td>}<td>{units.find(unit => unit.id === row.unitId)?.name || row.unitId}</td>{canManage && <td><span>{row.active ? 'Active' : 'Inactive'}</span><button type="button" className="text-button" onClick={() => void openEditor(row)}>Edit</button><button type="button" className="text-button" onClick={() => openDuplicate(row)}>Duplicate</button></td>}</tr>)}</tbody></table>{visibleRows.length === 0 && <p className="table-empty">No products match this view.</p>}</div>
+    <div className="table-wrap"><table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Retail price</th>{showCost && <th>Cost</th>}<th>Unit</th>{canManage && <th>State / actions</th>}</tr></thead><tbody>{visibleRows.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.type.replaceAll('_', ' ')}</small>{row.brand && <small>Brand: {row.brand}</small>}{row.supplierName && <small>Supplier: {row.supplierName}</small>}</td><td>{row.sku}<small>{row.barcode || 'No barcode'}</small></td><td>{row.category}</td><td>{row.retailPrice}</td>{showCost && <td>{row.cost || '—'}</td>}<td>{units.find(unit => unit.id === row.unitId)?.name || row.unitId}</td>{canManage && <td><span>{row.active ? 'Active' : 'Inactive'}</span><button type="button" className="text-button" onClick={() => void openEditor(row)}>Edit</button><button type="button" className="text-button" onClick={() => openDuplicate(row)}>Duplicate</button></td>}</tr>)}</tbody></table>{visibleRows.length === 0 && <p className="table-empty">No products match this view.</p>}</div>
   </>;
 }

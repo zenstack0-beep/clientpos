@@ -5,6 +5,8 @@ export type ProductDuplicateDraft = {
   sku: string;
   barcode: string;
   description: string;
+  brand: string;
+  supplierId?: string;
   category: string;
   type: 'live_fish' | 'equipment' | 'accessory' | 'food' | 'medicine' | 'consumable' | 'service' | 'non_stock';
   unitId: string;
@@ -21,6 +23,8 @@ export function buildProductDuplicateInput(draft: ProductDuplicateDraft) {
     sku: draft.sku,
     barcode: draft.barcode,
     description: draft.description,
+    brand: draft.brand,
+    supplierId: draft.supplierId || '',
     category: draft.category,
     type: draft.type,
     unitId: draft.unitId,

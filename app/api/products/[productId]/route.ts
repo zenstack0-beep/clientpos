@@ -24,9 +24,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ prod
   const product = await context.database.collection<ProductRecord>('products').findOne({ id: productId });
   if (!product) return NextResponse.json({ error: 'Product not found.' }, { status: 404, headers: noStore });
   const showPrices = hasPermission(context.user.role, 'accounting.read');
+  const showSupplier = hasPermission(context.user.role, 'suppliers.manage');
   const history = await context.database.collection('product_price_history').find({ productId }, { projection: { _id: 0, id: 1, oldRetailPrice: 1, newRetailPrice: 1, oldWholesalePrice: 1, newWholesalePrice: 1, changedByName: 1, occurredAt: 1 } }).sort({ occurredAt: -1 }).limit(50).toArray();
   return NextResponse.json({
-    product: publicProductRecord(product, showPrices),
+    product: publicProductRecord(product, showPrices, showSupplier),
     priceHistory: history.map(row => ({
       id: String(row.id), oldRetailPrice: String(row.oldRetailPrice), newRetailPrice: String(row.newRetailPrice),
       ...(showPrices ? { oldWholesalePrice: row.oldWholesalePrice ? String(row.oldWholesalePrice) : null, newWholesalePrice: row.newWholesalePrice ? String(row.newWholesalePrice) : null } : {}),
@@ -55,7 +56,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
     await session.withTransaction(async () => {
       result = await updateProductInTransaction(context.database, session, { id: context.user.id, name: context.user.name }, productId, parsed.data);
     });
-    return NextResponse.json({ product: publicProductRecord(result!.product, hasPermission(context.user.role, 'accounting.read')), duplicate: result!.duplicate }, { status: 200, headers: noStore });
+    return NextResponse.json({ product: publicProductRecord(result!.product, hasPermission(context.user.role, 'accounting.read'), hasPermission(context.user.role, 'suppliers.manage')), duplicate: result!.duplicate }, { status: 200, headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const errors: Record<string, [string, number]> = {
@@ -63,6 +64,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
       PRODUCT_REVISION_CONFLICT: ['This product changed on another device. Reload it before saving.', 409],
       PRODUCT_EVENT_ID_CONFLICT: ['This update ID conflicts with an existing product change.', 409],
       PRODUCT_CATEGORY_UNAVAILABLE: ['Choose a configured product category.', 400],
+      PRODUCT_SUPPLIER_UNAVAILABLE: ['Choose an active supplier.', 400],
       PRODUCT_UNIT_PRECISION_INVALID: ['The minimum stock does not match this product unit precision.', 400],
       PRODUCT_PRICE_BELOW_COST: ['Selling prices cannot be below the latest purchase cost.', 400],
       PRODUCT_NO_CHANGE: ['There are no product changes to save.', 400]

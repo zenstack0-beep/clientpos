@@ -611,6 +611,9 @@ The POS product list now includes barcode and category values. It supports categ
 
 ### Updated
 
+- `app/api/products/route.ts`
+- `app/api/products/[productId]/route.ts`
+- `app/dashboard/products/product-form.tsx`
 - `app/api/auth/setup/route.ts`
 - `app/dashboard/products/page.tsx`
 - `app/dashboard/products/product-table.tsx`
@@ -627,6 +630,14 @@ The POS product list now includes barcode and category values. It supports categ
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
 - `docs/TESTING.md`
 - `docs/USER-GUIDE.md`
+- `lib/catalog/duplicate-product.ts`
+- `lib/validation/product.ts`
+- `modules/catalog/products.ts`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `tests/unit/product-duplicate.test.ts`
+- `tests/unit/product-update.test.ts`
+- `tests/unit/sync-read.test.ts`
 - `lib/offline/database.ts`
 - `lib/offline/outbox.ts`
 - `lib/offline/sync-client.ts`

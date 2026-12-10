@@ -125,9 +125,12 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         const unit = config?.units.find(row => row.id === parsed.data.unitId);
         if (!config?.categories.includes(parsed.data.category) || !unit || decimal(parsed.data.minimumStock).decimalPlaces() > unit.precision) throw new Error('INVALID_PRODUCT_CONFIGURATION');
         if (decimal(parsed.data.retailPrice).lt(parsed.data.cost) || (parsed.data.wholesalePrice && decimal(parsed.data.wholesalePrice).isPositive() && decimal(parsed.data.wholesalePrice).lt(parsed.data.cost))) throw new Error('INVALID_PRODUCT_PRICING');
+        const supplier = parsed.data.supplierId ? await database.collection<{ id: string; name: string }>('suppliers').findOne({ id: parsed.data.supplierId, active: true }, { session: transaction, projection: { _id: 0, id: 1, name: 1 } }) : null;
+        if (parsed.data.supplierId && !supplier) throw new Error('INVALID_PRODUCT_SUPPLIER');
         await collection.insertOne({
           id: recordId, name: parsed.data.name, sku: parsed.data.sku, skuNormalized: parsed.data.sku.toLowerCase(),
-          ...(parsed.data.barcode ? { barcode: parsed.data.barcode } : {}), description: parsed.data.description,
+          ...(parsed.data.barcode ? { barcode: parsed.data.barcode } : {}), description: parsed.data.description, brand: parsed.data.brand,
+          ...(supplier ? { supplierId: supplier.id, supplierName: supplier.name } : {}),
           category: parsed.data.category, type: parsed.data.type, unitId: parsed.data.unitId,
           cost: Decimal128.fromString(parsed.data.cost), retailPrice: Decimal128.fromString(parsed.data.retailPrice),
           ...(parsed.data.wholesalePrice ? { wholesalePrice: Decimal128.fromString(parsed.data.wholesalePrice) } : {}),

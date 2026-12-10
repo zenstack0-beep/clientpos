@@ -51,7 +51,8 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
   add({ collection: 'divisions', permission: 'business.read', filter: { active: true }, project: document => selected(document, ['id', 'name', 'description', 'active']) });
   add({ collection: 'catalog_config', permission: 'products.read', filter: { _id: 'main' }, project: document => document._id === 'main' ? selected(document, ['categories', 'units']) : null });
   add({ collection: 'products', permission: 'products.read', project: (document, actor) => {
-    const fields = ['id', 'name', 'sku', 'barcode', 'description', 'category', 'type', 'unitId', 'retailPrice', 'minimumStock', 'trackStock', 'active', 'revision', 'createdAt', 'updatedAt'];
+    const fields = ['id', 'name', 'sku', 'barcode', 'description', 'brand', 'category', 'type', 'unitId', 'retailPrice', 'minimumStock', 'trackStock', 'active', 'revision', 'createdAt', 'updatedAt'];
+    if (hasPermission(actor.role, 'suppliers.manage')) fields.push('supplierId', 'supplierName');
     if (hasPermission(actor.role, 'accounting.read')) fields.push('cost', 'wholesalePrice');
     return selected(document, fields);
   } });
