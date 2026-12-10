@@ -67,7 +67,8 @@ export async function POST(request: Request) {
       INSUFFICIENT_STOCK: 'Available stock is not sufficient for this sale.', PAYMENT_EXCEEDS_TOTAL: 'Payment amounts exceed the invoice total.',
       CUSTOMER_REQUIRED_FOR_CREDIT: 'Select a customer before leaving an invoice balance.', CREDIT_NOT_AUTHORIZED: 'Your role cannot create a credit sale.',
       CUSTOMER_CREDIT_LIMIT: 'This sale exceeds the customer credit limit.', CUSTOMER_REQUIRED_FOR_ADVANCE: 'Select a customer to use an advance payment.',
-      CUSTOMER_ADVANCE_INSUFFICIENT: 'The customer advance is not sufficient for this payment.', SALE_TOTAL_INVALID: 'Invoice total must be greater than zero.'
+      CUSTOMER_ADVANCE_INSUFFICIENT: 'The customer advance is not sufficient for this payment.', SALE_TOTAL_INVALID: 'Invoice total must be greater than zero.',
+      CASH_SESSION_REQUIRED: 'Open your cash register session before taking cash for this sale.', CASH_SESSION_UNAVAILABLE: 'Your cash register session is closed or belongs to another cashier.'
     };
     if (clientErrors[code]) return NextResponse.json({ error: clientErrors[code] }, { status: 400 });
     return NextResponse.json({ error: 'Sale could not be completed. No stock or accounting records were posted.' }, { status: 500 });

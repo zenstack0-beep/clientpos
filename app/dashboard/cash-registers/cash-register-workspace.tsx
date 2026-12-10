@@ -1,0 +1,62 @@
+'use client';
+
+import { useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+
+export type Register = { id: string; name: string; divisionId: string; locationId: string };
+type CashSession = { id: string; registerName: string; cashierUserId: string; cashierName: string; status: string; openingCash: string; cashSales: string; cashIn: string; cashOut: string; cashExpenses: string; expectedCash?: string; countedCash?: string; variance?: string; closingNote?: string; openedAt: Date | string; closedAt?: Date | string };
+
+function amount(value?: string) { const parsed = Number(value || 0); return Number.isFinite(parsed) ? parsed.toFixed(2) : '0.00'; }
+function cents(value?: string) { const parsed = Number(value || 0); return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0; }
+function fromCents(value: number) { return (value / 100).toFixed(2); }
+function date(value: Date | string) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' }); }
+
+export function CashRegisterWorkspace({ registers, activeSession, sessions, canReview, canMoveDrawer }: { registers: Register[]; activeSession: CashSession | null; sessions: CashSession[]; canReview: boolean; canMoveDrawer: boolean }) {
+  const router = useRouter();
+  const [registerId, setRegisterId] = useState(registers[0]?.id || '');
+  const [openingCash, setOpeningCash] = useState('0.00');
+  const [entryKind, setEntryKind] = useState<'cash_in'|'cash_out'|'expense'>('cash_out');
+  const [entryAmount, setEntryAmount] = useState('');
+  const [entryNote, setEntryNote] = useState('');
+  const [countedCash, setCountedCash] = useState('');
+  const [closingNote, setClosingNote] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const closeAttempt = useRef<{ sessionId: string; eventId: string } | null>(null);
+
+  async function submit(body: Record<string, unknown>, success: string) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const response = await fetch('/api/cash-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Cash session update failed.');
+      setNotice(success); router.refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Cash session update failed.'); }
+    finally { setBusy(false); }
+  }
+
+  function openSession(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!registerId) return;
+    void submit({ action: 'open', sessionId: crypto.randomUUID(), registerId, openingCash }, 'Cash register session opened.');
+  }
+  function addEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!activeSession) return;
+    void submit({ action: 'entry', eventId: crypto.randomUUID(), sessionId: activeSession.id, kind: entryKind, amount: entryAmount, note: entryNote }, 'Cash movement recorded.');
+  }
+  function closeSession(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!activeSession) return;
+    if (closeAttempt.current?.sessionId !== activeSession.id) closeAttempt.current = { sessionId: activeSession.id, eventId: crypto.randomUUID() };
+    void submit({ action: 'close', closeEventId: closeAttempt.current.eventId, sessionId: activeSession.id, countedCash, note: closingNote }, 'Session count submitted. Any difference is held for manager review.');
+  }
+
+  const expected = activeSession ? fromCents(cents(activeSession.openingCash) + cents(activeSession.cashSales) + cents(activeSession.cashIn) - cents(activeSession.cashOut) - cents(activeSession.cashExpenses)) : '0.00';
+  return <>
+    {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="user-notice" role="status">{notice}</p>}
+    {activeSession ? <section className="form-panel cash-session-panel">
+      <div className="form-panel-head"><div><h3>{activeSession.registerName}</h3><p>Opened {date(activeSession.openedAt)} · cash in this session is isolated to your cashier account.</p></div><span className="user-status-active">Open</span></div>
+      <div className="cash-session-summary"><div><span>Opening float</span><b>LKR {amount(activeSession.openingCash)}</b></div><div><span>Cash sales</span><b>LKR {amount(activeSession.cashSales)}</b></div><div><span>Cash in from bank</span><b>LKR {amount(activeSession.cashIn)}</b></div><div><span>Cash out to bank</span><b>LKR {amount(activeSession.cashOut)}</b></div><div><span>Cash expenses</span><b>LKR {amount(activeSession.cashExpenses)}</b></div><div><span>Expected drawer</span><b>LKR {expected}</b></div></div>
+      {canMoveDrawer && <form className="cash-session-form" onSubmit={addEntry}><h4>Record drawer movement</h4><label>Movement<select value={entryKind} onChange={event => setEntryKind(event.target.value as typeof entryKind)}><option value="cash_in">Cash in from bank</option><option value="cash_out">Cash out to bank</option><option value="expense">Expense from drawer</option></select></label><label>Amount<input type="number" min="0.01" step="0.01" value={entryAmount} onChange={event => setEntryAmount(event.target.value)} required /></label><label>Reason<input value={entryNote} onChange={event => setEntryNote(event.target.value)} minLength={2} maxLength={300} required /></label><button className="outline-button" disabled={busy}>Save and post movement</button><small>Bank transfers and expenses update the accounting ledger with the drawer.</small></form>}
+      <form className="cash-session-form cash-close-form" onSubmit={closeSession}><h4>Close and count drawer</h4><label>Actual cash counted<input type="number" min="0" step="0.01" value={countedCash} onChange={event => setCountedCash(event.target.value)} required /></label><label>Closing note<input value={closingNote} onChange={event => setClosingNote(event.target.value)} maxLength={300} /></label><button className="form-submit" disabled={busy}>Submit close count</button><small>A non-zero difference pauses final closure until a manager approves it.</small></form>
+    </section> : <section className="form-panel cash-session-panel"><div className="form-panel-head"><div><h3>Open a cashier session</h3><p>Choose a counter and count the opening float. Only one active cashier can use a counter at a time.</p></div></div><form className="cash-session-form" onSubmit={openSession}><label>Counter<select value={registerId} onChange={event => setRegisterId(event.target.value)} required>{registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}</select></label><label>Opening cash float<input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)} required /></label><button className="form-submit" disabled={busy || registers.length === 0}>{busy ? 'Opening…' : 'Open cash session'}</button></form>{registers.length === 0 && <p className="table-empty">No active shop counters are configured.</p>}</section>}
+    <section className="form-panel cash-session-panel"><div className="form-panel-head"><div><h3>Cash session history</h3><p>Cashiers see their own sessions. Managers can review all counters and approve drawer differences.</p></div></div><div className="table-wrap"><table><thead><tr><th>Counter / cashier</th><th>Opened</th><th>Closed</th><th>Expected</th><th>Counted</th><th>Difference</th><th>Status</th>{canReview && <th>Review</th>}</tr></thead><tbody>{sessions.map(session => <tr key={session.id}><td><b>{session.registerName}</b><small>{session.cashierName}</small></td><td>{date(session.openedAt)}</td><td>{session.closedAt ? date(session.closedAt) : 'Open'}</td><td>LKR {amount(session.expectedCash || fromCents(cents(session.openingCash) + cents(session.cashSales) + cents(session.cashIn) - cents(session.cashOut) - cents(session.cashExpenses)))}</td><td>{session.countedCash ? `LKR ${amount(session.countedCash)}` : '—'}</td><td>{session.variance ? `LKR ${amount(session.variance)}` : '—'}</td><td>{session.status.replaceAll('_', ' ')}</td>{canReview && <td>{session.status === 'review_required' && <button className="outline-button" disabled={busy} onClick={() => void submit({ action: 'approve', sessionId: session.id }, 'Cash difference approved and session closed.')}>Approve difference</button>}</td>}</tr>)}</tbody></table>{sessions.length === 0 && <p className="table-empty">No cash sessions yet.</p>}</div></section>
+  </>;
+}

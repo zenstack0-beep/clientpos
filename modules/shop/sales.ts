@@ -146,6 +146,15 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   }
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(totalAmount)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
+  const cashAmount = draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  let cashSession: { id: string; cashierUserId: string; status: string; divisionId: string; locationId: string } | null = null;
+  if (cashAmount.gt(0)) {
+    if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+    cashSession = await database.collection<{ id: string; cashierUserId: string; status: string; divisionId: string; locationId: string }>('cash_sessions').findOne(
+      { id: draft.cashSessionId, cashierUserId: actor.id, status: 'open', divisionId: draft.divisionId, locationId: draft.locationId }, { session, projection: { _id: 0, id: 1, cashierUserId: 1, status: 1, divisionId: 1, locationId: 1 } }
+    );
+    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
   const dueAmount = money(totalAmount.minus(paymentsTotal));
   if (dueAmount.gt(0)) {
     if (!customer) throw new Error('CUSTOMER_REQUIRED_FOR_CREDIT');
@@ -175,6 +184,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const storedCost = money(totalCost);
   const sale = {
     id: draft.saleId, invoiceNumber, payloadHash: saleHash, divisionId: draft.divisionId, locationId: draft.locationId,
+    cashSessionId: cashSession?.id || null,
     customerId: customer?.id || null, customerName: customer ? (await database.collection('customers').findOne({ id: customer.id }, { session, projection: { name: 1 } }))?.name || '' : 'Walk-in customer',
     items: finalLines, subtotalAmount: Decimal128.fromString(money(subtotal).toFixed(2)),
     discountAmount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(totalAmount.toFixed(2)),
@@ -183,6 +193,15 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     createdByUserId: actor.id, originMode: draft.originMode, revision: 1, occurredAt, createdAt: now
   };
   await sales.insertOne(sale, { session });
+
+  if (cashAmount.gt(0) && cashSession) {
+    const sessionUpdate = await database.collection('cash_sessions').updateOne(
+    { id: cashSession.id, cashierUserId: actor.id, status: 'open' },
+    { $inc: { cashSales: Decimal128.fromString(cashAmount.toFixed(2)) }, $set: { updatedAt: now } },
+    { session }
+    );
+    if (sessionUpdate.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
 
   const journalLines: Array<{ accountId: string; debit: string; credit: string; divisionId: string; memo?: string }> = [];
   for (const payment of draft.payments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });

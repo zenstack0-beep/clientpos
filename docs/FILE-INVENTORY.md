@@ -145,3 +145,39 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `tests/unit/offline.test.ts`
 
 The synchronization, device, and inventory-history files in this inventory are delivered across the current updates on this branch. `AGENTS.md` has an unrelated pre-existing workspace modification and is intentionally excluded.
+
+## Cash register online workflow (current partial delivery)
+
+### Added
+
+- `app/api/cash-sessions/route.ts`
+- `app/dashboard/cash-registers/page.tsx`
+- `app/dashboard/cash-registers/cash-register-workspace.tsx`
+- `migrations/0014-cash-sessions.ts`
+- `scripts/migrate-cash-sessions.mjs`
+- `modules/accounting/cash-sessions.ts`
+- `tests/unit/cash-sessions.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/sales/route.ts`
+- `app/dashboard/pos/page.tsx`
+- `app/dashboard/pos/pos-workspace.tsx`
+- `app/records.css`
+- `docs/ACCOUNTING-RULES.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/USER-GUIDE.md`
+- `lib/auth/permissions.ts`
+- `lib/validation/sale.ts`
+- `migrations/README.md`
+- `modules/shop/sales.ts`
+- `modules/synchronization/push.ts`
+- `package.json`
+- `tests/unit/permissions.test.ts`
+
+The cash-session workflow is currently online-only. It covers cash POS sale linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash receipts/refunds/supplier payments, offline close and pending-sale reconciliation, daily reports, and Mongo/API/browser acceptance remain open. Migration 0014 has not been run against an existing database.

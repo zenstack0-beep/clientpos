@@ -17,6 +17,7 @@ import { applyPurchaseReturnMigration, ensurePurchaseReturnIndexes } from '@/mig
 import { ensureSyncConflictIndexes, recordSyncConflictMigration } from '@/migrations/0011-sync-conflicts';
 import { ensureSyncDeviceIndexes, recordSyncDeviceMigration } from '@/migrations/0012-sync-devices';
 import { ensureInventoryHistoryIndexes, recordInventoryHistoryMigration } from '@/migrations/0013-inventory-history';
+import { ensureCashSessionIndexes, recordCashSessionMigration, seedCashRegisters } from '@/migrations/0014-cash-sessions';
 
 export const runtime = 'nodejs';
 
@@ -51,6 +52,8 @@ export async function POST(request: Request) {
   await ensureSyncConflictIndexes(database);
   await ensureSyncDeviceIndexes(database);
   await ensureInventoryHistoryIndexes(database);
+  await ensureCashSessionIndexes(database);
+  await seedCashRegisters(database);
   const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
   const client = database.client;
   const transaction = client.startSession();
@@ -71,6 +74,7 @@ export async function POST(request: Request) {
       await recordSyncConflictMigration(database, transaction, now);
       await recordSyncDeviceMigration(database, transaction, now);
       await recordInventoryHistoryMigration(database, transaction, now);
+      await recordCashSessionMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });

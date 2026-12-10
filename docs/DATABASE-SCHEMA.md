@@ -9,7 +9,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `divisions` | Aquarium Shop, Fish Farm, Aquarium Service | Stable IDs, active state |
 | `inventory_locations` | Main Warehouse, Shop, Farm, Service, In-Transit | Physical location, separate from division |
 | `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |
-| `chart_of_accounts` | Initial accounting accounts plus bank/card/advance accounts | Additive `$setOnInsert` versioned migrations |
+| `chart_of_accounts` | Initial accounting accounts plus bank/card/advance/cash-variance accounts | Additive `$setOnInsert` versioned migrations |
 | `catalog_config` | Product categories and units | Owner configuration workflow incomplete |
 | `products` | Shared product catalogue and latest purchase cost/prices | Unique SKU/barcode indexes; sale snapshots retain cost/price |
 | `customers` | Shared customer directory and credit limit | Active records; no merge workflow |
@@ -24,6 +24,9 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `customer_balances` | Customer receivable and advance projection | Updated with sales and receipts; reconcile to source transactions |
 | `supplier_balances` | Supplier payable and advance projection | Updated with purchases and payments; reconcile to source transactions |
 | `customer_payments`, `supplier_payments` | Payment receipts and invoice allocations | Idempotent payment IDs, append-only receipts |
+| `cash_registers` | Default Aquarium Shop billing counters | Migration 0014 seeds with `$setOnInsert`; no counters are removed automatically |
+| `cash_sessions` | Cashier opening float, cash POS sales, drawer movements, close count and approval state | One open session per cashier/counter; cashier-scoped writes; versioned migration 0014 |
+| `cash_entries` | Append-only cash-in/out/expense drawer events | Idempotent event ID, session history index; each movement is posted to the journal transactionally |
 | `payment_allocations`, `supplier_payment_allocations` | FIFO allocation of receipts to open invoices | Unique payment/invoice pair |
 | `journal_entries` | Balanced immutable double-entry postings | Unique source transaction; corrections need reversals (not yet implemented) |
 | `sync_operations` | Idempotent push receipt per operation | Unique operation ID; created atomically with supported commands |
@@ -31,7 +34,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `sync_devices` | User-bound browser sync registration, label, active/revoked state, and last-seen time | MongoDB `_id` is the browser UUID; migration 0012 indexes owner, active state, and last-seen; owner can revoke/restore without deleting history |
 | `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
 | `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
-| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0013 |
+| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0014 |
 | `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
 
 ## Transaction flows
@@ -42,10 +45,11 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 - Inventory transfer: validate both active locations in the same division and available source stock; apply the source weighted-average cost at destination; update both location balances and write paired movements plus an immutable transfer record in one transaction. Same-division transfers do not create accounting revenue or expense.
 - Inventory adjustment: validate an active division/location and tracked product; require a unit cost for an increase, value decreases at current weighted-average cost, and prohibit decreases below reservations/offline allocations. Update stock, append an immutable adjustment and movement, and post inventory-gain or shrinkage accounting in one transaction.
 - Customer/supplier payment: allocate FIFO against open invoices in one division; reduce balance and add any excess to advances; insert receipt/allocation; append journal in one transaction.
+- Cash drawer movement: record a bank-to-drawer transfer, drawer-to-bank transfer, or petty-cash expense; update the open cashier session and append the balanced account 1000/1010 or 1000/6000 journal entry atomically. Manager approval of a closing difference posts account 6200/4100 against cash. Cash receipt/refund/supplier-payment linkage and offline close synchronization are not implemented.
 - Customer/supplier statement: read up to 250 recent invoices and 250 receipts/payments, calculate running balances with decimal arithmetic, and derive the opening balance from the current account projection so older activity is carried forward.
 
 ## Index policy
 
-Versions 4, 6, 7, 9–13 create operational, inventory, return, conflict, device, and movement-history indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Versions 9/10 also seed additive return/variance accounts. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any existing environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts. Existing Blue Water workspaces use explicit migration scripts after backup verification.
+Versions 4, 6, 7, 9–14 create operational, inventory, return, conflict, device, movement-history, and cash-session indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Versions 9/10/14 also seed additive return/variance accounts. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any existing environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts. Existing Blue Water workspaces use explicit migration scripts after backup verification.
 
 No migration has been run against Atlas yet. The local development target has only received a read-only ping.

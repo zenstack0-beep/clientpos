@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { Decimal128 } from 'mongodb';
+import { cashEntryJournalLines, cashVarianceJournalLines, expectedCash } from '../../modules/accounting/cash-sessions';
+import { validateBalancedEntry } from '../../modules/accounting/journal';
+
+describe('cash register accounting', () => {
+  it('calculates the expected drawer with decimal-safe money values', () => {
+    expect(expectedCash({
+      openingCash: Decimal128.fromString('100.00'),
+      cashSales: Decimal128.fromString('29.99'),
+      cashIn: Decimal128.fromString('20.01'),
+      cashOut: Decimal128.fromString('10.00'),
+      cashExpenses: Decimal128.fromString('5.50')
+    })).toBe('134.50');
+  });
+
+  it.each([
+    ['cash_in', 'account-1000', 'account-1010'],
+    ['cash_out', 'account-1010', 'account-1000'],
+    ['expense', 'account-6000', 'account-1000']
+  ] as const)('posts a balanced %s entry to the correct accounts', (kind, debitAccount, creditAccount) => {
+    const lines = cashEntryJournalLines(kind, '12.34', 'aquarium-shop', 'Petty supplies');
+    expect(lines.map(line => line.accountId)).toEqual([debitAccount, creditAccount]);
+    expect(validateBalancedEntry(lines)).toHaveLength(2);
+  });
+
+  it('posts an approved cash shortage or overage to separate accounts', () => {
+    expect(cashVarianceJournalLines('-2.25', 'aquarium-shop').map(line => line.accountId)).toEqual(['account-6200', 'account-1000']);
+    expect(cashVarianceJournalLines('3.10', 'aquarium-shop').map(line => line.accountId)).toEqual(['account-1000', 'account-4100']);
+    expect(cashVarianceJournalLines('0.00', 'aquarium-shop')).toEqual([]);
+  });
+});
