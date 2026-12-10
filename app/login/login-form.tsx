@@ -16,5 +16,5 @@ export function LoginForm() {
       router.replace('/dashboard');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Sign in failed.'); setBusy(false); }
   }
-  return <form className="auth-form" onSubmit={submit}><label>Username<input name="username" required minLength={3} maxLength={40} autoComplete="username" autoFocus /></label><label>Password<input name="password" type="password" required autoComplete="current-password" /></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary-link form-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>;
+  return <form className="auth-form" onSubmit={submit}><label>Username or email<input name="username" required minLength={3} maxLength={254} autoComplete="username" autoFocus /></label><label>Password<input name="password" type="password" required autoComplete="current-password" /></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary-link form-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>;
 }

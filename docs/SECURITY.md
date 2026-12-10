@@ -3,6 +3,7 @@
 ## Implemented
 
 - Passwords use salted scrypt hashes.
+- Usernames accept normalized email addresses as well as simple identifiers; email address is the login name only and no email service is enabled.
 - Sessions are HMAC-signed, `HttpOnly`, `SameSite=Strict`, and 12-hour; the server reloads active user/role/session version on requests.
 - Login attempts are limited in MongoDB by a hashed identity key.
 - Owners can create built-in-role staff accounts and enable/disable accounts. Role or status changes increment `sessionVersion` to revoke existing sessions; a serialized owner lock prevents removing the last active owner.

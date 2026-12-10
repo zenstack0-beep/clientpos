@@ -21,7 +21,7 @@ export function SetupForm() {
   return <form className="auth-form" onSubmit={submit}>
     <label>Business name<input name="business" required minLength={2} maxLength={120} defaultValue="Blue Water Aquarium" autoComplete="organization" /></label>
     <label>Owner name<input name="owner" required minLength={2} maxLength={120} autoComplete="name" /></label>
-    <label>Owner username<input name="username" required minLength={3} maxLength={40} autoComplete="username" /></label>
+    <label>Owner username<input name="username" type="text" required minLength={3} maxLength={254} autoComplete="username" /></label>
     <label>One-time setup token<input name="token" type="password" required minLength={32} autoComplete="off" /></label>
     <label>Password <small>(at least 12 characters)</small><input name="password" type="password" required minLength={12} maxLength={256} autoComplete="new-password" /></label>
     <label>Confirm password<input name="confirm" type="password" required minLength={12} maxLength={256} autoComplete="new-password" /></label>

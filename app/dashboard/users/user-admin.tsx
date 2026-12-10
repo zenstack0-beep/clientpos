@@ -49,7 +49,7 @@ export function UserAdmin({ initialUsers, currentUserId }: { initialUsers: Manag
       <div className="form-panel-head"><div><h3>Create staff account</h3><p>Set the initial password and role. Passwords are never shown after the account is created.</p></div></div>
       <form className="entity-form user-create-form" onSubmit={createUser}>
         <label>Name<input value={name} onChange={event => setName(event.target.value)} maxLength={120} autoComplete="off" required /></label>
-        <label>Username<input value={username} onChange={event => setUsername(event.target.value)} minLength={3} maxLength={40} pattern="[A-Za-z0-9._-]+" autoComplete="off" required /></label>
+        <label>Username or email<input value={username} onChange={event => setUsername(event.target.value)} minLength={3} maxLength={254} pattern="[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?" autoComplete="off" required /></label>
         <label>Role<select value={role} onChange={event => setRole(event.target.value)}>{Object.entries(roleNames).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label>Initial password<input type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={12} maxLength={256} autoComplete="new-password" required /><small>At least 12 characters. Share it with the staff member through a secure channel.</small></label>
         <div className="full-field user-create-actions"><button className="form-submit" disabled={busy}>{busy ? 'Saving…' : 'Create staff account'}</button></div>
