@@ -4,9 +4,9 @@ This repository is being replaced for Blue Water Aquarium. The active app is a N
 
 ## Current status
 
-Working online slices include first-owner setup and login, owner-managed staff accounts, product and customer directories, supplier records, shop sales, purchase receiving, inventory balance views and same-division transfers, customer/supplier payments and protected running statements, printable sales invoices, and an encrypted IndexedDB outbox for selected operations. See [implementation status](docs/IMPLEMENTATION-STATUS.md) and [requirements traceability](docs/REQUIREMENTS-TRACEABILITY.md).
+Working slices include first-owner setup and login, owner-managed staff accounts, product and customer directories, supplier records, shop sales, purchase receiving, inventory balance views and same-division transfers, customer/supplier payments and protected running statements, printable sales invoices, partial fish-farm operations, and a partial aquarium-service job workflow. Selected operations use an encrypted IndexedDB outbox. See [implementation status](docs/IMPLEMENTATION-STATUS.md) and [requirements traceability](docs/REQUIREMENTS-TRACEABILITY.md).
 
-This is not production-ready yet. Fish farm and aquarium service workflows, multi-line/cross-division transfers, stock adjustments/counts, sales/purchase returns, cash sessions, broad accounting reports, device-scoped offline authorization, offline route reload, bidirectional sync, backup automation, and end-to-end acceptance coverage remain incomplete. The current production domain still serves its previous deployment until the replacement has passed preview acceptance.
+This is not production-ready yet. Fish-farm and aquarium-service workflows remain partial; aquarium service currently covers scheduled jobs, technician assignment, checklists, notes, status history, and typed completion acknowledgement only. Multi-line/cross-division transfers, stock count sessions, broad accounting reports, device-scoped offline authorization, offline route reload, backup automation, and end-to-end acceptance coverage remain incomplete. The current production domain still serves its previous deployment until the replacement has passed preview acceptance.
 
 ## Local development
 

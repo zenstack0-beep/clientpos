@@ -55,7 +55,11 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
     if (hasPermission(actor.role, 'accounting.read')) fields.push('cost', 'wholesalePrice');
     return selected(document, fields);
   } });
-  add({ collection: 'customers', permission: 'customers.read', project: document => selected(document, ['id', 'name', 'phone', 'email', 'address', 'type', 'creditLimit', 'active', 'revision', 'createdAt', 'updatedAt']) });
+  add({ collection: 'customers', permission: 'customers.read', project: (document, actor) => {
+    const fields = ['id', 'name', 'phone', 'type', 'active', 'revision', 'createdAt', 'updatedAt'];
+    if (hasPermission(actor.role, 'accounting.read')) fields.push('email', 'address', 'creditLimit');
+    return selected(document, fields);
+  } });
   add({ collection: 'suppliers', permission: 'suppliers.manage', filter: { active: true }, project: document => selected(document, ['id', 'name', 'companyName', 'phone', 'email', 'address', 'active', 'createdAt', 'updatedAt']) });
   add({ collection: 'sales', permission: 'sales.read.own', filter: hasPermission(reader.role, 'sales.read.all') ? {} : { createdByUserId: reader.id }, project: (document, actor) => {
     if (!hasPermission(actor.role, 'sales.read.all') && document.createdByUserId !== actor.id) return null;
@@ -79,6 +83,8 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
   add({ collection: 'farm_events', permission: 'farm.manage', filter: { divisionId: 'fish-farm' }, project: document => document.divisionId === 'fish-farm' ? selected(document, ['id', 'divisionId', 'type', 'batchId', 'tankId', 'quantity', 'reason', 'notes', 'occurredAt', 'createdAt', 'revision']) : null });
   add({ collection: 'farm_tanks', permission: 'farm.manage', filter: { divisionId: 'fish-farm' }, project: document => document.divisionId === 'fish-farm' ? selected(document, ['id', 'divisionId', 'name', 'type', 'capacityLitres', 'currentFishCount', 'status', 'location', 'notes', 'occurredAt', 'createdAt', 'updatedAt', 'revision']) : null });
   add({ collection: 'farm_tank_events', permission: 'farm.manage', filter: { divisionId: 'fish-farm' }, project: document => document.divisionId === 'fish-farm' ? selected(document, ['id', 'divisionId', 'tankId', 'type', 'tankName', 'tankType', 'capacityLitres', 'previousStatus', 'status', 'location', 'notes', 'occurredAt', 'createdAt']) : null });
+  add({ collection: 'service_jobs', permission: 'service.manage', filter: reader.role === 'service_technician' ? { divisionId: 'aquarium-service', assignedTechnicianId: reader.id } : { divisionId: 'aquarium-service' }, project: (document, actor) => document.divisionId === 'aquarium-service' && (actor.role !== 'service_technician' || document.assignedTechnicianId === actor.id) ? selected(document, ['id', 'jobNumber', 'divisionId', 'customerId', 'customerName', 'customerPhone', 'serviceLocationName', 'serviceAddress', 'serviceType', 'scheduledAt', 'assignedTechnicianId', 'assignedTechnicianName', 'description', 'checklist', 'status', 'latestNote', 'latestNoteAt', 'customerAcknowledgement', 'originMode', 'revision', 'createdAt', 'updatedAt']) : null });
+  add({ collection: 'service_job_events', permission: 'service.manage', filter: reader.role === 'service_technician' ? { divisionId: 'aquarium-service', $or: [{ assignedTechnicianId: reader.id }, { revokedTechnicianId: reader.id }] } : { divisionId: 'aquarium-service' }, project: (document, actor) => actor.role === 'service_technician' ? null : document.divisionId === 'aquarium-service' ? selected(document, ['id', 'jobId', 'divisionId', 'eventType', 'actorId', 'actorName', 'assignedTechnicianId', 'status', 'changedFields', 'summary', 'note', 'originMode', 'occurredAt', 'createdAt']) : null });
   add({ collection: 'customer_payments', permission: 'accounting.read', project: document => selected(document, ['id', 'customerId', 'divisionId', 'receiptNumber', 'amount', 'method', 'status', 'occurredAt', 'createdAt', 'revision']) });
   add({ collection: 'supplier_payments', permission: 'accounting.read', project: document => selected(document, ['id', 'supplierId', 'divisionId', 'receiptNumber', 'amount', 'method', 'status', 'occurredAt', 'createdAt', 'revision']) });
   add({ collection: 'customer_balances', permission: 'accounting.read', project: document => selected(document, ['customerId', 'balance', 'advance', 'updatedAt', 'revision']) });
@@ -105,6 +111,9 @@ function stableRevision(document: Document, fallback: number): number {
 
 export function projectSyncEntity(policy: SyncReadPolicy, document: Document, reader: SyncReader, fallbackRevision: number): SyncEntity | null {
   const data = policy.project(document, reader);
+  if (policy.collection === 'service_job_events' && reader.role === 'service_technician' && document.revokedTechnicianId === reader.id && typeof document.jobId === 'string') {
+    return { collection: 'service_jobs', id: document.jobId, divisionId: 'aquarium-service', revision: fallbackRevision, updatedAt: fallbackRevision, data: { id: document.jobId, deleted: true } };
+  }
   const id = asId(document);
   if (!data || !id) return null;
   const entityId = policy.collection === 'stock_balances' ? `${String(document.productId || '')}|${String(document.locationId || '')}` : policy.collection === 'catalog_config' || policy.collection === 'business_config' ? 'main' : id;

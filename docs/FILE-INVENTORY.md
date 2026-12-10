@@ -53,6 +53,7 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `docs/DATABASE-SCHEMA.md`
 - `docs/TESTING.md`
 - `docs/OFFLINE-ARCHITECTURE.md`
+- `README.md`
 - `docs/REQUIREMENTS-TRACEABILITY.md`
 - `docs/SECURITY.md`
 - `docs/REQUIREMENTS.md`
@@ -380,3 +381,49 @@ No migration is required: purchase session references and the supplier-return ca
 - `package.json`
 
 The farm page now supports tank/pond creation, litres capacity metadata, active/maintenance/inactive status, append-only status history, and tracked current fish counts for batches created with a tank ID. Production and mortality adjust tank counts within the same MongoDB transaction as batch/event writes. Tank creation, production, and mortality are queued offline and synchronize in order; status updates remain online-only. Migration 0017 creates indexes and records its version without rewriting existing batch labels or quantities. No database write or migration was run. Fish transfers, feeding, growth, treatment, harvest, farm sales, and biological costing remain incomplete.
+
+## Aquarium-service job and technician workflow (current slice)
+
+### Added
+
+- `app/api/service/jobs/route.ts`
+- `app/api/service/jobs/[jobId]/route.ts`
+- `app/dashboard/service/page.tsx`
+- `app/dashboard/service/service-workspace.tsx`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `lib/http/service-job-error.ts`
+- `lib/validation/service.ts`
+- `migrations/0018-service-jobs.ts`
+- `modules/service/jobs.ts`
+- `scripts/migrate-service-jobs.mjs`
+- `tests/unit/service-jobs.test.ts`
+- `tests/unit/sync-read.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/sync/push/route.ts`
+- `app/dashboard/page.tsx`
+- `app/records.css`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/ASSUMPTIONS.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `migrations/README.md`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+- `tests/unit/offline.test.ts`
+
+Job writes and append-only event history share a MongoDB transaction. Migration 0018 is additive, repeatable, and backup-gated for existing databases; it has not been run. Job commands can queue offline for later server validation, but contracts, recurring billing/visits, charges, products/materials, expenses, photos, invoices/payments, profitability, and full acceptance remain incomplete.

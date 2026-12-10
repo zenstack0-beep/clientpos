@@ -89,6 +89,7 @@ export function projectionTargets(kind: OperationKind, payload: Record<string, u
   if (kind === 'farm.mortality' && typeof record?.batchId === 'string') result.push({ collection: 'fish_batches', id: record.batchId });
   if ((kind === 'farm.production' || kind === 'farm.mortality') && typeof record?.tankId === 'string') result.push({ collection: 'farm_tanks', id: record.tankId });
   if (kind === 'farm.tank.create' && typeof record?.eventId === 'string') result.push({ collection: 'farm_tank_events', id: record.eventId });
+  if (kind === 'service.job' && typeof record?.eventId === 'string') result.push({ collection: 'service_job_events', id: record.eventId });
   return result;
 }
 

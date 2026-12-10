@@ -16,6 +16,10 @@ The browser binding adds optional `deviceId` metadata to new open sessions and c
 
 Migration 0017 is additive: it creates unique/lookup indexes for `farm_tanks` and `farm_tank_events`, then records the migration version. Tank documents, tank history, tank IDs on new batches, and tracked count changes are preserved if the application is rolled back. Do not delete tank or event records, remove IDs from batches, or recalculate tank counts automatically. Existing free-text tank labels are not migrated or linked. The migration script is backup-gated and has not been run against any database; no deployment or data write was made.
 
+## Aquarium-service job workflow
+
+Migration 0018 is additive: it creates unique and lookup indexes for `service_jobs` and `service_job_events`, then records migration history. It does not rewrite customers or create jobs. If application code is rolled back after jobs exist, retain jobs, immutable events, customer/location snapshots, and indexes; disable further job writes in application code. Do not delete work orders or history, and do not recalculate or modify customer records automatically. The migration is backup-gated and has not been run against a database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

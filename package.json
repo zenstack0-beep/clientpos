@@ -17,7 +17,8 @@
     "migrate:cash-sessions": "node scripts/migrate-cash-sessions.mjs",
     "migrate:cash-overage-account": "node scripts/migrate-cash-overage-account.mjs",
     "migrate:cash-session-device-recovery": "node scripts/migrate-cash-session-device-recovery.mjs",
-    "migrate:farm-infrastructure": "node scripts/migrate-farm-infrastructure.mjs"
+    "migrate:farm-infrastructure": "node scripts/migrate-farm-infrastructure.mjs",
+    "migrate:service-jobs": "node scripts/migrate-service-jobs.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.13",

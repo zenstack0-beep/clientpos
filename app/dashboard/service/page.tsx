@@ -1,0 +1,43 @@
+import Link from 'next/link';
+import { ChevronLeft, Wrench } from 'lucide-react';
+import { requireUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+import { ServiceWorkspace, type ServiceJobRow, type ServiceEventRow } from './service-workspace';
+
+export const dynamic = 'force-dynamic';
+
+const iso = (value: unknown) => value instanceof Date ? value.toISOString() : undefined;
+
+function publicJob(row: Record<string, unknown>): ServiceJobRow {
+  const checklist = Array.isArray(row.checklist) ? row.checklist as Array<Record<string, unknown>> : [];
+  const acknowledgement = row.customerAcknowledgement && typeof row.customerAcknowledgement === 'object' ? row.customerAcknowledgement as Record<string, unknown> : undefined;
+  return {
+    id: String(row.id), divisionId: 'aquarium-service', jobNumber: String(row.jobNumber), customerId: String(row.customerId), customerName: String(row.customerName), customerPhone: String(row.customerPhone || ''),
+    serviceLocationName: String(row.serviceLocationName), serviceAddress: String(row.serviceAddress), serviceType: String(row.serviceType),
+    ...(iso(row.scheduledAt) ? { scheduledAt: iso(row.scheduledAt)! } : {}),
+    ...(typeof row.assignedTechnicianId === 'string' ? { assignedTechnicianId: row.assignedTechnicianId } : {}),
+    ...(typeof row.assignedTechnicianName === 'string' ? { assignedTechnicianName: row.assignedTechnicianName } : {}),
+    description: String(row.description || ''), status: String(row.status) as ServiceJobRow['status'],
+    checklist: checklist.map(item => ({ id: String(item.id), label: String(item.label), completed: Boolean(item.completed) })),
+    ...(typeof row.latestNote === 'string' ? { latestNote: row.latestNote } : {}),
+    ...(acknowledgement ? { customerAcknowledgementName: String(acknowledgement.name || ''), customerAcknowledgedAt: iso(acknowledgement.acknowledgedAt) } : {}),
+    revision: Number(row.revision || 1), createdAt: iso(row.createdAt) || new Date(0).toISOString(), updatedAt: iso(row.updatedAt) || new Date(0).toISOString()
+  };
+}
+
+export default async function AquariumServicePage() {
+  const { user, database } = await requireUser();
+  if (!hasPermission(user.role, 'service.manage')) return <main className="offline-page"><h1>Access denied</h1><p>Your role cannot manage aquarium service jobs.</p><Link href="/dashboard">Back to overview</Link></main>;
+  const technicianScope = user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {};
+  const [customers, technicians, jobs] = await Promise.all([
+    hasPermission(user.role, 'customers.read') ? database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, phone: 1 }, sort: { name: 1 }, limit: 300 }).toArray() : Promise.resolve([]),
+    database.collection('users').find(user.role === 'service_technician' ? { id: user.id, active: true } : { active: true, role: { $in: ['owner', 'manager', 'service_technician'] } }, { projection: { _id: 0, id: 1, name: 1, role: 1 }, sort: { name: 1 }, limit: 100 }).toArray(),
+    database.collection('service_jobs').find({ divisionId: 'aquarium-service', ...technicianScope }, { projection: { _id: 0, id: 1, jobNumber: 1, customerId: 1, customerName: 1, customerPhone: 1, serviceLocationName: 1, serviceAddress: 1, serviceType: 1, scheduledAt: 1, assignedTechnicianId: 1, assignedTechnicianName: 1, description: 1, checklist: 1, status: 1, latestNote: 1, customerAcknowledgement: 1, revision: 1, createdAt: 1, updatedAt: 1 }, sort: { scheduledAt: 1, createdAt: -1 }, limit: 200 }).toArray()
+  ]);
+  const rows = jobs.map(row => publicJob(row as Record<string, unknown>));
+  const events = rows.length ? await database.collection('service_job_events').find({ divisionId: 'aquarium-service', jobId: { $in: rows.map(row => row.id) }, ...technicianScope }, { projection: { _id: 0, id: 1, jobId: 1, eventType: 1, actorName: 1, status: 1, summary: 1, note: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 300 }).toArray() : [];
+  const safeEvents: ServiceEventRow[] = events.map(row => ({ id: String(row.id), jobId: String(row.jobId), divisionId: 'aquarium-service', eventType: String(row.eventType), actorName: String(row.actorName || 'Staff'), status: String(row.status), summary: String(row.summary), ...(typeof row.note === 'string' ? { note: row.note } : {}), occurredAt: iso(row.occurredAt) || new Date(0).toISOString() }));
+  const safeCustomers = customers.map(row => ({ id: String(row.id), name: String(row.name), phone: String(row.phone || '') }));
+  const safeTechnicians = technicians.map(row => ({ id: String(row.id), name: String(row.name), role: String(row.role) }));
+  return <main className="dashboard-shell"><aside className="dashboard-side"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/pos">Shop POS</Link><Link className="side-link" href="/dashboard/inventory">Inventory</Link><Link className="side-link" href="/dashboard/customers">Customers</Link><Link className="side-link active" href="/dashboard/service">Aquarium service</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Aquarium service</h1><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><Wrench size={20}/></div><div><p className="eyebrow">SERVICE OPERATIONS</p><h2>Jobs and technician schedule</h2><p>Schedule work against shared customer records, track technician progress, and keep an append-only job history.</p></div></div><ServiceWorkspace initialJobs={rows} initialEvents={safeEvents} customers={safeCustomers} technicians={safeTechnicians} userId={user.id} userName={user.name} role={user.role}/></section></main>;
+}

@@ -34,7 +34,7 @@ describe('IndexedDB outbox', () => {
     await acknowledgeOperation(operation.createdByUserId, operation.operationId, { invoiceNumber: 'BW-2026-000001' });
     expect(await getLocalDatabase().outbox.get(operation.operationId)).toBeUndefined();
     const acknowledged = await decryptPayload(await getLocalDatabase().scopedEntities.get([operation.createdByUserId, 'customers', '6ded7790-803b-4b2d-81e0-470859cb54d7']).then(row => row!.encryptedData));
-    expect(acknowledged).toMatchObject({ status: 'synchronized', invoiceNumber: 'BW-2026-000001' });
+    expect(acknowledged).toMatchObject({ syncState: 'synchronized', invoiceNumber: 'BW-2026-000001' });
   });
 
   it('retains conflicts in the outbox rather than dropping them', async () => {
@@ -69,6 +69,25 @@ describe('IndexedDB outbox', () => {
     await applyRemoteSyncPage(userId, [{ collection: 'farm_tanks', id: tankId, divisionId: 'fish-farm', revision: 9, updatedAt: Date.now() + 10_000, data: { id: tankId, currentFishCount: 10 } }], {});
     const localTank = await getLocalDatabase().scopedEntities.get([userId, 'farm_tanks', tankId]);
     expect(await decryptPayload(localTank!.encryptedData)).toEqual({ id: tankId, currentFishCount: 7 });
+  });
+
+  it('removes a revoked technician job projection and preserves one with pending local work', async () => {
+    const userId = '4c86f803-56c3-4eab-9a5c-7beddb159694';
+    const jobId = 'fd88a555-02a4-497e-9eb3-18f8e1db0478';
+    const eventId = 'e495c9ef-2938-42a0-804d-006e73178a5f';
+    const operationId = '31439dd5-eac6-44fe-9eaa-b9ef8886d1fe';
+    await applyRemoteSyncPage(userId, [{ collection: 'service_jobs', id: jobId, divisionId: 'aquarium-service', revision: 1, updatedAt: Date.now(), data: { id: jobId, customerName: 'Harbour Hotel', status: 'assigned' } }], {});
+    await applyRemoteSyncPage(userId, [{ collection: 'service_jobs', id: jobId, divisionId: 'aquarium-service', revision: 5, updatedAt: Date.now() + 10_000, data: { id: jobId, deleted: true } }], {});
+    expect(await getLocalDatabase().scopedEntities.get([userId, 'service_jobs', jobId])).toBeUndefined();
+
+    await commitOfflineOperation({
+      operation: { ...operation, operationId, createdByUserId: userId, kind: 'service.job', divisionId: 'aquarium-service', payload: { recordId: jobId, record: { eventId, jobId, action: 'update' } } },
+      projections: [{ collection: 'service_jobs', id: jobId, divisionId: 'aquarium-service', data: { id: jobId, status: 'in_progress' }, serverRevision: 1, updatedAt: Date.now() + 20_000 }]
+    });
+    await applyRemoteSyncPage(userId, [{ collection: 'service_jobs', id: jobId, divisionId: 'aquarium-service', revision: 6, updatedAt: Date.now() + 30_000, data: { id: jobId, deleted: true } }], {});
+    const pending = await getLocalDatabase().scopedEntities.get([userId, 'service_jobs', jobId]);
+    expect(pending).toBeDefined();
+    expect(await decryptPayload(pending!.encryptedData)).toEqual({ id: jobId, status: 'in_progress' });
   });
 
   it('finds unresolved cash operations for a drawer and retains conflict status', async () => {

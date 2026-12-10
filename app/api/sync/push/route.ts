@@ -22,6 +22,6 @@ export async function POST(request: Request) {
   const parsed = syncPushSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid sync batch.' }, { status: 400 });
   if (!await authorizeSyncDevice(context.database, context.user.id, parsed.data.deviceId)) return NextResponse.json({ error: 'This device is not registered for synchronization.' }, { status: 403 });
-  const results = await pushOperations(context.database, { id: context.user.id, role: context.user.role }, parsed.data.operations, parsed.data.deviceId);
+  const results = await pushOperations(context.database, { id: context.user.id, name: context.user.name, role: context.user.role }, parsed.data.operations, parsed.data.deviceId);
   return NextResponse.json({ results }, { headers: { 'Cache-Control': 'no-store' } });
 }
