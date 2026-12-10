@@ -19,5 +19,7 @@ describe('role permissions', () => {
     expect(hasPermission('manager', 'users.manage')).toBe(false);
     expect(hasPermission('manager', 'settings.manage')).toBe(false);
     expect(hasPermission('manager', 'backup.manage')).toBe(false);
+    expect(hasPermission('owner', 'devices.manage')).toBe(true);
+    expect(hasPermission('manager', 'devices.manage')).toBe(false);
   });
 });

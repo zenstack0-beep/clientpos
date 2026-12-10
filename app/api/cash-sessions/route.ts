@@ -4,7 +4,7 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
 import { authorizeSyncDevice, registerSyncDevice } from '@/modules/synchronization/devices';
-import { approveCashSession, closeCashSession, openCashSession, recordCashEntry } from '@/modules/accounting/cash-sessions';
+import { approveCashSession, closeCashSession, openCashSession, recordCashEntry, reassignCashSessionDevice } from '@/modules/accounting/cash-sessions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +14,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open'), sessionId: z.string().uuid(), registerId: z.string().min(1).max(64), openingCash: money }).strict(),
   z.object({ action: z.literal('entry'), eventId: z.string().uuid(), sessionId: z.string().uuid(), kind: z.enum(['cash_in','cash_out','expense']), amount: money, note: z.string().trim().min(2).max(300) }).strict(),
   z.object({ action: z.literal('close'), closeEventId: z.string().uuid(), sessionId: z.string().uuid(), countedCash: money, note: z.string().trim().max(300).default('') }).strict(),
+  z.object({ action: z.literal('reassign'), eventId: z.string().uuid(), sessionId: z.string().uuid(), deviceId: z.string().uuid(), reason: z.string().trim().min(5).max(300) }).strict(),
   z.object({ action: z.literal('approve'), sessionId: z.string().uuid() }).strict()
 ]);
 
@@ -49,6 +50,8 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Check the cash session details and try again.' }, { status: 400 });
   if (parsed.data.action === 'approve') {
     if (!hasPermission(context.user.role, 'sales.refund')) return NextResponse.json({ error: 'Only a manager or owner can approve a cash difference.' }, { status: 403 });
+  } else if (parsed.data.action === 'reassign') {
+    if (!hasPermission(context.user.role, 'devices.manage')) return NextResponse.json({ error: 'Only an owner can reassign a cash session to another registered browser.' }, { status: 403 });
   } else if (parsed.data.action === 'entry') {
     if (!hasPermission(context.user.role, 'sales.create') || !hasPermission(context.user.role, 'cash.drawer.move')) return NextResponse.json({ error: 'You do not have permission to record drawer movements.' }, { status: 403 });
   } else if (!hasPermission(context.user.role, 'sales.create')) return NextResponse.json({ error: 'You do not have permission to manage a cash session.' }, { status: 403 });
@@ -74,6 +77,7 @@ export async function POST(request: Request) {
       if (parsed.data.action === 'open') result = await openCashSession(context.database, transaction, actor, { ...parsed.data, deviceId: deviceId! });
       else if (parsed.data.action === 'entry') result = await recordCashEntry(context.database, transaction, actor, parsed.data);
       else if (parsed.data.action === 'close') result = await closeCashSession(context.database, transaction, actor, parsed.data);
+      else if (parsed.data.action === 'reassign') result = await reassignCashSessionDevice(context.database, transaction, actor, parsed.data);
       else result = await approveCashSession(context.database, transaction, actor, parsed.data.sessionId);
     });
     return NextResponse.json({ result }, { headers: { 'Cache-Control': 'no-store' } });
@@ -87,6 +91,9 @@ export async function POST(request: Request) {
       CASH_SESSION_UNAVAILABLE: { message: 'This session is closed or belongs to another cashier.', status: 409 },
       CASH_SESSION_DEVICE_MISMATCH: { message: 'This cash session is assigned to another browser. Use the browser that opened the session.', status: 409 },
       CASH_SESSION_DEVICE_REQUIRED: { message: 'Register this browser before using the cash session.', status: 403 },
+      CASH_SESSION_DEVICE_ALREADY_ASSIGNED: { message: 'Choose a different registered browser for this session.', status: 409 },
+      CASH_SESSION_TARGET_DEVICE_UNAVAILABLE: { message: 'Choose an active browser registered to this cashier.', status: 400 },
+      CASH_SESSION_ASSIGNMENT_ID_CONFLICT: { message: 'This reassignment request ID has already been used for different details.', status: 409 },
       CASH_ENTRY_AMOUNT_INVALID: { message: 'Cash movement amount must be greater than zero.', status: 400 },
       CASH_ENTRY_ID_CONFLICT: { message: 'This cash movement ID has already been used.', status: 409 },
       CASH_SESSION_REVIEW_UNAVAILABLE: { message: 'This session no longer needs approval.', status: 409 }

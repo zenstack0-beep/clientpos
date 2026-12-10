@@ -8,6 +8,7 @@ type CashActor = { id: string; name: string; role: string; deviceId?: string };
 type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; deviceId?: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashRefunds?: Decimal128; cashPurchaseRefunds?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
 type CashSessionDraft = { sessionId: string; registerId: string; openingCash: string; deviceId: string };
 type CashEntryDraft = { eventId: string; sessionId: string; kind: 'cash_in' | 'cash_out' | 'expense'; amount: string; note: string };
+type CashSessionDeviceEvent = { _id: string; id: string; sessionId: string; cashierUserId: string; previousDeviceId?: string; previousDeviceLabel?: string; newDeviceId: string; newDeviceLabel: string; actorUserId: string; actorName: string; reason: string; payloadHash: string; occurredAt: Date };
 
 const text = (value?: Decimal128) => value?.toString() || '0.00';
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -153,6 +154,40 @@ export async function closeCashSession(database: Db, transaction: ClientSession,
   } }, { session: transaction });
   if (updated.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
   return { sessionId: row.id, status, expectedCash: expected.toFixed(2), countedCash: counted.toFixed(2), variance: variance.toFixed(2), duplicate: false };
+}
+
+export async function reassignCashSessionDevice(database: Db, transaction: ClientSession, actor: CashActor, input: { eventId: string; sessionId: string; deviceId: string; reason: string }) {
+  const reason = input.reason.trim();
+  const payloadHash = fingerprint({ sessionId: input.sessionId, deviceId: input.deviceId, reason });
+  const events = database.collection<CashSessionDeviceEvent>('cash_session_events');
+  const duplicate = await events.findOne({ _id: input.eventId }, { session: transaction });
+  if (duplicate) {
+    if (duplicate.sessionId !== input.sessionId || duplicate.newDeviceId !== input.deviceId || duplicate.actorUserId !== actor.id || duplicate.payloadHash !== payloadHash) throw new Error('CASH_SESSION_ASSIGNMENT_ID_CONFLICT');
+    return { eventId: duplicate.id, sessionId: duplicate.sessionId, deviceId: duplicate.newDeviceId, deviceLabel: duplicate.newDeviceLabel, duplicate: true };
+  }
+
+  const sessions = database.collection<CashSession>('cash_sessions');
+  const row = await sessions.findOne({ id: input.sessionId, status: 'open' }, { session: transaction });
+  if (!row) throw new Error('CASH_SESSION_UNAVAILABLE');
+  const devices = database.collection<{ _id: string; userId: string; label: string; active: boolean }>('sync_devices');
+  const target = await devices.findOne({ _id: input.deviceId, userId: row.cashierUserId, active: true }, { session: transaction, projection: { _id: 1, userId: 1, label: 1, active: 1 } });
+  if (!target) throw new Error('CASH_SESSION_TARGET_DEVICE_UNAVAILABLE');
+  const previousDeviceId = row.deviceId;
+  if (previousDeviceId === input.deviceId) throw new Error('CASH_SESSION_DEVICE_ALREADY_ASSIGNED');
+  const previous = previousDeviceId ? await devices.findOne({ _id: previousDeviceId, userId: row.cashierUserId }, { session: transaction, projection: { _id: 1, userId: 1, label: 1, active: 1 } }) : null;
+  const now = new Date();
+  const bindingFilter = Object.prototype.hasOwnProperty.call(row, 'deviceId') ? { deviceId: previousDeviceId } : { deviceId: { $exists: false } };
+  const updated = await sessions.updateOne({ id: row.id, status: 'open', ...bindingFilter }, { $set: { deviceId: target._id, updatedAt: now } }, { session: transaction });
+  if (updated.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
+  const event: CashSessionDeviceEvent = {
+    _id: input.eventId, id: input.eventId, sessionId: row.id, cashierUserId: row.cashierUserId,
+    ...(previousDeviceId ? { previousDeviceId } : {}), ...(previous ? { previousDeviceLabel: previous.label } : {}),
+    newDeviceId: target._id, newDeviceLabel: target.label, actorUserId: actor.id, actorName: actor.name,
+    reason, payloadHash, occurredAt: now
+  };
+  try { await events.insertOne(event, { session: transaction }); }
+  catch (error) { if ((error as { code?: number }).code === 11000) throw new Error('CASH_SESSION_ASSIGNMENT_ID_CONFLICT'); throw error; }
+  return { eventId: event.id, sessionId: row.id, deviceId: target._id, deviceLabel: target.label, duplicate: false };
 }
 
 export async function approveCashSession(database: Db, transaction: ClientSession, actor: CashActor, sessionId: string) {

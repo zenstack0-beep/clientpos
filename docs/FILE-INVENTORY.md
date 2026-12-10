@@ -196,7 +196,7 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `migrations/README.md`
 - `scripts/migrate-cash-sessions.mjs`
 
-The cash-session workflow is online-only for cash drawer updates. It covers cash POS sales, cash paid at goods receipt, customer receipts, supplier payments, customer refunds, supplier purchase-return refunds, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including cash purchases and purchase returns and retained conflicts. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
+The cash-session workflow is online-only for cash drawer updates. It covers cash POS sales, cash paid at goods receipt, customer receipts, supplier payments, customer refunds, supplier purchase-return refunds, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including cash purchases and purchase returns and retained conflicts. Owners can reassign open sessions to another active browser of the same cashier with an append-only audit event. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014–0016 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
 
 ## Registered-browser cash-session binding (this delivery)
 
@@ -240,6 +240,37 @@ The cash-session workflow is online-only for cash drawer updates. It covers cash
 - `tests/unit/cash-sessions.test.ts`
 
 Session `deviceId` and entry metadata are additive, so no migration or bulk rewrite is required. Existing open sessions are lazily assigned to the first valid registered browser that uses or closes them. Device IDs are spoofable; this update does not provide cryptographic identity or another-device outbox visibility. Rollback must leave session and device metadata intact. `AGENTS.md` has an unrelated local modification and remains excluded.
+
+## Owner cash-session browser recovery (this delivery)
+
+### Added
+
+- `migrations/0016-cash-session-device-recovery.ts`
+- `scripts/migrate-cash-session-device-recovery.mjs`
+- `tests/unit/cash-session-recovery.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/cash-sessions/route.ts`
+- `app/dashboard/cash-registers/page.tsx`
+- `app/dashboard/cash-registers/cash-register-workspace.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SECURITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `migrations/README.md`
+- `modules/accounting/cash-sessions.ts`
+- `package.json`
+- `tests/unit/permissions.test.ts`
+
+An owner may reassign an open session to an active browser already registered to the same cashier. Session binding and an append-only `cash_session_events` audit record update in one transaction; the event uses its MongoDB `_id` for idempotency. Migration 0016 adds a session/time index and has not been run against an existing database. The operation does not change cash totals or accounting entries. Device IDs remain spoofable, and cross-device unsent-outbox detection remains open.
 
 ## Purchase cash-session linkage (current slice)
 
