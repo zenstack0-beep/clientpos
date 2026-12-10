@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { createHash } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money } from '@/lib/financial/decimal';
+import { calculateExpectedCash } from '@/lib/financial/cash-session';
 import { appendJournalEntry } from './ledger';
 
 type CashActor = { id: string; name: string; role: string; deviceId?: string };
@@ -14,7 +15,7 @@ const text = (value?: Decimal128) => value?.toString() || '0.00';
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSales' | 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashPurchaseRefunds' | 'cashIn' | 'cashOut' | 'cashExpenses'>): string {
-  return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashReceipts)).plus(text(session.cashPurchaseRefunds)).plus(text(session.cashIn)).minus(text(session.cashPayments)).minus(text(session.cashRefunds)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
+  return calculateExpectedCash({ openingCash: text(session.openingCash), cashSales: text(session.cashSales), cashReceipts: text(session.cashReceipts), cashPayments: text(session.cashPayments), cashRefunds: text(session.cashRefunds), cashPurchaseRefunds: text(session.cashPurchaseRefunds), cashIn: text(session.cashIn), cashOut: text(session.cashOut), cashExpenses: text(session.cashExpenses) });
 }
 
 export function sameCashSessionDevice(sessionDeviceId?: string, requesterDeviceId?: string): boolean {

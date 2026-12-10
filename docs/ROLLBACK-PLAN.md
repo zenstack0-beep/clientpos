@@ -10,7 +10,7 @@ The current purchasing cash-session change is additive and has no database migra
 
 ## Registered-browser cash-session binding
 
-The browser binding adds optional `deviceId` metadata to new open sessions and cash-entry rows; no existing record is rewritten in bulk. An older open session is assigned on its first valid cash operation or close. Owner recovery can reassign an open session only to another active browser of the same cashier; the session update and append-only audit event commit together. Migration 0016 adds the audit history lookup index for existing workspaces. Rolling back the application can ignore these fields and event documents; do not unset device IDs, delete audit events, or adjust cash-session totals. No database writes or deployment were made for these changes.
+The browser binding adds optional `deviceId` metadata to new open sessions and cash-entry rows; no existing record is rewritten in bulk. An older open session is assigned on its first valid cash operation or close. Owner recovery can reassign an open session only to another active browser of the same cashier; the session update and append-only audit event commit together. Migration 0016 adds audit-history and close-date lookup indexes for existing workspaces. Rolling back the application can ignore these fields, indexes, and event documents; do not unset device IDs, delete audit events, or adjust cash-session totals. No database writes or deployment were made for these changes.
 
 ## Source recovery
 

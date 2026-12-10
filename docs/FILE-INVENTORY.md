@@ -123,6 +123,7 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `app/dashboard/inventory/page.tsx`
 - `app/application.css`
 - `docs/API-DOCUMENTATION.md`
+- `docs/ACCOUNTING-RULES.md`
 - `docs/DATABASE-SCHEMA.md`
 - `docs/INVENTORY-COSTING.md`
 - `docs/REQUIREMENTS.md`
@@ -270,7 +271,35 @@ Session `deviceId` and entry metadata are additive, so no migration or bulk rewr
 - `package.json`
 - `tests/unit/permissions.test.ts`
 
-An owner may reassign an open session to an active browser already registered to the same cashier. Session binding and an append-only `cash_session_events` audit record update in one transaction; the event uses its MongoDB `_id` for idempotency. Migration 0016 adds a session/time index and has not been run against an existing database. The operation does not change cash totals or accounting entries. Device IDs remain spoofable, and cross-device unsent-outbox detection remains open.
+An owner may reassign an open session to an active browser already registered to the same cashier. Session binding and an append-only `cash_session_events` audit record update in one transaction; the event uses its MongoDB `_id` for idempotency. Migration 0016 adds audit history and close-date lookup indexes and has not been run against an existing database. The operation does not change cash totals or accounting entries. Device IDs remain spoofable, and cross-device unsent-outbox detection remains open.
+
+## Daily cash close report (this delivery)
+
+### Added
+
+- `lib/financial/cash-session.ts`
+- `modules/accounting/cash-session-report.ts`
+- `tests/unit/cash-session-report.test.ts`
+
+### Updated
+
+- `app/dashboard/cash-registers/page.tsx`
+- `app/dashboard/cash-registers/cash-register-workspace.tsx`
+- `docs/ACCOUNTING-RULES.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/MIGRATIONS-README.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `migrations/0016-cash-session-device-recovery.ts`
+- `migrations/README.md`
+- `modules/accounting/cash-sessions.ts`
+- `scripts/migrate-cash-session-device-recovery.mjs`
+
+The report filters closed/review-required sessions by close date in Asia/Colombo and optionally by division for managers/owners. It totals expected cash, counted cash, differences, and sessions awaiting approval with decimal-safe math. It attributes the complete shift to its close date because individual drawer movements do not yet have transaction-level cash-session rollups. Migration 0016 adds a `closedAt` lookup index; it is backup-gated and has not been run.
 
 ## Purchase cash-session linkage (current slice)
 

@@ -19,7 +19,7 @@
 - Sale return: Dr sales returns and allowances; Cr cash/card-clearing/bank according to the original tender, or Cr receivables/customer advances for a customer-credit note. Cash refunds require the acting cashier's open same-division session and reduce its expected cash in the same transaction. For restocked items, Dr inventory and Cr COGS using the historical sale cost.
 - Purchase return: Dr cash/bank for the same-tender refund, or Dr accounts payable and supplier advances for a supplier-credit note; Cr inventory at current carrying value. A cash refund increases the linked session's separate supplier-return-refund total. Account 5200 balances any difference between the supplier credit/refund and inventory value removed. Bank refunds are marked unverified.
 
-Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually. Cash refunds are online-only; offline cross-device cash-session close reconciliation and daily reconciliation reports remain unimplemented.
+Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually. Cash refunds are online-only; offline cross-device cash-session close reconciliation remains unimplemented. The cash-register daily summary groups complete sessions by their close date in Asia/Colombo and totals expected cash, counted cash, and variances. It is an operational session report, not a transaction-date cash ledger or accounting reconciliation.
 
 ## Required accountant review
 
