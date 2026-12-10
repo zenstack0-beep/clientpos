@@ -32,4 +32,20 @@ describe('synchronization read authorization', () => {
     expect(projectSyncEntity(events, { id: 'event-1', jobId: 'job-1', divisionId: 'aquarium-service', assignedTechnicianId: 'technician-2' }, reader, 1)).toBeNull();
     expect(projectSyncEntity(events, { id: 'event-2', jobId: 'job-1', divisionId: 'aquarium-service', assignedTechnicianId: 'technician-2', revokedTechnicianId: 'technician-1' }, reader, 2)).toMatchObject({ collection: 'service_jobs', id: 'job-1', data: { id: 'job-1', deleted: true } });
   });
+
+  it('syncs service material costs only for accounting readers', async () => {
+    const technician = parseSyncReader({ id: 'technician-1', role: 'service_technician' });
+    const technicianPlan = await getSyncReadPlan(database(), technician);
+    expect(technicianPlan.some(policy => policy.collection === 'service_material_issues')).toBe(false);
+
+    const owner = parseSyncReader({ id: 'owner-1', role: 'owner' });
+    const ownerPlan = await getSyncReadPlan(database(), owner);
+    const issues = ownerPlan.find(policy => policy.collection === 'service_material_issues')!;
+    const entity = projectSyncEntity(issues, {
+      id: 'issue-1', jobId: 'job-1', jobNumber: 'SJ-1', divisionId: 'aquarium-service', productName: 'Filter media',
+      quantity: '2', unitCost: '30.00', totalCost: '60.00', status: 'posted'
+    }, owner, 1);
+    expect(entity?.data).toMatchObject({ quantity: '2', unitCost: '30.00', totalCost: '60.00' });
+    expect(projectSyncEntity(issues, { id: 'issue-2', divisionId: 'fish-farm' }, owner, 2)).toBeNull();
+  });
 });

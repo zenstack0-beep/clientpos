@@ -20,7 +20,8 @@
     "migrate:farm-infrastructure": "node scripts/migrate-farm-infrastructure.mjs",
     "migrate:service-jobs": "node scripts/migrate-service-jobs.mjs",
     "migrate:service-contracts": "node scripts/migrate-service-contracts.mjs",
-    "migrate:service-job-locations": "node scripts/migrate-service-job-locations.mjs"
+    "migrate:service-job-locations": "node scripts/migrate-service-job-locations.mjs",
+    "migrate:service-materials": "node scripts/migrate-service-materials.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.13",

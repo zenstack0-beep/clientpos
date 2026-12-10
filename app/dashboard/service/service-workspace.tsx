@@ -1,18 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import Decimal from 'decimal.js';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
+import { decryptPayload } from '@/lib/offline/crypto';
+import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { serviceJobCreateSchema, serviceJobUpdateSchema, type ServiceJobStatus } from '@/lib/validation/service';
+import { serviceMaterialIssueSchema } from '@/lib/validation/service-materials';
 
 export type ServiceJobRow = {
   id: string; divisionId: 'aquarium-service'; jobNumber: string; customerId: string; customerName: string; customerPhone: string; serviceLocationName: string; serviceAddress: string;
   serviceLocationId?: string;
-  serviceType: string; scheduledAt?: string; assignedTechnicianId?: string; assignedTechnicianName?: string; description: string;
+  serviceType: string; scheduledAt?: string; assignedTechnicianId?: string; assignedTechnicianName?: string; description: string; materialCostTotal?: string;
   checklist: Array<{ id: string; label: string; completed: boolean }>; status: ServiceJobStatus; latestNote?: string;
   customerAcknowledgementName?: string; customerAcknowledgedAt?: string; revision: number; createdAt: string; updatedAt: string;
 };
 export type ServiceEventRow = { id: string; jobId: string; divisionId: 'aquarium-service'; eventType: string; actorName: string; status: string; summary: string; note?: string; occurredAt: string };
+export type ServiceMaterialRow = { id: string; jobId: string; jobNumber: string; productId: string; productName: string; sku: string; unitId: string; unitName: string; quantity: string; status: string; occurredAt: string; totalCost?: string };
+export type ServiceMaterialProduct = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number; available: string };
 type CustomerOption = { id: string; name: string; phone: string };
 type TechnicianOption = { id: string; name: string; role: string };
 type ServiceLocationOption = { id: string; customerId: string; customerName: string; name: string; address: string };
@@ -43,12 +51,16 @@ function localTime(value: string) {
 
 function jobNumber(id: string) { return `SJ-${id.replaceAll('-', '').slice(0, 16).toUpperCase()}`; }
 
-export function ServiceWorkspace({ initialJobs, initialEvents, customers, technicians, locations, userId, userName, role }: {
-  initialJobs: ServiceJobRow[]; initialEvents: ServiceEventRow[]; customers: CustomerOption[]; technicians: TechnicianOption[]; locations: ServiceLocationOption[];
-  userId: string; userName: string; role: string;
+export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials, materialProducts, customers, technicians, locations, userId, userName, role, canViewCosts }: {
+  initialJobs: ServiceJobRow[]; initialEvents: ServiceEventRow[]; initialMaterials: ServiceMaterialRow[]; materialProducts: ServiceMaterialProduct[];
+  customers: CustomerOption[]; technicians: TechnicianOption[]; locations: ServiceLocationOption[];
+  userId: string; userName: string; role: string; canViewCosts: boolean;
 }) {
+  const router = useRouter();
   const [jobs, setJobs] = useState(initialJobs);
   const [events, setEvents] = useState(initialEvents);
+  const [materials, setMaterials] = useState(initialMaterials);
+  const [availableProducts, setAvailableProducts] = useState(materialProducts);
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -63,6 +75,37 @@ export function ServiceWorkspace({ initialJobs, initialEvents, customers, techni
     for (const event of events) map.set(event.jobId, [...(map.get(event.jobId) || []), event]);
     return map;
   }, [events]);
+  const materialsByJob = useMemo(() => {
+    const map = new Map<string, ServiceMaterialRow[]>();
+    for (const issue of materials) map.set(issue.jobId, [...(map.get(issue.jobId) || []), issue]);
+    return map;
+  }, [materials]);
+
+  const refreshLocalMaterials = useCallback(async () => {
+    try {
+      await prepareUserSync(userId, role);
+      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'service_material_issues']).toArray();
+      const combined = new Map(initialMaterials.map(issue => [issue.id, issue]));
+      const visibleJobIds = new Set(jobs.map(job => job.id));
+      for (const entity of local) {
+        const row = await decryptPayload<Partial<ServiceMaterialRow> & { syncState?: string }>(entity.encryptedData);
+        if (typeof row.id !== 'string' || typeof row.jobId !== 'string' || !visibleJobIds.has(row.jobId) || combined.has(row.id)) continue;
+        combined.set(row.id, {
+          id: row.id, jobId: row.jobId || '', jobNumber: row.jobNumber || '', productId: row.productId || '',
+          productName: row.productName || '', sku: row.sku || '', unitId: row.unitId || '', unitName: row.unitName || '',
+          quantity: row.quantity || '', status: row.syncState === 'synchronized' ? 'posted' : row.status || 'pending-sync',
+          occurredAt: row.occurredAt || '', ...(typeof row.totalCost === 'string' ? { totalCost: row.totalCost } : {})
+        });
+      }
+      setMaterials([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+    } catch { setMaterials(initialMaterials); }
+  }, [initialMaterials, jobs, userId, role]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshLocalMaterials(), 0);
+    window.addEventListener('bw-local-data-updated', refreshLocalMaterials);
+    return () => { window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refreshLocalMaterials); };
+  }, [refreshLocalMaterials]);
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -209,6 +252,73 @@ export function ServiceWorkspace({ initialJobs, initialEvents, customers, techni
     } finally { setBusy(false); }
   }
 
+  async function saveMaterial(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setMessage('');
+    const form = event.currentTarget;
+    try {
+      const data = new FormData(form);
+      const product = availableProducts.find(item => item.id === String(data.get('productId') || ''));
+      const amountText = String(data.get('quantity') || '').trim();
+      if (!amountText) throw new Error('Enter a quantity.');
+      const amount = new Decimal(amountText);
+      if (!product || !amount.isFinite() || amount.lte(0) || amount.decimalPlaces() > product.precision) {
+        throw new Error('Choose a stocked service product and enter a positive quantity using its unit precision.');
+      }
+      if (amount.gt(product.available)) throw new Error('The quantity is above the service stock currently shown.');
+      const issueId = crypto.randomUUID();
+      const parsed = serviceMaterialIssueSchema.safeParse({
+        issueId, jobId: job.id, divisionId: 'aquarium-service', productId: product.id,
+        quantity: amount.toFixed(product.precision), occurredAt: new Date().toISOString(), originMode: navigator.onLine ? 'online' : 'offline'
+      });
+      if (!parsed.success) throw new Error('Check the product and quantity.');
+      const command = parsed.data;
+      const localIssue: ServiceMaterialRow = {
+        id: issueId, jobId: job.id, jobNumber: job.jobNumber, productId: product.id, productName: product.name, sku: product.sku,
+        unitId: product.unitId, unitName: product.unitName, quantity: command.quantity, status: 'pending-sync', occurredAt: command.occurredAt || new Date().toISOString()
+      };
+
+      const saveOffline = async () => {
+        const queuedCommand = serviceMaterialIssueSchema.parse({ ...command, originMode: 'offline' });
+        const queuedIssue = { ...localIssue, status: 'pending-sync' };
+        await commitOfflineOperation({
+          operation: { operationId: issueId, createdByUserId: userId, schemaVersion: 1, kind: 'inventory.consume', divisionId: 'aquarium-service', payload: { recordId: issueId, record: queuedCommand } },
+          projections: [{ collection: 'service_material_issues', id: issueId, divisionId: 'aquarium-service', data: queuedIssue as unknown as Record<string, unknown>, serverRevision: 0, updatedAt: 0 }]
+        });
+        setMaterials(current => [queuedIssue, ...current.filter(row => row.id !== issueId)]);
+        setAvailableProducts(current => current.map(item => item.id === product.id ? { ...item, available: new Decimal(item.available).minus(amount).toFixed(item.precision) } : item));
+        window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
+        window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
+        if (navigator.onLine) await syncPendingOperations(userId, role);
+        const queued = await getLocalDatabase().outbox.get(issueId);
+        if (queued?.status === 'conflict' || queued?.status === 'rejected') setMessage(`Saved on this device; review required before stock changes: ${queued.lastError || 'the server needs more information.'}`);
+        else setMessage(queued ? 'Material issue saved locally. The server will recheck available stock before posting it.' : 'Material issue synchronized and posted.');
+        form.reset();
+        if (!queued) router.refresh();
+      };
+
+      if (!navigator.onLine) { await saveOffline(); return; }
+      let response: Response;
+      try {
+        response = await fetch(`/api/service/jobs/${job.id}/materials`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(command) });
+      } catch { await saveOffline(); return; }
+      const result = await response.json().catch(() => ({})) as { issue?: ServiceMaterialRow; materialCostTotal?: string; error?: string };
+      if (!response.ok || !result.issue) {
+        if (response.status >= 500) { await saveOffline(); return; }
+        throw new Error(result.error || 'Material could not be issued.');
+      }
+      setMaterials(current => [result.issue!, ...current.filter(row => row.id !== result.issue!.id)]);
+      setJobs(current => current.map(row => row.id === job.id && result.materialCostTotal ? { ...row, materialCostTotal: result.materialCostTotal } : row));
+      setAvailableProducts(current => current.map(item => item.id === product.id ? { ...item, available: new Decimal(item.available).minus(amount).toFixed(item.precision) } : item));
+      setMessage(`${product.name} issued to ${job.jobNumber}. The server recorded the stock movement and job cost.`);
+      form.reset();
+      router.refresh();
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Material could not be issued.');
+    } finally { setBusy(false); }
+  }
+
   return <>
     <div className="service-status-bar"><span className={online ? 'online-dot' : 'offline-dot'} />{online ? 'Online · updates sync automatically' : 'Offline · jobs and status changes queue on this device'}</div>
     {message && <p className="form-message" role="status">{message}</p>}
@@ -241,6 +351,19 @@ export function ServiceWorkspace({ initialJobs, initialEvents, customers, techni
           <div className="service-job-meta"><span><b>When</b>{job.scheduledAt ? localTime(job.scheduledAt) : 'Not scheduled'}</span><span><b>Technician</b>{job.assignedTechnicianName || 'Unassigned'}</span><span><b>Contact</b>{job.customerPhone || '—'}</span></div>
           <p className="service-job-address">{job.serviceAddress}</p>
           {job.description && <p className="service-job-description">{job.description}</p>}
+          <section className="service-job-materials" aria-label={`Products used on ${job.jobNumber}`}>
+            <header><div><h4>Products used</h4><p>Issues reduce stock at the Aquarium Service inventory location.</p></div>{canViewCosts && <strong>Job materials cost · LKR {job.materialCostTotal || '0.00'}</strong>}</header>
+            {(materialsByJob.get(job.id) || []).length ? <ul>{(materialsByJob.get(job.id) || []).map(issue => <li key={issue.id}>
+              <span><b>{issue.productName}</b><small>{issue.quantity} {issue.unitName} · {issue.status === 'pending-sync' ? 'Pending sync; stock not posted yet' : localTime(issue.occurredAt)}</small></span>
+              {canViewCosts && issue.totalCost && <strong>LKR {issue.totalCost}</strong>}
+            </li>)}</ul> : <p className="service-material-empty">No products have been issued to this job.</p>}
+            {!terminal && <form className="service-material-form" onSubmit={event => void saveMaterial(job, event)}>
+              <label>Service stock product<select name="productId" required defaultValue=""><option value="" disabled>Choose a stocked item</option>{availableProducts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.sku} · {item.available} {item.unitName} available</option>)}</select></label>
+              <label>Quantity<input name="quantity" type="number" min="0" step="any" required placeholder="1"/></label>
+              <button className="outline-button" disabled={busy || !availableProducts.length}>{busy ? 'Saving…' : 'Record material use'}</button>
+              <small>Use this product&apos;s configured quantity precision. The server checks stock and records weighted-average job cost. Offline issues wait for sync and do not reserve shared stock.</small>
+            </form>}
+          </section>
           {!terminal ? <form className="service-update-form" key={`${job.id}-${job.revision}`} onSubmit={event => void saveUpdate(job, event)}>
             <label>Status<select name="status" defaultValue={job.status}>{[job.status, ...transitions[job.status]].map(status => <option key={status} value={status}>{titles[status]}</option>)}</select></label>
             <label>Visit time<input name="scheduledAt" type="datetime-local" defaultValue={colomboInput(job.scheduledAt)}/></label>

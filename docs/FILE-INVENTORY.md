@@ -532,3 +532,47 @@ Owner/manager job forms can select an active saved site for a shared customer; f
 - `docs/USER-GUIDE.md`
 
 The calendar reads only scheduled service jobs, uses a Monday-first six-week grid and Asia/Colombo date boundaries, scopes technician views to assigned jobs, and links to the existing job workspace. It has no recurrence or direct editing and needs a live connection. No migration or database write is included.
+
+## Service material issue and job-cost slice
+
+### Added
+
+- `app/api/service/jobs/[jobId]/materials/route.ts`
+- `lib/validation/service-materials.ts`
+- `migrations/0021-service-material-issues.ts`
+- `modules/service/materials.ts`
+- `scripts/migrate-service-materials.mjs`
+- `tests/unit/service-materials.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/api/service/jobs/[jobId]/route.ts`
+- `app/api/service/jobs/route.ts`
+- `app/dashboard/service/page.tsx`
+- `app/dashboard/service/service-workspace.tsx`
+- `app/records.css`
+- `docs/ACCOUNTING-RULES.md`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `migrations/README.md`
+- `modules/service/jobs.ts`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+- `tests/unit/sync-read.test.ts`
+
+Authorized service roles can issue a stocked product from the Aquarium Service location to an assigned, non-terminal job. The server revalidates job, product, unit precision, and available stock, then writes the issue, movement, job cost/event, and a single weighted-average inventory/COGS posting in one transaction. The open service workspace can queue issues offline; sync uses the same idempotent issue ID and revalidates stock. Cost data is omitted from technician responses/projections. Migration 0021 adds indexes only and has not been run. Account mapping, database/API/browser acceptance, and the rest of the service plan remain open.

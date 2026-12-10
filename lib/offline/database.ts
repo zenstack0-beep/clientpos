@@ -81,7 +81,7 @@ export function projectionTargets(kind: OperationKind, payload: Record<string, u
     'customer.create': 'customers', 'product.upsert': 'products', 'sale.create': 'sales', 'sale.return': 'sale_returns',
     'purchase.create': 'purchases', 'purchase.return': 'purchase_returns', 'customer.payment': 'customer_payments',
     'supplier.payment': 'supplier_payments', 'expense.create': 'expenses', 'inventory.adjust': 'inventory_adjustments',
-    'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'inventory_movements', 'farm.production': 'fish_batches',
+    'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'service_material_issues', 'farm.production': 'fish_batches',
     'farm.mortality': 'farm_events', 'farm.tank.create': 'farm_tanks', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices'
   };
   const result = recordId ? [{ collection: target[kind], id: recordId }] : [];

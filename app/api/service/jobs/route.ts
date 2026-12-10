@@ -14,7 +14,7 @@ function originAllowed(request: Request) {
   try { return new URL(origin).host === new URL(request.url).host; } catch { return false; }
 }
 
-function publicJob(job: ServiceJobRecord) {
+function publicJob(job: ServiceJobRecord, canViewCosts: boolean) {
   return {
     id: job.id, divisionId: job.divisionId, jobNumber: job.jobNumber, customerId: job.customerId, customerName: job.customerName, customerPhone: job.customerPhone,
     ...(job.serviceLocationId ? { serviceLocationId: job.serviceLocationId } : {}),
@@ -22,6 +22,7 @@ function publicJob(job: ServiceJobRecord) {
     ...(job.scheduledAt ? { scheduledAt: job.scheduledAt.toISOString() } : {}),
     ...(job.assignedTechnicianId ? { assignedTechnicianId: job.assignedTechnicianId, assignedTechnicianName: job.assignedTechnicianName } : {}),
     description: job.description, status: job.status,
+    ...(canViewCosts ? { materialCostTotal: job.materialCostTotal?.toString() || '0.00' } : {}),
     checklist: job.checklist.map(item => ({ id: item.id, label: item.label, completed: item.completed })),
     ...(job.latestNote ? { latestNote: job.latestNote } : {}),
     ...(job.customerAcknowledgement ? { customerAcknowledgementName: job.customerAcknowledgement.name, customerAcknowledgedAt: job.customerAcknowledgement.acknowledgedAt.toISOString() } : {}),
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
     await session.withTransaction(async () => {
       result = await applyServiceJobCommand(context.database, session, { id: context.user.id, name: context.user.name, role: context.user.role }, parsed.data);
     });
-    return NextResponse.json({ job: publicJob(result!.job), duplicate: result?.duplicate || false }, { status: result?.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ job: publicJob(result!.job, hasPermission(context.user.role, 'accounting.read')), duplicate: result?.duplicate || false }, { status: result?.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return serviceJobError(error);
   } finally { await session.endSession(); }

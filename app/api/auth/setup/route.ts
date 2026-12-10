@@ -24,6 +24,7 @@ import { ensureFarmInfrastructureIndexes, recordFarmInfrastructureMigration } fr
 import { ensureServiceJobIndexes, recordServiceJobsMigration } from '@/migrations/0018-service-jobs';
 import { ensureServiceContractIndexes, recordServiceContractsMigration } from '@/migrations/0019-service-contracts';
 import { ensureServiceJobLocationIndexes, recordServiceJobLocationsMigration } from '@/migrations/0020-service-job-locations';
+import { ensureServiceMaterialIssueIndexes, recordServiceMaterialIssuesMigration } from '@/migrations/0021-service-material-issues';
 
 export const runtime = 'nodejs';
 
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
   await ensureServiceJobIndexes(database);
   await ensureServiceContractIndexes(database);
   await ensureServiceJobLocationIndexes(database);
+  await ensureServiceMaterialIssueIndexes(database);
   await seedCashRegisters(database);
   const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
   const client = database.client;
@@ -92,6 +94,7 @@ export async function POST(request: Request) {
       await recordServiceJobsMigration(database, transaction, now);
       await recordServiceContractsMigration(database, transaction, now);
       await recordServiceJobLocationsMigration(database, transaction, now);
+      await recordServiceMaterialIssuesMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });

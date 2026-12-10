@@ -4,7 +4,7 @@ import { clearRemoteSyncCache, getLocalDatabase, prepareUserSync, syncMetadataKe
 import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, markOperationRejected, pendingOperations } from './outbox';
 import { CASH_SESSION_DEVICE_HEADER } from '@/lib/security/cash-session-device';
 
-type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; serviceJob?: { jobNumber: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
+type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
 const volatileDeviceIds = new Map<string, string>();
 
@@ -74,7 +74,7 @@ async function syncBatch(userId: string) {
     const known = new Set<string>();
     for (const item of result.results) {
       known.add(item.operationId);
-      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.serviceJob || item.saleReturn || item.purchaseReturn); acked++; }
+      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn); acked++; }
       else if (item.status === 'conflict') { await markOperationConflicted(userId, item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
       else { await markOperationRejected(userId, item.operationId, item.error || 'The server rejected this operation.'); failed++; }
     }

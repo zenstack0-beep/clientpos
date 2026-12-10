@@ -26,6 +26,10 @@ Migration 0019 is additive: it creates indexes for `service_locations`, `service
 
 Migration 0020 adds a service-job index on saved site, scheduled time, and status; it does not alter existing jobs or snapshots. If application code is rolled back, retain the optional site IDs and site snapshots on created jobs and keep the index/history. Do not clear site IDs or rewrite saved work-order details automatically. The migration is backup-gated and has not been run against any database.
 
+## Aquarium-service material issues and job costing
+
+Migration 0021 adds unique issue-ID and job/time indexes and records migration history; it does not create business records. If application code is rolled back after issues exist, preserve `service_material_issues`, inventory movements and balances, service-job material totals/events, journal entries, sync receipts, and indexes. Disable new material issues in a later code release. Never delete issue history, restore already-consumed stock automatically, or reverse posted journals as an application rollback step; corrections require a separately reviewed transaction. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

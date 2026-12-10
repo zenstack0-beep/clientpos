@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Decimal128 } from 'mongodb';
 import type { ClientSession, Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import type { ServiceJobCommand, ServiceJobCreate, ServiceJobStatus, ServiceJobUpdate } from '@/lib/validation/service';
@@ -10,6 +11,7 @@ export type ServiceJobRecord = {
   assignedTechnicianId?: string | null; assignedTechnicianName?: string | null; description: string;
   checklist: Array<{ id: string; label: string; completed: boolean; completedAt: Date | null; completedByUserId: string | null }>;
   status: ServiceJobStatus; latestNote?: string; latestNoteAt?: Date; customerAcknowledgement?: { name: string; acknowledgedAt: Date; recordedByUserId: string };
+  materialCostTotal?: Decimal128;
   originMode: 'online' | 'offline'; createdByUserId: string; payloadHash: string; revision: number; createdAt: Date; updatedAt: Date;
 };
 
