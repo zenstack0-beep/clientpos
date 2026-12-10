@@ -39,6 +39,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
     if (code === 'RETURN_ID_CONFLICT' || (cause as { code?: number }).code === 11000) return NextResponse.json({ error: 'This return ID conflicts with an existing return.' }, { status: 409 });
     const errors: Record<string, [string, number]> = {
       RETURN_NOT_AUTHORIZED: ['You are not authorized to process returns.', 403],
+      CASH_SESSION_REQUIRED: ['Open your division cash register before refunding cash.', 400],
+      CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
+      CASH_REFUND_REQUIRES_ONLINE: ['Cash refunds must be posted while connected so the refund and drawer update together.', 409],
       RETURN_SALE_UNAVAILABLE: ['The original sale is unavailable.', 404],
       RETURN_LINE_UNAVAILABLE: ['A return line does not exist on the original invoice.', 400],
       RETURN_QUANTITY_EXCEEDS_SOLD: ['The return quantity exceeds the quantity remaining on this invoice line.', 409],

@@ -9,7 +9,7 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 - A queued goods receipt does not increase authoritative stock until accepted.
 - A queued inventory transfer does not move or reserve stock until accepted; the server rechecks available source stock when synchronizing.
 - Farm batch/mortality operations update only the encrypted local projection while queued; the server rechecks the batch and remaining quantity transactionally. Farm costs are not assigned pending accounting policy.
-- Sale returns are tentative offline records. The server rechecks prior returns, original sale snapshots, refund tender limits, customer ledger balances, and stock before posting; unresolved returns stay in the outbox.
+- Non-cash sale returns are tentative offline records. The server rechecks prior returns, original sale snapshots, refund tender limits, customer ledger balances, and stock before posting; unresolved returns stay in the outbox. Cash refunds require a live connection and an open same-division cashier session, so the UI does not queue them offline.
 - Supplier purchase returns are tentative offline records. The server rechecks prior return quantities, original payment tenders, stock availability, supplier payable/advance balances, and carrying value before posting; unresolved returns stay in the outbox.
 - Card and bank declarations remain unverified; no card data is collected.
 - Authenticated dashboard startup performs a paginated cloud bootstrap, then pulls server change-stream updates while the tab is active. Pull is retried after tab focus and every 30 seconds while the dashboard remains open.

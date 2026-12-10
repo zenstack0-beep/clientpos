@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money } from '@/lib/financial/decimal';
 import { appendJournalEntry } from './ledger';
+import { addCashSessionAmount, findOpenCashSession } from './cash-sessions';
 import type { CustomerPaymentDraft, SupplierPaymentDraft } from '@/lib/validation/payment';
 
 type PaymentActor = { id: string; role: string };
@@ -20,20 +21,9 @@ async function resolveCashSession(database: Db, session: ClientSession, actor: P
     return null;
   }
   if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
-  const cashSession = await database.collection<{ id: string; divisionId: string; cashierUserId: string; status: string }>('cash_sessions').findOne(
-    { id: draft.cashSessionId, cashierUserId: actor.id, status: 'open', divisionId: draft.divisionId },
-    { session, projection: { _id: 0, id: 1, divisionId: 1, cashierUserId: 1, status: 1 } }
-  );
+  const cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId);
   if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   return cashSession;
-}
-
-async function recordSessionCash(database: Db, session: ClientSession, cashSessionId: string, actorId: string, field: 'cashReceipts' | 'cashPayments', amount: Decimal) {
-  const result = await database.collection('cash_sessions').updateOne(
-    { id: cashSessionId, cashierUserId: actorId, status: 'open' },
-    { $inc: { [field]: Decimal128.fromString(amount.toFixed(2)) }, $set: { updatedAt: new Date() } }, { session }
-  );
-  if (result.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
 }
 
 async function nextNumber(database: Db, session: ClientSession, prefix: string, date: Date) {
@@ -113,7 +103,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
     ...(advance.gt(0) ? [{ accountId: 'account-2100', debit: '0.00', credit: advance.toFixed(2), divisionId: draft.divisionId, memo: 'Customer advance' }] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Customer receipt ${receiptNumber}`, lines });
-  if (cashSession) await recordSessionCash(database, session, cashSession.id, actor.id, 'cashReceipts', paymentAmount);
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, field: 'cashReceipts', amount: paymentAmount.toFixed(2) });
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }
 
@@ -152,6 +142,6 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
     { accountId: cashAccount[draft.method], debit: '0.00', credit: paymentAmount.toFixed(2), divisionId: draft.divisionId, memo: draft.method }
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Supplier payment ${receiptNumber}`, lines });
-  if (cashSession) await recordSessionCash(database, session, cashSession.id, actor.id, 'cashPayments', paymentAmount);
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, field: 'cashPayments', amount: paymentAmount.toFixed(2) });
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }

@@ -10,10 +10,11 @@ describe('cash register accounting', () => {
       cashSales: Decimal128.fromString('29.99'),
       cashReceipts: Decimal128.fromString('7.25'),
       cashPayments: Decimal128.fromString('3.10'),
+      cashRefunds: Decimal128.fromString('5.00'),
       cashIn: Decimal128.fromString('20.01'),
       cashOut: Decimal128.fromString('10.00'),
       cashExpenses: Decimal128.fromString('5.50')
-    })).toBe('138.65');
+    })).toBe('133.65');
   });
 
   it.each([
@@ -28,7 +29,7 @@ describe('cash register accounting', () => {
 
   it('posts an approved cash shortage or overage to separate accounts', () => {
     expect(cashVarianceJournalLines('-2.25', 'aquarium-shop').map(line => line.accountId)).toEqual(['account-6200', 'account-1000']);
-    expect(cashVarianceJournalLines('3.10', 'aquarium-shop').map(line => line.accountId)).toEqual(['account-1000', 'account-4100']);
+    expect(cashVarianceJournalLines('3.10', 'aquarium-shop').map(line => line.accountId)).toEqual(['account-1000', 'account-4300']);
     expect(cashVarianceJournalLines('0.00', 'aquarium-shop')).toEqual([]);
   });
 });

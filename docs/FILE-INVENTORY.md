@@ -154,7 +154,9 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `app/dashboard/cash-registers/page.tsx`
 - `app/dashboard/cash-registers/cash-register-workspace.tsx`
 - `migrations/0014-cash-sessions.ts`
+- `migrations/0015-cash-overage-account.ts`
 - `scripts/migrate-cash-sessions.mjs`
+- `scripts/migrate-cash-overage-account.mjs`
 - `modules/accounting/cash-sessions.ts`
 - `tests/unit/cash-sessions.test.ts`
 
@@ -190,4 +192,4 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `migrations/README.md`
 - `scripts/migrate-cash-sessions.mjs`
 
-The cash-session workflow is currently online-only for drawer control. It covers cash POS sale linkage, customer receipt and supplier payment linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds, offline close and pending-operation reconciliation, daily reports, and Mongo/API/browser acceptance remain open. Migration 0014 has not been run against an existing database.
+The cash-session workflow is online-only for cash drawer updates. It covers cash POS sale, customer receipt, supplier payment, and cash refund linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Pending-operation-safe close, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.

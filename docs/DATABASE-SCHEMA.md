@@ -9,7 +9,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `divisions` | Aquarium Shop, Fish Farm, Aquarium Service | Stable IDs, active state |
 | `inventory_locations` | Main Warehouse, Shop, Farm, Service, In-Transit | Physical location, separate from division |
 | `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |
-| `chart_of_accounts` | Initial accounting accounts plus bank/card/advance/cash-variance accounts | Additive `$setOnInsert` versioned migrations |
+| `chart_of_accounts` | Initial accounting accounts plus bank/card/advance/cash-variance accounts | Additive `$setOnInsert` versioned migrations; account 4100 remains sales returns and account 4300 records cash overages |
 | `catalog_config` | Product categories and units | Owner configuration workflow incomplete |
 | `products` | Shared product catalogue and latest purchase cost/prices | Unique SKU/barcode indexes; sale snapshots retain cost/price |
 | `customers` | Shared customer directory and credit limit | Active records; no merge workflow |
@@ -20,12 +20,12 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `inventory_adjustments` | Immutable single-product count correction, found stock, damage/loss, opening balance, or other adjustment | Unique adjustment ID/number; paired stock projection, movement, and journal entry |
 | `sales` | Immutable shop invoice, line snapshots, payment declarations, due and COGS | Idempotent sale ID and invoice number |
 | `purchases` | Goods receipt and supplier invoice snapshots, costs and payment details | Idempotent purchase ID; unique supplier invoice |
-| `sale_returns`, `purchase_returns` | Immutable return line, tender/credit, actor, and source-invoice snapshots | Unique return ID/number; source history indexes; versioned migrations 0009/0010 |
+| `sale_returns`, `purchase_returns` | Immutable return line, tender/credit, actor, and source-invoice snapshots; cash sale returns reference the cashier session | Unique return ID/number; source history indexes; versioned migrations 0009/0010 |
 | `customer_balances` | Customer receivable and advance projection | Updated with sales and receipts; reconcile to source transactions |
 | `supplier_balances` | Supplier payable and advance projection | Updated with purchases and payments; reconcile to source transactions |
 | `customer_payments`, `supplier_payments` | Payment receipts, invoice allocations, and optional cash-session linkage | Idempotent payment IDs, append-only receipts; cash payments require an open session owned by the acting cashier |
 | `cash_registers` | Default Aquarium Shop counters, Fish Farm office till, and Aquarium Service desk till | Migration 0014 seeds with `$setOnInsert`; no counters are removed automatically |
-| `cash_sessions` | Cashier opening float, cash POS sales, cash customer receipts, cash supplier payments, drawer movements, close count and approval state | One open session per cashier/counter; cashier-scoped writes; versioned migration 0014 |
+| `cash_sessions` | Cashier opening float, cash POS sales, customer receipts, supplier payments, cash refunds, drawer movements, close count and approval state | One open session per cashier/counter; cashier-scoped writes; versioned migration 0014 |
 | `cash_entries` | Append-only cash-in/out/expense drawer events | Idempotent event ID, session history index; each movement is posted to the journal transactionally |
 | `payment_allocations`, `supplier_payment_allocations` | FIFO allocation of receipts to open invoices | Unique payment/invoice pair |
 | `journal_entries` | Balanced immutable double-entry postings | Unique source transaction; corrections need reversals (not yet implemented) |
@@ -34,7 +34,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `sync_devices` | User-bound browser sync registration, label, active/revoked state, and last-seen time | MongoDB `_id` is the browser UUID; migration 0012 indexes owner, active state, and last-seen; owner can revoke/restore without deleting history |
 | `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
 | `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
-| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0014 |
+| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0015 |
 | `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
 
 ## Transaction flows
@@ -45,7 +45,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 - Inventory transfer: validate both active locations in the same division and available source stock; apply the source weighted-average cost at destination; update both location balances and write paired movements plus an immutable transfer record in one transaction. Same-division transfers do not create accounting revenue or expense.
 - Inventory adjustment: validate an active division/location and tracked product; require a unit cost for an increase, value decreases at current weighted-average cost, and prohibit decreases below reservations/offline allocations. Update stock, append an immutable adjustment and movement, and post inventory-gain or shrinkage accounting in one transaction.
 - Customer/supplier payment: allocate FIFO against open invoices in one division; reduce balance and add any excess to advances; insert receipt/allocation; append journal in one transaction. Cash tender additionally requires the acting cashier's open session in the same division; customer receipts increase the drawer and supplier payments decrease it atomically.
-- Cash drawer movement: record a bank-to-drawer transfer, drawer-to-bank transfer, or petty-cash expense; update the open cashier session and append the balanced account 1000/1010 or 1000/6000 journal entry atomically. Manager approval of a closing difference posts account 6200/4100 against cash. Cash refunds, offline close/pending-operation reconciliation, and daily cash reporting are not implemented.
+- Cash drawer movement: record a bank-to-drawer transfer, drawer-to-bank transfer, or petty-cash expense; update the open cashier session and append the balanced account 1000/1010 or 1000/6000 journal entry atomically. Cash refunds also reduce the open session and credit cash in the same return transaction. Manager approval of a closing difference posts account 6200 for shortages or account 4300 for overages against cash. Cash refunds are online-only; offline close/pending-operation reconciliation and daily cash reporting are not implemented.
 - Customer/supplier statement: read up to 250 recent invoices and 250 receipts/payments, calculate running balances with decimal arithmetic, and derive the opening balance from the current account projection so older activity is carried forward.
 
 ## Index policy

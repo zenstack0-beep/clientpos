@@ -18,6 +18,7 @@ import { ensureSyncConflictIndexes, recordSyncConflictMigration } from '@/migrat
 import { ensureSyncDeviceIndexes, recordSyncDeviceMigration } from '@/migrations/0012-sync-devices';
 import { ensureInventoryHistoryIndexes, recordInventoryHistoryMigration } from '@/migrations/0013-inventory-history';
 import { ensureCashSessionIndexes, recordCashSessionMigration, seedCashRegisters } from '@/migrations/0014-cash-sessions';
+import { applyCashOverageAccountMigration } from '@/migrations/0015-cash-overage-account';
 
 export const runtime = 'nodejs';
 
@@ -75,6 +76,7 @@ export async function POST(request: Request) {
       await recordSyncDeviceMigration(database, transaction, now);
       await recordInventoryHistoryMigration(database, transaction, now);
       await recordCashSessionMigration(database, transaction, now);
+      await applyCashOverageAccountMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });

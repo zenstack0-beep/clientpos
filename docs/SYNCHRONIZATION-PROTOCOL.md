@@ -26,7 +26,7 @@ The browser applies each entity page and its cursor in one IndexedDB transaction
 
 ## Supported push commands
 
-`customer.create`, `product.upsert` (insert-only), `sale.create`, `sale.return`, `purchase.create`, `purchase.return`, `customer.payment`, `supplier.payment`, one-product same-division `inventory.transfer`, `inventory.adjust`, `farm.production`, and `farm.mortality`. Farm records require `farm.manage`, validate the `fish-farm` division, and do not post financial values. Sale returns recheck original quantities, tenders, stock, and balances. Supplier returns recheck quantities, tenders, available stock, payable/advance balances, and carrying value. Enums without a domain handler remain rejected and visible for review.
+`customer.create`, `product.upsert` (insert-only), `sale.create`, `sale.return` (cash refunds are rejected from offline-origin operations), `purchase.create`, `purchase.return`, `customer.payment`, `supplier.payment`, one-product same-division `inventory.transfer`, `inventory.adjust`, `farm.production`, and `farm.mortality`. Farm records require `farm.manage`, validate the `fish-farm` division, and do not post financial values. Sale returns recheck original quantities, tenders, stock, and balances; online cash refunds additionally require the acting cashier's open same-division session and reduce expected drawer cash atomically. Supplier returns recheck quantities, tenders, available stock, payable/advance balances, and carrying value. Enums without a domain handler remain rejected and visible for review.
 
 ## Current limits and acceptance still required
 

@@ -4,6 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
 import { calculateReturnAmounts } from './return-math';
 
@@ -29,6 +30,13 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   }
   const sale = await database.collection<SaleRecord>('sales').findOne({ id: draft.saleId, divisionId: draft.divisionId }, { session });
   if (!sale) throw new Error('RETURN_SALE_UNAVAILABLE');
+  let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
+  if (draft.refundMethod === 'cash') {
+    if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+    if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, sale.divisionId);
+    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
   const previousLines = await returns.aggregate<ReturnLineAggregate>([
     { $match: { saleId: sale.id } }, { $unwind: '$lines' },
     { $group: { _id: '$lines.lineIndex', quantity: { $sum: '$lines.quantity' }, netAmount: { $sum: '$lines.netAmount' }, costAmount: { $sum: '$lines.costAmount' } } }
@@ -138,7 +146,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   await returns.insertOne({
     id: draft.returnId, returnNumber, payloadHash, saleId: sale.id, invoiceNumber: sale.invoiceNumber,
     divisionId: sale.divisionId, locationId: sale.locationId, customerId: sale.customerId || null,
-    refundMethod: draft.refundMethod, refundStatus, refundAmount: Decimal128.fromString(refundAmount.toFixed(2)),
+    refundMethod: draft.refundMethod, ...(cashSession ? { cashSessionId: cashSession.id } : {}), refundStatus, refundAmount: Decimal128.fromString(refundAmount.toFixed(2)),
     receivableApplied: Decimal128.fromString(receivableApplied.toFixed(2)), advanceIssued: Decimal128.fromString(advanceIssued.toFixed(2)),
     lines: savedLines, reason: draft.reason, notes: draft.notes, originMode: draft.originMode,
     createdByUserId: actor.id, occurredAt, createdAt: now
@@ -155,6 +163,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
     ] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: sale.divisionId, occurredAt, description: `Sale return ${returnNumber} · ${sale.invoiceNumber}`, lines: journalLines });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: sale.divisionId, field: 'cashRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
 }
 

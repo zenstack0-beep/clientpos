@@ -14,7 +14,8 @@
     "migrate:sync-conflicts": "node scripts/migrate-sync-conflicts.mjs",
     "migrate:sync-devices": "node scripts/migrate-sync-devices.mjs",
     "migrate:inventory-history": "node scripts/migrate-inventory-history.mjs",
-    "migrate:cash-sessions": "node scripts/migrate-cash-sessions.mjs"
+    "migrate:cash-sessions": "node scripts/migrate-cash-sessions.mjs",
+    "migrate:cash-overage-account": "node scripts/migrate-cash-overage-account.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.13",

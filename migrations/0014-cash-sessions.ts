@@ -28,7 +28,6 @@ export async function seedCashRegisters(database: Db) {
 
 export async function recordCashSessionMigration(database: Db, session: ClientSession, now = new Date()) {
   for (const account of [
-    { id: 'account-4100', code: '4100', name: 'Cash overages', type: 'income' },
     { id: 'account-6200', code: '6200', name: 'Cash shortages', type: 'expense' }
   ]) await database.collection('chart_of_accounts').updateOne(
     { id: account.id },
