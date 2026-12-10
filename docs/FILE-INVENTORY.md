@@ -290,7 +290,7 @@ An owner may reassign an open session to an active browser already registered to
 - `docs/DATABASE-SCHEMA.md`
 - `docs/FILE-INVENTORY.md`
 - `docs/IMPLEMENTATION-STATUS.md`
-- `docs/MIGRATIONS-README.md`
+- `migrations/README.md`
 - `docs/REQUIREMENTS-TRACEABILITY.md`
 - `docs/TESTING.md`
 - `docs/USER-GUIDE.md`
