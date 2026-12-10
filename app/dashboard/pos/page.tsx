@@ -11,7 +11,7 @@ export default async function PosPage() {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'sales.create')) return <main className="offline-page"><h1>Access denied</h1><p>Your role cannot create sales.</p><Link href="/dashboard">Back to overview</Link></main>;
   const [products, stock, customers, config, customerBalances, cashSession] = await Promise.all([
-    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, type: 1, unitId: 1, retailPrice: 1, wholesalePrice: 1, trackStock: 1 }, sort: { name: 1 }, limit: 400 }).toArray(),
+    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, category: 1, type: 1, unitId: 1, retailPrice: 1, wholesalePrice: 1, trackStock: 1 }, sort: { name: 1 }, limit: 400 }).toArray(),
     database.collection('stock_balances').find({ locationId: 'aquarium-shop' }, { projection: { _id: 0, productId: 1, onHand: 1, reserved: 1, offlineAllocated: 1 } }).toArray(),
     database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, companyName: 1, type: 1, creditLimit: 1 }, sort: { name: 1 }, limit: 500 }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
@@ -25,7 +25,8 @@ export default async function PosPage() {
     const balance = stockByProduct.get(String(product.id));
     const onHand = new Decimal(String(balance?.onHand || '0')), reserved = new Decimal(String(balance?.reserved || '0')), allocated = new Decimal(String(balance?.offlineAllocated || '0'));
     return {
-      id: String(product.id), name: String(product.name), sku: String(product.sku), type: String(product.type), unitId: String(product.unitId),
+      id: String(product.id), name: String(product.name), sku: String(product.sku), ...(product.barcode ? { barcode: String(product.barcode) } : {}),
+      category: String(product.category || 'Uncategorized'), type: String(product.type), unitId: String(product.unitId),
       unitName: units.find(unit => unit.id === product.unitId)?.name || String(product.unitId),
       retailPrice: String(product.retailPrice), ...(product.wholesalePrice ? { wholesalePrice: String(product.wholesalePrice) } : {}),
       trackStock: Boolean(product.trackStock), available: Decimal.max(0, onHand.minus(reserved).minus(allocated)).toFixed(3)

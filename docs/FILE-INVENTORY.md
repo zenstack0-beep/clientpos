@@ -576,3 +576,23 @@ The calendar reads only scheduled service jobs, uses a Monday-first six-week gri
 - `tests/unit/sync-read.test.ts`
 
 Authorized service roles can issue a stocked product from the Aquarium Service location to an assigned, non-terminal job. The server revalidates job, product, unit precision, and available stock, then writes the issue, movement, job cost/event, and a single weighted-average inventory/COGS posting in one transaction. The open service workspace can queue issues offline; sync uses the same idempotent issue ID and revalidates stock. Cost data is omitted from technician responses/projections. Migration 0021 adds indexes only and has not been run. Account mapping, database/API/browser acceptance, and the rest of the service plan remain open.
+
+## POS barcode lookup and keyboard navigation
+
+### Added
+
+- `lib/shop/pos-search.ts`
+- `tests/unit/pos-search.test.ts`
+
+### Updated
+
+- `app/dashboard/pos/page.tsx`
+- `app/dashboard/pos/pos-workspace.tsx`
+- `app/records.css`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+
+The POS product list now includes barcode and category values. It supports category selection, text search across name/SKU/barcode, exact scanner-entry handling, and keyboard shortcuts for focusing search, selecting a customer, and submitting a bill. No database migration is required. Scanner hardware/browser acceptance and the rest of the POS plan remain open.
