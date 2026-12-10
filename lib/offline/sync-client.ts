@@ -2,6 +2,7 @@
 
 import { clearRemoteSyncCache, getLocalDatabase, prepareUserSync, syncMetadataKeyForUser, type RemoteSyncEntity } from './database';
 import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, markOperationRejected, pendingOperations } from './outbox';
+import { CASH_SESSION_DEVICE_HEADER } from '@/lib/security/cash-session-device';
 
 type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
@@ -30,6 +31,10 @@ export function getSyncDeviceId(userId: string): string {
     volatileDeviceIds.set(userId, created);
     return created;
   }
+}
+
+export function cashSessionDeviceHeaders(userId: string): Record<string, string> {
+  return { [CASH_SESSION_DEVICE_HEADER]: getSyncDeviceId(userId) };
 }
 
 function signalDeviceAccess(message: string | null) {

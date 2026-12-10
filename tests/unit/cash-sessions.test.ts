@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Decimal128 } from 'mongodb';
-import { cashEntryJournalLines, cashVarianceJournalLines, expectedCash } from '../../modules/accounting/cash-sessions';
+import { cashEntryJournalLines, cashVarianceJournalLines, expectedCash, sameCashSessionDevice } from '../../modules/accounting/cash-sessions';
 import { validateBalancedEntry } from '../../modules/accounting/journal';
 
 describe('cash register accounting', () => {
+  it('binds a cash session to its registered browser', () => {
+    expect(sameCashSessionDevice('browser-a', 'browser-a')).toBe(true);
+    expect(sameCashSessionDevice('browser-a', 'browser-b')).toBe(false);
+    expect(sameCashSessionDevice(undefined, 'browser-a')).toBe(false);
+  });
+
   it('calculates the expected drawer with decimal-safe money values', () => {
     expect(expectedCash({
       openingCash: Decimal128.fromString('100.00'),

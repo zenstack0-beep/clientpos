@@ -8,7 +8,7 @@ import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
 import { calculateReturnAmounts } from './return-math';
 
-type Actor = { id: string; role: string };
+type Actor = { id: string; role: string; deviceId?: string };
 type SaleLine = { productId: string; name: string; quantity: Decimal128; netAmount: Decimal128; stockUnitCost: Decimal128; costOfGoodsSold: Decimal128; unitId?: string; trackStock?: boolean };
 type ReturnLine = { lineIndex: number; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type SaleRecord = { id: string; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
@@ -34,7 +34,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   if (draft.refundMethod === 'cash') {
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
     if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
-    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, sale.divisionId);
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, sale.divisionId, actor.deviceId || '');
     if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
   const previousLines = await returns.aggregate<ReturnLineAggregate>([
@@ -163,7 +163,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
     ] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: sale.divisionId, occurredAt, description: `Sale return ${returnNumber} · ${sale.invoiceNumber}`, lines: journalLines });
-  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: sale.divisionId, field: 'cashRefunds', amount: refundAmount.toFixed(2) });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: sale.divisionId, deviceId: actor.deviceId || '', field: 'cashRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
 }
 

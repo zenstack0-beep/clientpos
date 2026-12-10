@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase } from '@/lib/offline/database';
-import { syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Party = { id: string; name: string; balance: string };
 type CashSession = { id: string; registerName: string; divisionId: string };
@@ -42,7 +42,7 @@ export function PaymentForm({ kind, parties, userId, canPay, cashSession }: Prop
       };
       if (!navigator.onLine) { await saveOffline(); return; }
       let response: Response;
-      try { response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(record) }); }
+      try { response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(method === 'cash' ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify(record) }); }
       catch { await saveOffline(); return; }
       const result = await response.json() as { payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; error?: string };
       if (!response.ok) { if (response.status >= 500) { await saveOffline(); return; } throw new Error(result.error || 'Payment could not be posted.'); }

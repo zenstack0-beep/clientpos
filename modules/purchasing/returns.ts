@@ -8,7 +8,7 @@ import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/
 import { purchaseReturnSchema, type PurchaseReturnDraft } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from './return-math';
 
-type Actor = { id: string; role: string };
+type Actor = { id: string; role: string; deviceId?: string };
 type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: Decimal128; landedUnitCost: Decimal128; totalCost: Decimal128 };
 type PurchaseRecord = { id: string; divisionId: string; locationId: string; supplierId: string; supplierName: string; purchaseNumber: string; items: PurchaseLine[]; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
 type ReturnLine = { lineIndex: number; quantity: Decimal128; totalCost: Decimal128; stockCost: Decimal128 };
@@ -34,7 +34,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
   if (draft.refundMethod === 'cash') {
     if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
-    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, purchase.divisionId);
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, purchase.divisionId, actor.deviceId || '');
     if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
 
@@ -159,7 +159,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     ...(variance.lt(0) ? [{ accountId: 'account-5200', debit: variance.abs().toFixed(2), credit: '0.00', divisionId: purchase.divisionId, memo: 'Purchase return cost variance' }] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: purchase.divisionId, occurredAt, description: `Purchase return ${returnNumber} · ${purchase.purchaseNumber}`, lines: journalLines });
-  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: purchase.divisionId, field: 'cashPurchaseRefunds', amount: refundAmount.toFixed(2) });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: purchase.divisionId, deviceId: actor.deviceId || '', field: 'cashPurchaseRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
 }
 

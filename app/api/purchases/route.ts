@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { purchaseSchema } from '@/lib/validation/purchase';
 import { receivePurchaseInTransaction } from '@/modules/purchasing/receive';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,11 +34,14 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* schema response below */ }
   const parsed = purchaseSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the supplier invoice and item details.' }, { status: 400 });
+  const hasCash = parsed.data.payments.some(payment => payment.method === 'cash');
+  const deviceId = hasCash ? requestCashSessionDeviceId(request) : null;
+  if (hasCash && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
   const session = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof receivePurchaseInTransaction>> | undefined;
     await session.withTransaction(async () => {
-      result = await receivePurchaseInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await receivePurchaseInTransaction(context.database, session, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Purchase could not be saved.' }, { status: 500 });
     return NextResponse.json({ purchase: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
@@ -44,6 +49,7 @@ export async function POST(request: Request) {
     const code = error instanceof Error ? error.message : '';
     if (code === 'PURCHASE_ID_CONFLICT' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'This purchase ID or supplier invoice already exists.' }, { status: 409 });
     if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });
+    if (code === 'CASH_SESSION_DEVICE_MISMATCH') return NextResponse.json({ error: 'This cash session is assigned to another browser. Use the browser that opened the session.' }, { status: 409 });
     const messages: Record<string, string> = {
       DIVISION_UNAVAILABLE: 'This business division is unavailable.', LOCATION_UNAVAILABLE: 'This location is unavailable for the selected division.',
       SUPPLIER_UNAVAILABLE: 'This supplier is unavailable.', CATALOG_CONFIGURATION_UNAVAILABLE: 'Catalogue settings are incomplete.',

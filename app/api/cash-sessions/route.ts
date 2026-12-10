@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice, registerSyncDevice } from '@/modules/synchronization/devices';
 import { approveCashSession, closeCashSession, openCashSession, recordCashEntry } from '@/modules/accounting/cash-sessions';
 
 export const runtime = 'nodejs';
@@ -51,12 +53,25 @@ export async function POST(request: Request) {
     if (!hasPermission(context.user.role, 'sales.create') || !hasPermission(context.user.role, 'cash.drawer.move')) return NextResponse.json({ error: 'You do not have permission to record drawer movements.' }, { status: 403 });
   } else if (!hasPermission(context.user.role, 'sales.create')) return NextResponse.json({ error: 'You do not have permission to manage a cash session.' }, { status: 403 });
 
+  const deviceId = requestCashSessionDeviceId(request);
+  if (parsed.data.action === 'open') {
+    if (!deviceId) return NextResponse.json({ error: 'Refresh this browser and try again to register its cash session.' }, { status: 400 });
+    try { await registerSyncDevice(context.database, { deviceId, userId: context.user.id, label: 'Cash register browser' }); }
+    catch (error) {
+      if (error instanceof Error && error.message === 'DEVICE_REVOKED') return NextResponse.json({ error: 'This browser was revoked by an owner. Ask an owner to restore its sync access.' }, { status: 403 });
+      if (error instanceof Error && error.message === 'DEVICE_ID_IN_USE') return NextResponse.json({ error: 'This browser identifier belongs to another account.' }, { status: 409 });
+      return NextResponse.json({ error: 'This browser could not be registered for the cash session.' }, { status: 503 });
+    }
+  } else if (parsed.data.action === 'entry' || parsed.data.action === 'close') {
+    if (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId)) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
+  }
+
   const transaction = context.database.client.startSession();
   try {
     let result: unknown;
     await transaction.withTransaction(async () => {
-      const actor = { id: context.user.id, name: context.user.name, role: context.user.role };
-      if (parsed.data.action === 'open') result = await openCashSession(context.database, transaction, actor, parsed.data);
+      const actor = { id: context.user.id, name: context.user.name, role: context.user.role, ...(deviceId ? { deviceId } : {}) };
+      if (parsed.data.action === 'open') result = await openCashSession(context.database, transaction, actor, { ...parsed.data, deviceId: deviceId! });
       else if (parsed.data.action === 'entry') result = await recordCashEntry(context.database, transaction, actor, parsed.data);
       else if (parsed.data.action === 'close') result = await closeCashSession(context.database, transaction, actor, parsed.data);
       else result = await approveCashSession(context.database, transaction, actor, parsed.data.sessionId);
@@ -70,6 +85,8 @@ export async function POST(request: Request) {
       CASHIER_SESSION_ALREADY_OPEN: { message: 'Close your existing cash session before opening another counter.', status: 409 },
       CASH_SESSION_ID_CONFLICT: { message: 'This session ID belongs to another cashier or register.', status: 409 },
       CASH_SESSION_UNAVAILABLE: { message: 'This session is closed or belongs to another cashier.', status: 409 },
+      CASH_SESSION_DEVICE_MISMATCH: { message: 'This cash session is assigned to another browser. Use the browser that opened the session.', status: 409 },
+      CASH_SESSION_DEVICE_REQUIRED: { message: 'Register this browser before using the cash session.', status: 403 },
       CASH_ENTRY_AMOUNT_INVALID: { message: 'Cash movement amount must be greater than zero.', status: 400 },
       CASH_ENTRY_ID_CONFLICT: { message: 'This cash movement ID has already been used.', status: 409 },
       CASH_SESSION_REVIEW_UNAVAILABLE: { message: 'This session no longer needs approval.', status: 409 }

@@ -5,7 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase } from '@/lib/offline/database';
-import { syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; latestCost: string };
 type Supplier = { id: string; name: string; advance: string };
@@ -70,7 +70,7 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
 
       if (!navigator.onLine) { await saveOffline(); return; }
       let response: Response;
-      try { response = await fetch('/api/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(record) }); }
+      try { response = await fetch('/api/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(record.cashSessionId ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify(record) }); }
       catch { await saveOffline(); return; }
       const result = await response.json() as { purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; error?: string };
       if (!response.ok) {

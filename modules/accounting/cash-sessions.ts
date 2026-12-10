@@ -4,9 +4,9 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money } from '@/lib/financial/decimal';
 import { appendJournalEntry } from './ledger';
 
-type CashActor = { id: string; name: string; role: string };
-type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashRefunds?: Decimal128; cashPurchaseRefunds?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
-type CashSessionDraft = { sessionId: string; registerId: string; openingCash: string };
+type CashActor = { id: string; name: string; role: string; deviceId?: string };
+type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; deviceId?: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashRefunds?: Decimal128; cashPurchaseRefunds?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
+type CashSessionDraft = { sessionId: string; registerId: string; openingCash: string; deviceId: string };
 type CashEntryDraft = { eventId: string; sessionId: string; kind: 'cash_in' | 'cash_out' | 'expense'; amount: string; note: string };
 
 const text = (value?: Decimal128) => value?.toString() || '0.00';
@@ -16,20 +16,30 @@ export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSal
   return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashReceipts)).plus(text(session.cashPurchaseRefunds)).plus(text(session.cashIn)).minus(text(session.cashPayments)).minus(text(session.cashRefunds)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
 }
 
-export async function findOpenCashSession(database: Db, transaction: ClientSession, actorId: string, sessionId: string, divisionId: string) {
-  return database.collection<CashSession>('cash_sessions').findOne(
-    { id: sessionId, cashierUserId: actorId, divisionId, status: 'open' },
-    { session: transaction, projection: { _id: 0, id: 1, registerId: 1, divisionId: 1, cashierUserId: 1, status: 1 } }
-  );
+export function sameCashSessionDevice(sessionDeviceId?: string, requesterDeviceId?: string): boolean {
+  return Boolean(sessionDeviceId && requesterDeviceId && sessionDeviceId === requesterDeviceId);
+}
+
+export async function findOpenCashSession(database: Db, transaction: ClientSession, actorId: string, sessionId: string, divisionId: string, deviceId: string) {
+  if (!deviceId) throw new Error('CASH_SESSION_DEVICE_REQUIRED');
+  const sessions = database.collection<CashSession>('cash_sessions');
+  const filter = { id: sessionId, cashierUserId: actorId, divisionId, status: 'open' };
+  const row = await sessions.findOne(filter, { session: transaction, projection: { _id: 0, id: 1, registerId: 1, divisionId: 1, locationId: 1, cashierUserId: 1, deviceId: 1, status: 1 } });
+  if (!row) return null;
+  if (sameCashSessionDevice(row.deviceId, deviceId)) return row;
+  if (row.deviceId) throw new Error('CASH_SESSION_DEVICE_MISMATCH');
+  const claimed = await sessions.updateOne({ ...filter, deviceId: { $exists: false } }, { $set: { deviceId, updatedAt: new Date() } }, { session: transaction });
+  if (claimed.matchedCount !== 1) throw new Error('CASH_SESSION_DEVICE_MISMATCH');
+  return { ...row, deviceId };
 }
 
 export async function addCashSessionAmount(database: Db, transaction: ClientSession, input: {
-  sessionId: string; actorId: string; divisionId: string; field: 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashPurchaseRefunds'; amount: string
+  sessionId: string; actorId: string; divisionId: string; deviceId: string; field: 'cashReceipts' | 'cashPayments' | 'cashRefunds' | 'cashPurchaseRefunds'; amount: string
 }) {
   const amount = money(input.amount);
   if (!amount.isPositive()) throw new Error('CASH_SESSION_AMOUNT_INVALID');
   const result = await database.collection('cash_sessions').updateOne(
-    { id: input.sessionId, cashierUserId: input.actorId, divisionId: input.divisionId, status: 'open' },
+    { id: input.sessionId, cashierUserId: input.actorId, divisionId: input.divisionId, deviceId: input.deviceId, status: 'open' },
     { $inc: { [input.field]: Decimal128.fromString(amount.toFixed(2)) }, $set: { updatedAt: new Date() } },
     { session: transaction }
   );
@@ -76,13 +86,14 @@ export async function openCashSession(database: Db, transaction: ClientSession, 
   const duplicate = await sessions.findOne({ id: draft.sessionId }, { session: transaction });
   if (duplicate) {
     if (duplicate.cashierUserId !== actor.id || duplicate.registerId !== draft.registerId || text(duplicate.openingCash) !== money(draft.openingCash).toFixed(2)) throw new Error('CASH_SESSION_ID_CONFLICT');
+    if (duplicate.deviceId && duplicate.deviceId !== draft.deviceId) throw new Error('CASH_SESSION_DEVICE_MISMATCH');
     return { sessionId: duplicate.id, status: duplicate.status, duplicate: true };
   }
   if (await sessions.findOne({ cashierUserId: actor.id, status: 'open' }, { session: transaction, projection: { _id: 0, id: 1 } })) throw new Error('CASHIER_SESSION_ALREADY_OPEN');
   const now = new Date();
   const row = {
     id: draft.sessionId, registerId: register.id, registerName: register.name, divisionId: register.divisionId, locationId: register.locationId,
-    cashierUserId: actor.id, cashierName: actor.name, status: 'open',
+    cashierUserId: actor.id, cashierName: actor.name, deviceId: draft.deviceId, status: 'open',
     openingCash: Decimal128.fromString(money(draft.openingCash).toFixed(2)), cashSales: Decimal128.fromString('0.00'),
     cashReceipts: Decimal128.fromString('0.00'), cashPayments: Decimal128.fromString('0.00'), cashRefunds: Decimal128.fromString('0.00'), cashPurchaseRefunds: Decimal128.fromString('0.00'),
     cashIn: Decimal128.fromString('0.00'), cashOut: Decimal128.fromString('0.00'), cashExpenses: Decimal128.fromString('0.00'),
@@ -96,21 +107,23 @@ export async function openCashSession(database: Db, transaction: ClientSession, 
 export async function recordCashEntry(database: Db, transaction: ClientSession, actor: CashActor, draft: CashEntryDraft) {
   const entries = database.collection('cash_entries');
   const payloadHash = fingerprint({ sessionId: draft.sessionId, kind: draft.kind, amount: money(draft.amount).toFixed(2), note: draft.note.trim() });
-  const duplicate = await entries.findOne<{ id: string; payloadHash?: string; sessionId: string; cashierUserId: string; amount: Decimal128 }>({ id: draft.eventId }, { session: transaction });
+  const duplicate = await entries.findOne<{ id: string; payloadHash?: string; sessionId: string; cashierUserId: string; deviceId?: string; amount: Decimal128 }>({ id: draft.eventId }, { session: transaction });
   if (duplicate) {
-    if (duplicate.cashierUserId !== actor.id || duplicate.sessionId !== draft.sessionId || duplicate.payloadHash !== payloadHash) throw new Error('CASH_ENTRY_ID_CONFLICT');
+    if (duplicate.cashierUserId !== actor.id || duplicate.sessionId !== draft.sessionId || (duplicate.deviceId && duplicate.deviceId !== actor.deviceId) || duplicate.payloadHash !== payloadHash) throw new Error('CASH_ENTRY_ID_CONFLICT');
     return { eventId: duplicate.id, amount: duplicate.amount.toString(), duplicate: true };
   }
   const sessions = database.collection<CashSession>('cash_sessions');
-  const cashSession = await sessions.findOne({ id: draft.sessionId, cashierUserId: actor.id, status: 'open' }, { session: transaction });
+  const initialSession = await sessions.findOne({ id: draft.sessionId, cashierUserId: actor.id, status: 'open' }, { session: transaction });
+  if (!initialSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  const cashSession = await findOpenCashSession(database, transaction, actor.id, draft.sessionId, initialSession.divisionId, actor.deviceId || '');
   if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   const amount = money(draft.amount);
   if (!amount.gt(0)) throw new Error('CASH_ENTRY_AMOUNT_INVALID');
   const field = draft.kind === 'cash_in' ? 'cashIn' : draft.kind === 'expense' ? 'cashExpenses' : 'cashOut';
   const now = new Date();
   const journalLines = cashEntryJournalLines(draft.kind, amount.toFixed(2), cashSession.divisionId, draft.note);
-  await entries.insertOne({ id: draft.eventId, payloadHash, sessionId: draft.sessionId, registerId: cashSession.registerId, cashierUserId: actor.id, kind: draft.kind, amount: Decimal128.fromString(amount.toFixed(2)), note: draft.note.trim(), occurredAt: now, createdAt: now }, { session: transaction });
-  const updated = await sessions.updateOne({ id: draft.sessionId, cashierUserId: actor.id, status: 'open' }, { $inc: { [field]: Decimal128.fromString(amount.toFixed(2)) }, $set: { updatedAt: now } }, { session: transaction });
+  await entries.insertOne({ id: draft.eventId, payloadHash, sessionId: draft.sessionId, registerId: cashSession.registerId, cashierUserId: actor.id, deviceId: cashSession.deviceId, kind: draft.kind, amount: Decimal128.fromString(amount.toFixed(2)), note: draft.note.trim(), occurredAt: now, createdAt: now }, { session: transaction });
+  const updated = await sessions.updateOne({ id: draft.sessionId, cashierUserId: actor.id, deviceId: cashSession.deviceId, status: 'open' }, { $inc: { [field]: Decimal128.fromString(amount.toFixed(2)) }, $set: { updatedAt: now } }, { session: transaction });
   if (updated.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
   await appendJournalEntry(database, transaction, { transactionId: draft.eventId, divisionId: cashSession.divisionId, occurredAt: now, description: `Cash drawer ${draft.kind.replace('_', ' ')} · ${cashSession.registerId}`, lines: journalLines });
   return { eventId: draft.eventId, amount: amount.toFixed(2), duplicate: false };
@@ -118,8 +131,14 @@ export async function recordCashEntry(database: Db, transaction: ClientSession, 
 
 export async function closeCashSession(database: Db, transaction: ClientSession, actor: CashActor, input: { closeEventId: string; sessionId: string; countedCash: string; note: string }) {
   const sessions = database.collection<CashSession>('cash_sessions');
-  const row = await sessions.findOne({ id: input.sessionId, cashierUserId: actor.id }, { session: transaction });
+  let row = await sessions.findOne({ id: input.sessionId, cashierUserId: actor.id }, { session: transaction });
   if (!row) throw new Error('CASH_SESSION_UNAVAILABLE');
+  if (row.status === 'open') {
+    const bound = await findOpenCashSession(database, transaction, actor.id, row.id, row.divisionId, actor.deviceId || '');
+    if (!bound) throw new Error('CASH_SESSION_UNAVAILABLE');
+    row = { ...row, deviceId: bound.deviceId };
+  }
+  if (row.deviceId && row.deviceId !== actor.deviceId) throw new Error('CASH_SESSION_DEVICE_MISMATCH');
   const closePayloadHash = fingerprint({ countedCash: money(input.countedCash).toFixed(2), note: input.note.trim() });
   if (row.status !== 'open') {
     if (row.closeEventId !== input.closeEventId || row.closePayloadHash !== closePayloadHash) throw new Error('CASH_SESSION_UNAVAILABLE');
@@ -128,7 +147,7 @@ export async function closeCashSession(database: Db, transaction: ClientSession,
   const counted = money(input.countedCash), expected = decimal(expectedCash(row)), variance = money(counted.minus(expected));
   const status = variance.isZero() ? 'closed' : 'review_required';
   const now = new Date();
-  const updated = await sessions.updateOne({ id: row.id, cashierUserId: actor.id, status: 'open' }, { $set: {
+  const updated = await sessions.updateOne({ id: row.id, cashierUserId: actor.id, deviceId: row.deviceId, status: 'open' }, { $set: {
     status, countedCash: Decimal128.fromString(counted.toFixed(2)), expectedCash: Decimal128.fromString(expected.toFixed(2)), variance: Decimal128.fromString(variance.toFixed(2)),
     closingNote: input.note.trim(), closeEventId: input.closeEventId, closePayloadHash, closedAt: now, updatedAt: now, ...(status === 'closed' ? { approvedAt: now, approvedByUserId: actor.id } : {})
   } }, { session: transaction });

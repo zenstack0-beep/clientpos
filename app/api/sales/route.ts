@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { saleSchema } from '@/lib/validation/sale';
 import { createSaleInTransaction } from '@/modules/shop/sales';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 import { decimal } from '@/lib/financial/decimal';
 import Decimal from 'decimal.js';
 
@@ -46,12 +48,15 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* schema response below */ }
   const parsed = saleSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the invoice details and try again.' }, { status: 400 });
+  const hasCash = parsed.data.payments.some(payment => payment.method === 'cash');
+  const deviceId = hasCash ? requestCashSessionDeviceId(request) : null;
+  if (hasCash && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
 
   const session = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof createSaleInTransaction>> | undefined;
     await session.withTransaction(async () => {
-      result = await createSaleInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await createSaleInTransaction(context.database, session, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Sale could not be saved.' }, { status: 500 });
     return NextResponse.json({ sale: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
@@ -70,6 +75,7 @@ export async function POST(request: Request) {
       CUSTOMER_ADVANCE_INSUFFICIENT: 'The customer advance is not sufficient for this payment.', SALE_TOTAL_INVALID: 'Invoice total must be greater than zero.',
       CASH_SESSION_REQUIRED: 'Open your cash register session before taking cash for this sale.', CASH_SESSION_UNAVAILABLE: 'Your cash register session is closed or belongs to another cashier.'
     };
+    if (code === 'CASH_SESSION_DEVICE_MISMATCH') return NextResponse.json({ error: 'This cash session is assigned to another browser. Use the browser that opened the session.' }, { status: 409 });
     if (clientErrors[code]) return NextResponse.json({ error: clientErrors[code] }, { status: 400 });
     return NextResponse.json({ error: 'Sale could not be completed. No stock or accounting records were posted.' }, { status: 500 });
   } finally { await session.endSession(); }

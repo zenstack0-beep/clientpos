@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { unresolvedCashSessionOperations } from '@/lib/offline/outbox';
-import { syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
 export type Register = { id: string; name: string; divisionId: string; locationId: string };
 type CashSession = { id: string; divisionId: string; registerName: string; cashierUserId: string; cashierName: string; status: string; openingCash: string; cashSales: string; cashReceipts: string; cashPayments: string; cashRefunds: string; cashPurchaseRefunds?: string; cashIn: string; cashOut: string; cashExpenses: string; expectedCash?: string; countedCash?: string; variance?: string; closingNote?: string; openedAt: Date | string; closedAt?: Date | string };
@@ -35,7 +35,7 @@ export function CashRegisterWorkspace({ registers, activeSession, sessions, canR
         const pending = await unresolvedCashSessionOperations(userId, String(body.sessionId));
         if (pending.length) throw new Error(`${pending.length} cash transaction${pending.length === 1 ? '' : 's'} on this browser still need synchronization or conflict review. Resolve them before closing this drawer.`);
       }
-      const response = await fetch('/api/cash-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
+      const response = await fetch('/api/cash-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json', ...cashSessionDeviceHeaders(userId) }, credentials: 'same-origin', body: JSON.stringify(body) });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || 'Cash session update failed.');
       setNotice(success); router.refresh();

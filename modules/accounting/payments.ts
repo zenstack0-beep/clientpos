@@ -6,7 +6,7 @@ import { appendJournalEntry } from './ledger';
 import { addCashSessionAmount, findOpenCashSession } from './cash-sessions';
 import type { CustomerPaymentDraft, SupplierPaymentDraft } from '@/lib/validation/payment';
 
-type PaymentActor = { id: string; role: string };
+type PaymentActor = { id: string; role: string; deviceId?: string };
 type PaymentAccount = 'account-1000' | 'account-1010' | 'account-1020';
 type OpenInvoice = { id: string; divisionId: string; dueAmount: Decimal128; occurredAt: Date; createdAt: Date };
 type CashPaymentDraft = { cashSessionId?: string; method: 'cash' | 'card' | 'bank_transfer'; divisionId: string };
@@ -21,7 +21,7 @@ async function resolveCashSession(database: Db, session: ClientSession, actor: P
     return null;
   }
   if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
-  const cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId);
+  const cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId, actor.deviceId || '');
   if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   return cashSession;
 }
@@ -103,7 +103,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
     ...(advance.gt(0) ? [{ accountId: 'account-2100', debit: '0.00', credit: advance.toFixed(2), divisionId: draft.divisionId, memo: 'Customer advance' }] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Customer receipt ${receiptNumber}`, lines });
-  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, field: 'cashReceipts', amount: paymentAmount.toFixed(2) });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, deviceId: actor.deviceId || '', field: 'cashReceipts', amount: paymentAmount.toFixed(2) });
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }
 
@@ -142,6 +142,6 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
     { accountId: cashAccount[draft.method], debit: '0.00', credit: paymentAmount.toFixed(2), divisionId: draft.divisionId, memo: draft.method }
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Supplier payment ${receiptNumber}`, lines });
-  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, field: 'cashPayments', amount: paymentAmount.toFixed(2) });
+  if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, deviceId: actor.deviceId || '', field: 'cashPayments', amount: paymentAmount.toFixed(2) });
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }

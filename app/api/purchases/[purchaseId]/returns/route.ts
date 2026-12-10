@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { purchaseReturnSchema } from '@/lib/validation/purchase-return';
 import { createPurchaseReturnInTransaction } from '@/modules/purchasing/returns';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,11 +28,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
   try { body = JSON.parse(raw); } catch { /* validation response below */ }
   const parsed = purchaseReturnSchema.safeParse(body);
   if (!parsed.success || parsed.data.purchaseId !== purchaseId) return NextResponse.json({ error: 'Check the return details and try again.' }, { status: 400 });
+  const deviceId = parsed.data.refundMethod === 'cash' ? requestCashSessionDeviceId(request) : null;
+  if (parsed.data.refundMethod === 'cash' && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
   const transaction = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof createPurchaseReturnInTransaction>> | undefined;
     await transaction.withTransaction(async () => {
-      result = await createPurchaseReturnInTransaction(context.database, transaction, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await createPurchaseReturnInTransaction(context.database, transaction, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Return could not be recorded.' }, { status: 500 });
     return NextResponse.json({ purchaseReturn: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
@@ -53,6 +57,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
       PURCHASE_RETURN_AMOUNT_INVALID: ['The return amount must be greater than zero.', 400],
       CASH_SESSION_REQUIRED: ['Open your cash register session before receiving a cash purchase refund.', 400],
       CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
+      CASH_SESSION_DEVICE_MISMATCH: ['This cash session is assigned to another browser. Use the browser that opened the session.', 409],
       CASH_REFUND_REQUIRES_ONLINE: ['Cash purchase refunds must be recorded while connected to the internet.', 400]
     };
     const [message, status] = errors[code] || ['Return could not be recorded. No return was posted.', 500];

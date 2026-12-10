@@ -198,6 +198,49 @@ The synchronization, device, and inventory-history files in this inventory are d
 
 The cash-session workflow is online-only for cash drawer updates. It covers cash POS sales, cash paid at goods receipt, customer receipts, supplier payments, customer refunds, supplier purchase-return refunds, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including cash purchases and purchase returns and retained conflicts. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
 
+## Registered-browser cash-session binding (this delivery)
+
+### Added
+
+- `lib/security/cash-session-device.ts`
+
+### Updated
+
+- `app/api/cash-sessions/route.ts`
+- `app/api/payments/customer/route.ts`
+- `app/api/payments/supplier/route.ts`
+- `app/api/purchases/route.ts`
+- `app/api/purchases/[purchaseId]/returns/route.ts`
+- `app/api/sales/route.ts`
+- `app/api/sales/[saleId]/returns/route.ts`
+- `app/dashboard/cash-registers/cash-register-workspace.tsx`
+- `app/dashboard/payments/payment-form.tsx`
+- `app/dashboard/pos/pos-workspace.tsx`
+- `app/dashboard/purchases/purchase-form.tsx`
+- `app/dashboard/purchases/[purchaseId]/return-form.tsx`
+- `app/dashboard/sales/[saleId]/return-form.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SECURITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/sync-client.ts`
+- `modules/accounting/cash-sessions.ts`
+- `modules/accounting/payments.ts`
+- `modules/purchasing/receive.ts`
+- `modules/purchasing/returns.ts`
+- `modules/shop/returns.ts`
+- `modules/shop/sales.ts`
+- `modules/synchronization/push.ts`
+- `tests/unit/cash-sessions.test.ts`
+
+Session `deviceId` and entry metadata are additive, so no migration or bulk rewrite is required. Existing open sessions are lazily assigned to the first valid registered browser that uses or closes them. Device IDs are spoofable; this update does not provide cryptographic identity or another-device outbox visibility. Rollback must leave session and device metadata intact. `AGENTS.md` has an unrelated local modification and remains excluded.
+
 ## Purchase cash-session linkage (current slice)
 
 ### Updated

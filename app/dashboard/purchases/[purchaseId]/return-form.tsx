@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase } from '@/lib/offline/database';
-import { syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
 type ReturnLine = { lineIndex: number; name: string; sku: string; receivedQuantity: string; returnedQuantity: string; totalCost: string; precision: number };
 type RefundMethod = 'cash' | 'bank_transfer' | 'supplier_credit';
@@ -32,7 +32,7 @@ export function PurchaseReturnForm({ purchaseId, divisionId, userId, lines, tend
         setReturned(current => ({ ...current, ...Object.fromEntries(items.map(line => [line.lineIndex, (current[line.lineIndex] || 0) + Number(line.quantity)])) }));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
       } else {
-        const response = await fetch(`/api/purchases/${purchaseId}/returns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(record) });
+        const response = await fetch(`/api/purchases/${purchaseId}/returns`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(record.refundMethod === 'cash' ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify(record) });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Return could not be recorded.');
         setMessage(`Return ${result.purchaseReturn.returnNumber} recorded for LKR ${result.purchaseReturn.refundAmount}.`);

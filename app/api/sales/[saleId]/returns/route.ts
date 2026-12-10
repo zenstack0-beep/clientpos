@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { saleReturnSchema } from '@/lib/validation/sale-return';
 import { createSaleReturnInTransaction } from '@/modules/shop/returns';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,11 +28,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
   try { body = JSON.parse(raw); } catch { /* validation response below */ }
   const parsed = saleReturnSchema.safeParse(body);
   if (!parsed.success || parsed.data.saleId !== saleId) return NextResponse.json({ error: 'Check the return details and try again.' }, { status: 400 });
+  const deviceId = parsed.data.refundMethod === 'cash' ? requestCashSessionDeviceId(request) : null;
+  if (parsed.data.refundMethod === 'cash' && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
   const transaction = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof createSaleReturnInTransaction>> | undefined;
     await transaction.withTransaction(async () => {
-      result = await createSaleReturnInTransaction(context.database, transaction, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await createSaleReturnInTransaction(context.database, transaction, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Return could not be recorded.' }, { status: 500 });
     return NextResponse.json({ saleReturn: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
@@ -41,6 +45,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
       RETURN_NOT_AUTHORIZED: ['You are not authorized to process returns.', 403],
       CASH_SESSION_REQUIRED: ['Open your division cash register before refunding cash.', 400],
       CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
+      CASH_SESSION_DEVICE_MISMATCH: ['This cash session is assigned to another browser. Use the browser that opened the session.', 409],
       CASH_REFUND_REQUIRES_ONLINE: ['Cash refunds must be posted while connected so the refund and drawer update together.', 409],
       RETURN_SALE_UNAVAILABLE: ['The original sale is unavailable.', 404],
       RETURN_LINE_UNAVAILABLE: ['A return line does not exist on the original invoice.', 400],

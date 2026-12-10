@@ -8,6 +8,10 @@ No Blue Water Vercel deployment or production database write has occurred. The e
 
 The current purchasing cash-session change is additive and has no database migration. It writes optional `cashSessionId` metadata to new purchases/returns and increments existing session aggregates in the same transaction as each receipt/refund. Rolling back application code does not remove those records or reverse the aggregates; keep the records and expected-cash history intact. Before any production release, verify a restorable database backup and reconcile session totals against immutable purchase and return records. Do not manually decrement a session aggregate as a rollback step.
 
+## Registered-browser cash-session binding
+
+The browser binding adds optional `deviceId` metadata to new open sessions and cash-entry rows; no existing record is rewritten in bulk and no migration is required. An older open session is assigned on its first valid cash operation or close. Rolling back the application can ignore these fields; do not unset them or delete the session/device history. The binding may prevent a cashier from using an open session if the original browser storage is lost, so a future recovery/reassignment workflow needs an authorized, audited design before production acceptance. No database writes or deployment were made for this change.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

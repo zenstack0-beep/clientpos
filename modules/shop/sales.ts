@@ -4,10 +4,11 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { hasPermission } from '@/lib/auth/permissions';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
 
-type SaleActor = { id: string; role: string };
+type SaleActor = { id: string; role: string; deviceId?: string };
 type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
 type SaleProduct = {
   id: string; name: string; sku: string; barcode?: string; type: string; unitId: string; active: boolean;
@@ -147,13 +148,12 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(totalAmount)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
   const cashAmount = draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
-  let cashSession: { id: string; cashierUserId: string; status: string; divisionId: string; locationId: string } | null = null;
+  let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
   if (cashAmount.gt(0)) {
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
-    cashSession = await database.collection<{ id: string; cashierUserId: string; status: string; divisionId: string; locationId: string }>('cash_sessions').findOne(
-      { id: draft.cashSessionId, cashierUserId: actor.id, status: 'open', divisionId: draft.divisionId, locationId: draft.locationId }, { session, projection: { _id: 0, id: 1, cashierUserId: 1, status: 1, divisionId: 1, locationId: 1 } }
-    );
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId, actor.deviceId || '');
     if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+    if (cashSession.locationId !== draft.locationId) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
   const dueAmount = money(totalAmount.minus(paymentsTotal));
   if (dueAmount.gt(0)) {
@@ -196,7 +196,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
 
   if (cashAmount.gt(0) && cashSession) {
     const sessionUpdate = await database.collection('cash_sessions').updateOne(
-    { id: cashSession.id, cashierUserId: actor.id, status: 'open' },
+    { id: cashSession.id, cashierUserId: actor.id, deviceId: cashSession.deviceId, status: 'open' },
     { $inc: { cashSales: Decimal128.fromString(cashAmount.toFixed(2)) }, $set: { updatedAt: now } },
     { session }
     );
