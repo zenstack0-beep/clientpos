@@ -14,9 +14,9 @@
 ## Implementation assumptions (not client-confirmed)
 
 - Farm tank capacity is stored in litres as physical-volume reference data. It does not cap fish counts because safe stocking depends on species and size. Existing free-text batch tank labels are left unlinked and do not contribute to tracked tank counts.
-- A service job stores one service-location name/address snapshot; shared customer profiles remain the source for the customer identity. Multiple saved service locations per customer are not implemented.
+- A service job stores one service-location name/address snapshot; shared customer profiles remain the source for customer identity. Customer sites can also be saved separately for contract setup, but existing job snapshots are not automatically linked to those site records.
 - A typed customer acknowledgement on a completed job records the entered name, actor and timestamp. It is not treated as a verified signature or proof of identity.
-- Service scheduling inputs and display use `Asia/Colombo`; timezone, recurrence and contract billing behavior still require business confirmation before those features are built.
+- Service scheduling, contract date comparisons, and date entry use `Asia/Colombo`. Contract records store monthly fee, billing cadence/day, and service frequency as terms only. Automatic invoice timing, month-end behavior for billing days 29–31, one-time agreements, tax, and balance posting remain undecided and are not implemented.
 
 ## Verified infrastructure (read-only)
 

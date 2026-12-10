@@ -20,6 +20,10 @@ Migration 0017 is additive: it creates unique/lookup indexes for `farm_tanks` an
 
 Migration 0018 is additive: it creates unique and lookup indexes for `service_jobs` and `service_job_events`, then records migration history. It does not rewrite customers or create jobs. If application code is rolled back after jobs exist, retain jobs, immutable events, customer/location snapshots, and indexes; disable further job writes in application code. Do not delete work orders or history, and do not recalculate or modify customer records automatically. The migration is backup-gated and has not been run against a database; no deployment or data write was made.
 
+## Aquarium-service locations and contract terms
+
+Migration 0019 is additive: it creates indexes for `service_locations`, `service_location_events`, `service_contracts`, and `service_contract_events`, then records migration history. It does not create or rewrite customer, location, or contract data. If application code is rolled back, retain all site/agreement snapshots, immutable events, and indexes; disable further location/contract writes in application code. Do not delete sites, agreements, event history, or customers automatically. Contract records contain fee and billing terms but do not post invoices or balances. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

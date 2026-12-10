@@ -11,12 +11,12 @@ npm run build -- --webpack
 
 ## Latest local results
 
-- `npm run typecheck` — passed after the production build completed. An earlier concurrent invocation overlapped Next.js generated-type replacement and was rerun cleanly afterward.
+- `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 23 files, 77 tests. Coverage includes service-job idempotency, revision conflicts, state transitions, checklist completion and assignment restrictions; technician projection/revocation tombstones; offline tombstone and pending-operation handling; plus cash, farm, returns, sync, inventory, costing, and statements.
-- `npm run build -- --webpack` — passed. The build includes `/api/service/jobs`, `/api/service/jobs/[jobId]`, `/dashboard/service`, farm tank/batch routes, cash sessions, purchases and returns, sales returns, inventory, payments, sync endpoints, and the existing PWA routes.
+- `npm test` — passed: 24 files, 83 tests. Service-contract tests cover date validation in `Asia/Colombo`, location/contract idempotency and history, optimistic revisions, current-agreement uniqueness, and renewal/suspension/resumption/cancellation; existing coverage includes service jobs, cash, farm, returns, sync, inventory, costing, statements, and offline storage.
+- `npm run build -- --webpack` — passed. The build includes `/api/service/locations`, `/api/service/contracts`, their mutation routes, `/dashboard/service/locations`, `/dashboard/service/contracts`, plus the existing service jobs, farm, cash, inventory, accounting, sync, and PWA routes.
 
-Unit coverage includes authentication, staff-role validation, password hashing, permissions, cash-session browser checks, owner reassignment, decimal-safe close summaries, farm tank schema validation and idempotent service behavior, tank count changes for production/mortality, deactivation protection, service-job schema/domain behavior and technician sync privacy, catalog and inventory validation, Decimal128/journal balancing, weighted-average costing, account statements, encrypted IndexedDB outbox lifecycle, and sale, purchase, and payment validation.
+Unit coverage includes authentication, staff-role validation, password hashing, permissions, cash-session browser checks, owner reassignment, decimal-safe close summaries, farm tank schema validation and idempotent service behavior, tank count changes for production/mortality, deactivation protection, service-job schema/domain behavior and technician sync privacy, service-location and contract schema/domain behavior, catalog and inventory validation, Decimal128/journal balancing, weighted-average costing, account statements, encrypted IndexedDB outbox lifecycle, and sale, purchase, and payment validation.
 
 ## Missing acceptance coverage
 
@@ -24,7 +24,7 @@ Unit coverage includes authentication, staff-role validation, password hashing, 
 - End-to-end reconciliation tests for sales, purchases, customer/supplier payments, inventory movements, balances, and journal entries.
 - Browser e2e, including login/setup, full cashier and receiving flows, print layouts, authorization, and error recovery.
 - Offline network loss, browser restart, local login, sync pull, duplicate replay across devices, conflict review, multi-tab, and device authorization.
-- Farm workflows beyond tank registry and batch/mortality, complete service contracts/billing/material/photo lifecycle, service API/MongoDB transaction acceptance, migration idempotency/index verification, purchase return and sales return DB reconciliation, stock transfer/count/adjustment DB coverage, cash-session transaction/concurrency/close approval, and financial statement/report reconciliation.
+- Farm workflows beyond tank registry and batch/mortality, complete service one-time and recurring contract billing, job/location linking, materials/photo lifecycle, service API/MongoDB transaction acceptance, migration idempotency/index verification, purchase return and sales return DB reconciliation, stock transfer/count/adjustment DB coverage, cash-session transaction/concurrency/close approval, and financial statement/report reconciliation.
 - Chrome, Edge, Safari, and mobile-device acceptance; accessibility and load/performance checks.
 - Production backup/restore rehearsal and production-domain acceptance.
 

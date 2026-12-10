@@ -15,10 +15,11 @@ This matrix describes the current implementation, not the full offline scope in 
 | Farm tank creation | Recorded offline, pending server validation | Encrypted tank command and local tank projection | Cloud validates names and creates its audit event. Tank status changes are online-only |
 | Farm production / mortality | Recorded offline, pending server validation | Encrypted event command and provisional batch/event projection | Cloud checks the batch and active tank, then updates counts transactionally. Biological costing is not implemented |
 | Service job create/update | Recorded offline, pending server validation | Encrypted job command and provisional job projection | Cloud rechecks current role, shared customer, active technician, status transition, checklist and expected revision. No service materials, stock, invoice or credit are posted |
+| Saved service locations and contract terms | Online-only | Nothing is queued | Owner/manager changes require live authorization; these records are not accepted by sync push. Contract billing cadence is descriptive only and creates no invoice |
 | Supplier creation and directory edits | Online-only in current sync implementation | Nothing is queued | Supplier commands are not accepted by the sync endpoint |
 | Cash refunds, tank status changes, staff/device administration, setup and authentication changes | Online-only | Nothing is queued | These require live authorization and authoritative state |
 | Dashboard reload/login, server-rendered statements and reports | Online-only | Public shell only; private page data is not cached | A previously open workspace can queue supported forms, but reopening the authenticated app offline is unsupported |
-| Photos, attachments, contract billing, recurring visits, and full farm/service costing | Not implemented | No local attachment or recurring-job repository | Requires future storage, authorization, sync, retry, and retention work |
+| Photos, attachments, recurring service visits, contract invoice generation, and full farm/service costing | Not implemented | No local attachment or recurring-job repository | Requires future storage, authorization, sync, retry, and retention work |
 
 ## Classification summary
 

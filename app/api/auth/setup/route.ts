@@ -22,6 +22,7 @@ import { applyCashOverageAccountMigration } from '@/migrations/0015-cash-overage
 import { ensureCashSessionDeviceRecoveryIndexes, recordCashSessionDeviceRecoveryMigration } from '@/migrations/0016-cash-session-device-recovery';
 import { ensureFarmInfrastructureIndexes, recordFarmInfrastructureMigration } from '@/migrations/0017-farm-infrastructure';
 import { ensureServiceJobIndexes, recordServiceJobsMigration } from '@/migrations/0018-service-jobs';
+import { ensureServiceContractIndexes, recordServiceContractsMigration } from '@/migrations/0019-service-contracts';
 
 export const runtime = 'nodejs';
 
@@ -60,6 +61,7 @@ export async function POST(request: Request) {
   await ensureCashSessionDeviceRecoveryIndexes(database);
   await ensureFarmInfrastructureIndexes(database);
   await ensureServiceJobIndexes(database);
+  await ensureServiceContractIndexes(database);
   await seedCashRegisters(database);
   const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
   const client = database.client;
@@ -86,6 +88,7 @@ export async function POST(request: Request) {
       await recordCashSessionDeviceRecoveryMigration(database, transaction, now);
       await recordFarmInfrastructureMigration(database, transaction, now);
       await recordServiceJobsMigration(database, transaction, now);
+      await recordServiceContractsMigration(database, transaction, now);
     });
   } catch (error) {
     if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });

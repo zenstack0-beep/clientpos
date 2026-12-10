@@ -427,3 +427,47 @@ The farm page now supports tank/pond creation, litres capacity metadata, active/
 - `tests/unit/offline.test.ts`
 
 Job writes and append-only event history share a MongoDB transaction. Migration 0018 is additive, repeatable, and backup-gated for existing databases; it has not been run. Job commands can queue offline for later server validation, but contracts, recurring billing/visits, charges, products/materials, expenses, photos, invoices/payments, profitability, and full acceptance remain incomplete.
+
+## Aquarium-service locations and contract terms (current slice)
+
+### Added
+
+- `app/api/service/locations/route.ts`
+- `app/api/service/locations/[locationId]/route.ts`
+- `app/api/service/contracts/route.ts`
+- `app/api/service/contracts/[contractId]/route.ts`
+- `app/dashboard/service/locations/page.tsx`
+- `app/dashboard/service/locations/location-workspace.tsx`
+- `app/dashboard/service/contracts/page.tsx`
+- `app/dashboard/service/contracts/contract-workspace.tsx`
+- `app/dashboard/service/service-section-tabs.tsx`
+- `lib/http/service-contract-error.ts`
+- `lib/timezone.ts`
+- `lib/validation/service-contracts.ts`
+- `migrations/0019-service-contracts.ts`
+- `modules/service/contracts.ts`
+- `scripts/migrate-service-contracts.mjs`
+- `tests/unit/service-contracts.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/dashboard/service/page.tsx`
+- `app/records.css`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/ASSUMPTIONS.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/USER-GUIDE.md`
+- `migrations/README.md`
+- `package.json`
+- `tests/unit/service-contracts.test.ts`
+
+Locations and contract terms are owner/manager-only online administration; service-job queueing remains the only offline service slice. Contract fee/cadence terms do not create invoices or balances. Migration 0019 is additive and backup-gated for existing databases; no database migration or deployment has been run.
