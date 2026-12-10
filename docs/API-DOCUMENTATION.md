@@ -1,0 +1,45 @@
+# API documentation (current implementation)
+
+All business endpoints run on the Node.js runtime, validate JSON with Zod, require the signed `bw_session` cookie, enforce role permissions, and return `Cache-Control: no-store` on reads/mutations. Mutating routes reject cross-origin requests when an Origin header is present. Money and quantities cross JSON boundaries as decimal strings.
+
+## Authentication
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/setup` | One-time setup token | Creates first owner and initial configuration transactionally |
+| POST | `/api/auth/login` | Public with rate limit | Username/password login |
+| POST | `/api/auth/logout` | Signed session | Clears cookie |
+| GET | `/api/auth/session` | Signed session | Returns current non-sensitive user identity |
+| GET/POST | `/api/admin/users` | `users.manage` | List staff metadata or create an account with a built-in role |
+| PATCH | `/api/admin/users/{userId}` | `users.manage` | Change built-in role or active status; revokes sessions and protects the last active owner |
+
+Password reset, MFA, device registration, and custom role editing are not implemented.
+
+## Business routes
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/products` | `products.read` / `products.manage` | Search catalogue and create product |
+| GET/POST | `/api/customers` | `customers.read` / `customers.manage` | Search directory and create customer |
+| GET/POST | `/api/suppliers` | `suppliers.manage` | Search directory and create supplier |
+| GET/POST | `/api/sales` | `sales.read.all` or own / `sales.create` | Read recent invoices or post transactional shop sale |
+| GET/POST | `/api/purchases` | `purchases.manage` | Read recent receipts or receive a supplier invoice |
+| POST | `/api/payments/customer` | `customers.payment` | Apply receipt FIFO to open invoices; excess becomes customer advance |
+| POST | `/api/payments/supplier` | `suppliers.payment` | Apply payment FIFO to open invoices; excess becomes supplier advance |
+| GET/POST | `/api/inventory/transfers` | `inventory.transfer` | List recent transfers or move one product between two locations in the same division |
+| GET/POST | `/api/inventory/adjustments` | `inventory.adjust` | List recent adjustments or add/remove one product at one location with a reason |
+| POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations |
+
+The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Returns, cash sessions, multi-product stock counts, internal use, farm/service, reports, devices, sync pull, and backup APIs are not available.
+
+Customer and supplier statements are server-rendered at `/dashboard/customers/{customerId}` and `/dashboard/suppliers/{supplierId}`. Customer statements require `customers.read` plus `accounting.read`; supplier statements require `suppliers.manage` plus `accounting.read`. They are not exposed as separate JSON endpoints.
+
+## Sale request
+
+`POST /api/sales` accepts `saleId`, `divisionId`, `locationId`, optional `customerId`, `items` (`productId`, `quantity`, optional `discountAmount`), optional invoice discount, payment lines (`cash`, `card`, `bank_transfer`, `customer_advance`), origin mode, timestamp, and notes. Server-side catalogue price is authoritative. Discounts and below-cost sales require role grants. Insufficient available stock aborts the transaction.
+
+## Purchase request
+
+`POST /api/purchases` accepts `purchaseId`, supplier and supplier invoice identifiers, division/location, product quantity/cost lines, freight/other landed costs, invoice discount, cash/bank/supplier-advance payment lines, origin mode, timestamp, and notes. The service writes stock, weighted-average cost, supplier payable, receipt, and journal atomically.
+
+No request accepts payment card numbers or payment credentials. Card/bank values are manual unverified declarations.

@@ -1,0 +1,24 @@
+# System architecture
+
+Blue Water uses a modular monolith: Next.js App Router pages and Node Route Handlers share domain services; MongoDB Atlas stores authoritative cloud records; a browser PWA uses encrypted IndexedDB and an operation outbox for selected pending work. Domain services own validation and accounting/inventory rules. Route handlers authenticate, authorize, validate, and call those services.
+
+```mermaid
+flowchart LR
+  Browser[Responsive PWA] --> UI[Next.js App Router]
+  UI --> Local[IndexedDB entity cache and outbox]
+  UI --> API[Node Route Handlers]
+  API --> Auth[Authentication and permissions]
+  API --> Domain[Business domain services]
+  Domain --> Inventory[Inventory ledger and costing]
+  Domain --> Finance[Double-entry accounting]
+  Domain --> Mongo[(MongoDB Atlas)]
+  Local -->|idempotent push for supported operations| API
+```
+
+The cloud data layer rejects database names containing RetailPro/POS360 identifiers. Development currently targets `blue_water_aquarium_dev`; preview and production names and connection configuration must be explicitly isolated before deployment.
+
+## Current implementation boundary
+
+Implemented workflows: first-owner setup and login, signed cookie sessions, owner-managed built-in staff roles with session revocation, initial divisions and locations, versioned chart-of-accounts/index/access-lock migrations, product/customer/supplier records, transactional shop sale and purchase receipt posting, same-division single-product stock transfers, weighted-average stock balances, FIFO customer/supplier payment allocation, advances, balanced journal validation/posting, printable sale invoices, protected customer/supplier running statements, and encrypted IndexedDB outbox push for selected commands.
+
+Not yet implemented: Fish Farm and Aquarium Service workflows, returns, multi-line/cross-division transfers, stock counts/adjustments, cash sessions, statement exports and aging, expense workflows, full accounting/reporting, custom role/permission editor, device registration/revocation, pull sync, offline stock allocation, offline auth after reload, conflict resolution UI, backup automation, and monitoring. Offline queueing works only from already-open forms; the service worker caches the public app shell only.

@@ -1,11 +1,11 @@
-# RetailPro POS coding-agent rules
+# Blue Water Aquarium development guidelines
 
-- Work only inside this selected customer project. Never edit another customer or the source POS360 checkout.
-- Inspect the vanilla renderer, Electron main process, serverless API routes, MongoDB driver, and shared online/offline data model before changes.
-- Preserve standard POS functionality and existing customer data. Implement custom behavior only for product retailpro.
-- Never connect to or deploy to original POS360 production resources. Do not use its update feed, license keys, domains, or database.
-- Never read, print, commit, or expose secrets. Use local ignored env files and customer-owned resources.
-- Use additive, versioned, repeatable migrations; include rollback notes and a verified backup plan. Never delete collections or records automatically.
-- Implement the requested behavior for both mode, including API authorization, local persistence, and safe sync where required.
-- Run relevant tests/builds, document every modified file, and identify whether a UI or full desktop update is required.
-- Require explicit approval for the exact customer and target before any production deployment or release.
+- This repository is being replaced for Blue Water Aquarium. Do not modify any other customer project or the POS360 source checkout.
+- Do not connect to, deploy to, or reuse RetailPro/POS360 databases, update feeds, license keys, or credentials. Use a dedicated Blue Water database and separate development, preview, and production environments.
+- Never read, print, commit, or expose secrets. Use ignored local env files. `.env.example` may contain variable names and non-secret examples only.
+- Do not delete or migrate legacy business records automatically. Use additive, versioned, repeatable migrations with rollback notes and a verified backup plan.
+- Implement operations across API authorization, cloud persistence, IndexedDB persistence, and safe sync wherever applicable.
+- Use strict TypeScript, Zod validation, shared domain services, and decimal-safe financial calculations.
+- Never ship mock financial values, non-functional controls, or silently discarded offline transactions.
+- Run relevant checks, document modified files, and record every incomplete requirement.
+- No production deployment, DNS change, or release without explicit approval naming Blue Water Aquarium and the exact target.

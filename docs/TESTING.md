@@ -1,0 +1,31 @@
+# Testing
+
+Run the project checks with:
+
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run build -- --webpack
+```
+
+## Latest local results
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed with `--max-warnings=0`.
+- `npm test` — passed: 11 files, 32 tests.
+- `npm run build -- --webpack` — passed. Next.js compiled, generated static pages, and produced all configured application and API routes, including `/api/inventory/adjustments` and `/dashboard/inventory/adjustments`.
+
+Unit coverage currently includes authentication and built-in staff role validation, password hashing, permissions, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
+
+## Missing acceptance coverage
+
+- MongoDB integration tests for transaction behavior, migration idempotency, indexes, and concurrent invoice/receipt allocation.
+- End-to-end reconciliation tests for sales, purchases, customer/supplier payments, inventory movements, balances, and journal entries.
+- Browser e2e, including login/setup, full cashier and receiving flows, print layouts, authorization, and error recovery.
+- Offline network loss, browser restart, local login, sync pull, duplicate replay across devices, conflict review, multi-tab, and device authorization.
+- Farm and service workflows, returns, stock transfer/count/adjustment, cash session close, and financial statement/report reconciliation.
+- Chrome, Edge, Safari, and mobile-device acceptance; accessibility and load/performance checks.
+- Production backup/restore rehearsal and production-domain acceptance.
+
+These local checks establish that the current source type-checks, lints, passes its unit suite, and builds. They do not establish production-data safety or full plan acceptance.

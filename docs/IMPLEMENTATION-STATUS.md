@@ -1,0 +1,76 @@
+# Implementation status
+
+Project: Blue Water Aquarium Business Management System
+Status: replacement foundation and core shop flows implemented; full system acceptance and production cutover are not complete.
+
+## Implemented and locally verified
+
+- Replaced the legacy Electron/static POS source tree with a Next.js App Router PWA configured for the existing Vercel project.
+- Added responsive landing, login, first-owner setup, dashboard, product, customer, supplier, shop POS, purchase receiving, inventory summary, stock adjustment and transfer screens, sales history, printable invoice, and protected customer/supplier statement screens.
+- Added scrypt password hashing, signed HTTP-only SameSite Strict sessions, login rate limiting, API role checks, and configurable route permissions.
+- Added owner staff administration for built-in roles, account activation, last-owner protection, and session revocation on access changes.
+- Added first-business setup with versioned migrations `0001` through `0007`, initial divisions and locations, chart of accounts, customer/supplier advance accounts, repeatable business-key/statement/transfer/adjustment indexes, the staff-administration lock, and the inventory gain account.
+- Added product, customer, supplier, sale, purchase, customer payment, and supplier payment APIs with input validation and role authorization.
+- Added transactional shop sale posting: price and discount authorization, stock issue and weighted-average cost, invoice numbering, customer credit checks, customer advances, journal entries, and idempotency.
+- Added transactional purchase receipt posting: stock receipt and weighted-average cost, supplier payable, supplier advance application, journal entries, and idempotency.
+- Added transactional customer receipts and supplier payments, FIFO invoice application, unapplied advances, journal posting, and exact-decimal running statements.
+- Added role-scoped stock summary, same-division inventory transfers, single-product stock adjustments, append-only inventory movements, journal and ledger foundations. Transfers check available stock and preserve source weighted-average cost. Adjustments check reservations and offline allocations, retain a reason, post gain/shrinkage entries, and synchronize idempotently from the outbox.
+- Added encrypted IndexedDB entity/outbox storage and push synchronization for product, customer, sale, purchase, customer/supplier payment, and inventory adjustment/transfer operations. Replayed requests are idempotent and server acknowledgements are stored locally.
+- Added a PWA manifest and a service worker that caches a small public shell only; authenticated pages and API responses are not cached.
+- Added requirements, architecture, API, accounting, costing, database, security, offline/sync, deployment, backup/recovery, rollback, admin, and user documentation.
+
+Latest local checks: `npm run typecheck`, `npm run lint`, and `npm test` passed (11 test files, 32 tests). `npm run build -- --webpack` passed and generated all configured pages and API routes, including inventory adjustments/transfers, statements, and staff administration.
+
+## Not implemented or not accepted
+
+- Fish-farm workflows: batches, feeding, mortality, growth, treatment, transfers, and farm reporting.
+- Aquarium service workflows: contracts, recurring schedules, visits, checklists, materials, photos, and service invoices.
+- Multi-product stock count sessions, reservation/allocation management, internal-use, return, and disposal workflows. Current adjustments and transfers affect one product per operation; transfers remain same-division.
+- Purchase orders, supplier returns, sale returns/refunds, void/credit-note workflows, and cash drawer/session reconciliation.
+- Complete accounting workflows: expenses, cash/bank reconciliation, tax configuration, period close, aging alerts, profit/loss, balance sheet, and management reports.
+- Custom role and permission administration, business settings, audit review, division configuration, and device registration/revocation UI.
+- Full offline lifecycle: local login after restart, offline dashboard authorization, pull synchronization, device-scoped encryption/authentication, stock allocation, conflict resolution UI, multi-tab coordination, attachment handling, and background/closed-app sync.
+- Object storage for invoices and service/farm attachments, notifications, recurring jobs, monitoring/alerting, automated backups, restore drills, and operational runbooks.
+- MongoDB transaction integration tests, API integration tests, browser/e2e coverage, multi-device tests, and production acceptance/reconciliation.
+
+## Production and data safety state
+
+- The user approved replacing the existing repository and Vercel domain `clientpos.vercel.app`.
+- Read-only inspection matched Vercel project `clientpos` to the local GitHub remote. No Vercel project settings, environment variables, domains, or deployments have been changed.
+- The user selected the customer-owned Atlas deployment represented by local `.env.local`. A read-only ping to the dedicated `blue_water_aquarium_dev` namespace succeeded. No database writes or migrations were run.
+- Existing Vercel `MONGODB_URI` values remain unread and unchanged. They must not be treated as the new Atlas URI.
+- The production database has not been backed up or inspected. The source archive and verified Git bundle are not production-data backups.
+- No preview or production deployment has been started. A production cutover requires completed functionality, a verified production-data export/restore plan, isolated database credentials per environment, and successful acceptance checks.
+
+## Delivery update requirement
+
+The replacement is a browser-based Next.js PWA configured for the existing Vercel project. Changes to the UI or server code require a web build/deployment after acceptance. The legacy Electron main/preload/updater files were removed; this repository no longer produces a standalone desktop installer, so there is no separate desktop package update path in the current replacement.
+
+## Rollback and source backup
+
+Before replacing the legacy source, a compressed source archive was created at `/private/tmp/retailpro-before-blue-water-20261210.tar.gz`, excluding secrets and generated dependencies. A full Git bundle was created and `git bundle verify` succeeded at `/private/tmp/retailpro-before-blue-water.bundle`. The workspace policy makes `.git` read-only, so no backup branch or tag was created. These backups preserve source only; see [BACKUP-RECOVERY.md](BACKUP-RECOVERY.md) and [ROLLBACK-PLAN.md](ROLLBACK-PLAN.md) for data/deployment requirements.
+
+## Changed-file inventory
+
+### Replaced or removed legacy application files
+
+- Removed `CUSTOMER-README.md`, `api/_background.js`, `api/_billing.js`, `api/_db.js`, `api/_http.js`, `api/_license-view.js`, `api/_password.js`, `api/_tenant.js`, `api/auth.js`, and `api/data.js`.
+- Removed `customer-preload.js`, `launch.js`, `license-public.pem`, `main.js`, `preload.js`, `product-security.js`, `product.config.json`, `template.manifest.json`, `update-public.pem`, and `updater.js`.
+- Removed `renderer/customer-display.html`, `renderer/index.html`, `renderer/style.css`, all legacy `renderer/js/*` files, `renderer/lib/html2pdf.bundle.min.js`, `scripts/build-customer.js`, and `scripts/db-init.js`.
+- Retained and replaced the customer-facing package/deployment surface in `package.json`, `package-lock.json`, and `vercel.json`.
+
+### Changed tracked files
+
+- `.env.example`, `.gitattributes`, `.gitignore`, `AGENTS.md`, `migrations/README.md`, `package.json`, `package-lock.json`, and `vercel.json`.
+- All Markdown files under `docs/` describe the replacement architecture, operational guidance, or status; new implementation files are organized under `app/`, `lib/`, `modules/`, `migrations/`, `public/`, and `tests/`.
+
+### Added implementation files
+
+- `app/`: application layout/styles, public shell, PWA registration/manifest/offline page, setup/login, dashboard, product/customer/supplier forms and tables, POS, purchases, inventory/adjustments/transfers, payments, sales/invoice/statement screens, staff access UI, and API routes for authentication, staff administration, catalog entities, payments, purchases, sales, inventory adjustments/transfers, and push sync.
+- `lib/`: database client, authentication/session/permission/security code, decimal utilities, offline encryption/database/outbox/sync client, and input validation schemas.
+- `modules/`: shop sales, purchasing receipts, accounting journals/ledger/payments/statements, inventory adjustment/movement/costing/transfer logic, and sync push processing.
+- `migrations/0001-initial-business.ts` through `migrations/0007-inventory-adjustments.ts`.
+- `public/icon.svg`, `public/sw.js`; `tests/unit/*.test.ts`; `docs/REQUIREMENTS.md` and the replacement documentation set.
+- Next.js/TypeScript/Vitest configuration: `eslint.config.mjs`, `next-env.d.ts`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, and `vitest.config.ts`.
+
+The exact per-path workspace inventory, including every tracked modification/removal and every added file, is maintained in [FILE-INVENTORY.md](FILE-INVENTORY.md). Ignored local configuration is intentionally excluded and must remain private.

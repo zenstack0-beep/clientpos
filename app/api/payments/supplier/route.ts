@@ -1,0 +1,35 @@
+import { NextResponse } from 'next/server';
+import { getAuthenticatedUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+import { supplierPaymentSchema } from '@/lib/validation/payment';
+import { createSupplierPaymentInTransaction } from '@/modules/accounting/payments';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: Request) {
+  const origin = request.headers.get('origin');
+  if (origin) { try { if (new URL(origin).host !== new URL(request.url).host) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 }); } catch { return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 }); } }
+  const context = await getAuthenticatedUser();
+  if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+  if (!hasPermission(context.user.role, 'suppliers.payment')) return NextResponse.json({ error: 'You do not have permission to record supplier payments.' }, { status: 403 });
+  const raw = await request.text();
+  if (Buffer.byteLength(raw) > 16_384) return NextResponse.json({ error: 'Payment request is too large.' }, { status: 413 });
+  let body: unknown = null;
+  try { body = JSON.parse(raw); } catch { /* schema response below */ }
+  const parsed = supplierPaymentSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: 'Check the payment details and try again.' }, { status: 400 });
+  const session = context.database.client.startSession();
+  try {
+    let result: Awaited<ReturnType<typeof createSupplierPaymentInTransaction>> | undefined;
+    await session.withTransaction(async () => { result = await createSupplierPaymentInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data); });
+    return NextResponse.json({ payment: result }, { status: result?.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : '';
+    if (code === 'PAYMENT_ID_CONFLICT') return NextResponse.json({ error: 'This payment ID belongs to another payment.' }, { status: 409 });
+    if (code === 'DIVISION_UNAVAILABLE') return NextResponse.json({ error: 'This division is unavailable.' }, { status: 400 });
+    if (code === 'SUPPLIER_UNAVAILABLE') return NextResponse.json({ error: 'This supplier is unavailable.' }, { status: 400 });
+    if (code === 'SUPPLIER_LEDGER_RECONCILIATION_REQUIRED') return NextResponse.json({ error: 'Supplier invoices and balance need reconciliation before this payment can be posted.' }, { status: 409 });
+    return NextResponse.json({ error: 'Supplier payment could not be posted. No receipt or journal was saved.' }, { status: 500 });
+  } finally { await session.endSession(); }
+}

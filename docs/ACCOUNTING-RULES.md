@@ -1,0 +1,22 @@
+# Accounting rules (implemented slice)
+
+## Confirmed defaults
+
+- Currency is LKR and calculations use `decimal.js`; stored monetary amounts use MongoDB Decimal128.
+- No VAT/tax registration is assumed. Tax calculation is not implemented pending accountant approval.
+- Every posted journal must have at least two valid lines and equal debits/credits. Journal documents are immutable and unique by source transaction.
+- Returns, reversals, corrections, closed periods, and manual journals are not implemented yet.
+
+## Implemented postings
+
+- Sale: Dr cash/bank/card-clearing for payment lines, Dr accounts receivable for credit, Cr net sales. For tracked stock, Dr COGS and Cr inventory at the location's weighted-average cost.
+- Goods receipt: Dr inventory at landed cost, Cr cash/bank for paid amounts, Cr accounts payable for the remainder. Supplier advances applied to a receipt credit the supplier-advance asset.
+- Customer receipt: Dr cash/bank/card-clearing, Cr receivable for FIFO invoice allocations, and Cr customer advances for excess.
+- Supplier payment: Dr payables for FIFO invoice allocations, Dr supplier advances for excess, and Cr cash/bank.
+- Applying a customer advance to a sale debits the customer-advance liability and credits sales as part of the normal invoice posting.
+
+Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually.
+
+## Required accountant review
+
+Validate account mapping, fiscal-year numbering, tax treatment, opening balances, farm production/biological asset costing, expense capitalization, and period-close policy before production use. No balance sheet, cash-flow, trial-balance, or P&L report is available yet.

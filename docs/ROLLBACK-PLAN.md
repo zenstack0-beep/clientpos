@@ -1,0 +1,23 @@
+# Rollback plan
+
+## Current state
+
+No Blue Water Vercel deployment or production database write has occurred. The existing Vercel production deployment and legacy database settings have not been changed. The old application files were removed from the working tree after source backups were verified.
+
+## Source recovery
+
+- Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).
+- Verified Git bundle: `/private/tmp/retailpro-before-blue-water.bundle` (`git bundle verify` succeeded).
+- `.git` is read-only in this workspace, so no backup branch/tag was created and no commit was made.
+
+Restore the archive or fetch the bundle into a separate recovery directory first. Do not overwrite the active repo until recovery contents are reviewed. These are source backups, not business-data backups.
+
+## Production rollback once a future cutover exists
+
+1. Pause writes to Blue Water and export/retain all new Blue Water transactions.
+2. Use Vercel's prior ready deployment for `clientpos.vercel.app` as the rollback target.
+3. Keep Blue Water's database and newer transactions intact; do not point the legacy app at Blue Water or restore a legacy DB over it.
+4. Reconcile transactions created after cutover before resuming operations.
+5. Preserve logs and the exact deployment IDs/configuration in a release record.
+
+Do not simply restore a legacy database snapshot and discard transactions created after cutover.

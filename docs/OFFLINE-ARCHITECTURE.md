@@ -1,0 +1,33 @@
+# Offline architecture
+
+The browser stores selected entity projections and queued commands in Dexie/IndexedDB. Each payload and projection is encrypted with AES-GCM using a non-extractable device key persisted in IndexedDB. A local write commits the encrypted command and projection atomically. The outbox retains pending, syncing, conflict, and rejected states.
+
+## Current offline boundary
+
+- Product and customer creation, shop sales, goods receipts, customer/supplier payments, and same-division location transfers can be queued while their form is already open in an authenticated browser session.
+- A queued sale does not receive a final invoice number or reduce authoritative cloud stock until the server accepts it. Cloud inventory and credit checks run in a transaction when synchronized.
+- A queued goods receipt does not increase authoritative stock until accepted.
+- A queued inventory transfer does not move or reserve stock until accepted; the server rechecks available source stock when synchronizing.
+- Card and bank declarations remain unverified; no card data is collected.
+- Push sync runs on app startup, connectivity recovery, and a local outbox event. Acknowledged records receive server metadata; conflicts/rejections remain in the local outbox.
+- The service worker caches only the public shell (`/`, `/login`, `/setup`, `/offline`, and manifest), never APIs or authenticated dashboard pages.
+
+This is not full offline operation. Offline use requires the dashboard form to have been opened while online. Refreshing or reopening the dashboard offline, offline login/authorization, local permission snapshots, device revocation, stock allocations, conflict tools, pull sync, and local recovery export/import are not implemented. The service worker does not cache private SSR pages to avoid leaking customer or financial data.
+
+## Push sequence
+
+```mermaid
+sequenceDiagram
+  participant UI as Authenticated browser session
+  participant IDB as Encrypted IndexedDB
+  participant API as Sync push endpoint
+  participant DB as MongoDB Atlas
+  UI->>IDB: Commit operation and local projection
+  UI->>API: Push stable operation IDs and payloads
+  API->>DB: Authenticate, authorize, validate, transact, write receipt
+  DB-->>API: Acknowledgement or conflict/rejection
+  API-->>UI: Per-operation outcome and server document number
+  UI->>IDB: Reconcile acknowledgement; retain failed operations
+```
+
+The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales, purchases/goods receiving, customer payments, supplier payments, and same-division inventory transfers. All other enum values are rejected as unsupported.

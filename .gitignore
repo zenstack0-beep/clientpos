@@ -4,6 +4,11 @@ node_modules/
 !.env.example
 secrets/
 release-artifacts/
-public/
 dist/
+.next/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+.vercel/
 .DS_Store

@@ -1,0 +1,32 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
+import { requireUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+import { PrintButton } from '../print-button';
+
+export const dynamic = 'force-dynamic';
+
+type SaleDocument = {
+  id: string; invoiceNumber: string; divisionId: string; locationId: string; customerName: string; items: Array<Record<string, unknown>>;
+  subtotalAmount: { toString(): string }; discountAmount: { toString(): string }; totalAmount: { toString(): string };
+  paidAmount: { toString(): string }; dueAmount: { toString(): string }; payments: Array<{ method: string; amount: { toString(): string }; status: string }>;
+  occurredAt: Date; createdAt: Date; createdByUserId: string; notes: string;
+};
+
+export default async function SaleInvoicePage({ params }: { params: Promise<{ saleId: string }> }) {
+  const { saleId } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(saleId)) notFound();
+  const { user, database } = await requireUser();
+  const canReadAll = hasPermission(user.role, 'sales.read.all');
+  if (!canReadAll && !hasPermission(user.role, 'sales.read.own')) notFound();
+  const filter = canReadAll ? { id: saleId } : { id: saleId, createdByUserId: user.id };
+  const sale = await database.collection<SaleDocument>('sales').findOne(filter, { projection: { _id: 0 } });
+  if (!sale) notFound();
+  const business = await database.collection<{ _id: string; name: string }>('business_config').findOne({ _id: 'main' }, { projection: { name: 1 } });
+  const items = sale.items.map(item => ({
+    name: String(item.name), sku: String(item.sku || ''), quantity: String(item.quantity), unitPrice: String(item.unitPrice),
+    discountAmount: String(item.discountAmount), netAmount: String(item.netAmount)
+  }));
+  return <main className="dashboard-shell invoice-shell"><aside className="dashboard-side no-print"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/pos">Shop POS</Link><Link className="side-link active" href="/dashboard/sales">Sales history</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside><section className="dashboard-main invoice-page"><div className="invoice-actions no-print"><Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link><PrintButton/></div><article className="invoice-paper"><header className="invoice-heading"><div><p className="eyebrow">AQUARIUM SHOP</p><h1>{business?.name || 'Blue Water Aquarium'}</h1><p>Sales invoice · {sale.invoiceNumber}</p></div><div className="invoice-status">{sale.dueAmount.toString() === '0.00' ? 'PAID' : 'BALANCE DUE'}</div></header><div className="invoice-meta"><div><span>Customer</span><b>{sale.customerName}</b></div><div><span>Invoice date</span><b>{new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</b></div><div><span>Location</span><b>{sale.locationId.replaceAll('-', ' ')}</b></div><div><span>Invoice</span><b>{sale.invoiceNumber}</b></div></div><div className="table-wrap invoice-table"><table><thead><tr><th>Item</th><th>SKU</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Amount</th></tr></thead><tbody>{items.map((item, index) => <tr key={`${sale.id}-${index}`}><td><b>{item.name}</b></td><td>{item.sku}</td><td>{item.quantity}</td><td>LKR {item.unitPrice}</td><td>LKR {item.discountAmount}</td><td>LKR {item.netAmount}</td></tr>)}</tbody></table></div><div className="invoice-totals"><div><span>Subtotal</span><b>LKR {sale.subtotalAmount.toString()}</b></div><div><span>Invoice discount</span><b>LKR {sale.discountAmount.toString()}</b></div><div className="invoice-total"><span>Total</span><b>LKR {sale.totalAmount.toString()}</b></div><div><span>Paid</span><b>LKR {sale.paidAmount.toString()}</b></div><div><span>Balance due</span><b>LKR {sale.dueAmount.toString()}</b></div></div><section className="invoice-payment"><h2>Payments</h2>{sale.payments.map((payment, index) => <p key={`${payment.method}-${index}`}><span>{payment.method.replaceAll('_', ' ')} · {payment.status}</span><b>LKR {payment.amount.toString()}</b></p>)}</section>{sale.notes && <p className="invoice-notes">{sale.notes}</p>}<footer className="invoice-footer">Thank you for choosing Blue Water Aquarium.</footer></article></section></main>;
+}

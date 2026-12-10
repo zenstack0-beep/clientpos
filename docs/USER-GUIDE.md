@@ -1,0 +1,23 @@
+# User guide (current workflows)
+
+## Sign-in and first setup
+
+An administrator performs first-owner setup once at `/setup` using the temporary setup token and the owner-selected password. Staff sign in at `/login`. There is no default password or password reset flow.
+
+Owners can create staff accounts at **Staff access**, assign a built-in role, and disable or re-enable accounts. Changing a role or status revokes the account's current sessions. At least one active owner must remain; another owner must change the current owner's account.
+
+## Shop POS
+
+Use **Shop POS** to search or scan a product, add lines, select a customer, enter permitted discounts, and enter one or more cash/card/bank/customer-advance amounts. The server selects the catalog price and checks stock, cost, role, and customer credit. Card/bank values are unverified declarations. Posted invoices can be opened from Sales history and printed in the browser.
+
+## Purchases and inventory
+
+Create a supplier, then use Purchases to receive a supplier invoice into a permitted location. Enter item quantities/costs, freight/other landed cost, discount, and payments. The server updates stock, weighted-average cost, payable/advance, and journal transactionally. Inventory shows permitted location balances. Owners and managers can use **Move stock between locations** to transfer one product within a division; available source stock and weighted-average cost are checked on the server. They can use **Adjust or count stock** to add or remove one product at a location, record a reason, and add a note. Increases require unit cost; decreases cannot exceed stock available after reservations and offline allocations. The adjustment posts stock and ledger changes together. Offline transfers and adjustments stay pending and do not change cloud stock until the server accepts them. Multi-product count sessions, returns, and internal use are not supported yet.
+
+## Customers and suppliers
+
+Use the directories to create records. Authorized staff can receive customer payments or record supplier payments; receipts apply FIFO within the chosen division and excess becomes an advance. Accounting-authorized users can open a customer's or supplier's statement from the directory to review recent invoices, payments, carried-forward opening balance, and the current running balance. Future-sale use of customer advances is supported; supplier advance use is supported on purchase receipt. Statement views show up to 250 recent invoices and 250 receipts/payments per party.
+
+## Offline behavior
+
+If a business form was already opened while online, selected commands can be saved encrypted on that device while connectivity is lost. They remain pending until server confirmation. Reloading or reopening the dashboard offline is not supported yet.

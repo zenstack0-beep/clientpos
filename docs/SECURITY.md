@@ -1,0 +1,19 @@
+# Security controls and remaining work
+
+## Implemented
+
+- Passwords use salted scrypt hashes.
+- Sessions are HMAC-signed, `HttpOnly`, `SameSite=Strict`, and 12-hour; the server reloads active user/role/session version on requests.
+- Login attempts are limited in MongoDB by a hashed identity key.
+- Owners can create built-in-role staff accounts and enable/disable accounts. Role or status changes increment `sessionVersion` to revoke existing sessions; a serialized owner lock prevents removing the last active owner.
+- API handlers validate with Zod, enforce role permission checks, cap body size, and reject cross-origin mutations where Origin is present.
+- Server-only MongoDB credentials are not passed to client components. Cost fields are omitted unless `accounting.read` is granted.
+- Offline payloads/projections are AES-GCM encrypted in IndexedDB with a non-extractable device key.
+- Service worker avoids authenticated SSR pages and API responses.
+- Response headers currently include nosniff, strict-origin referrer policy, frame denial, permissions policy, and no-store for API routes.
+
+## Not yet implemented
+
+Password reset, MFA, device registration/revocation, offline authorization, division membership management, audit logs, CSP, attachment validation/storage, monitoring, full permission editor, and backup controls. Logout does not yet export pending operations. No legal compliance claim is made.
+
+Never use legacy RetailPro/POS360 database credentials. Never put secret values in source, logs, screenshots, chat, or `.env.example`.
