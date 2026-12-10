@@ -3,7 +3,7 @@
 import { getLocalDatabase } from './database';
 import { acknowledgeOperation, markOperationConflicted, markOperationRejected, pendingOperations } from './outbox';
 
-type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; error?: string };
+type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; saleReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 let currentSync: Promise<{ sent: number; acked: number; failed: number }> | null = null;
 
 async function syncBatch() {
@@ -30,7 +30,7 @@ async function syncBatch() {
     const known = new Set<string>();
     for (const item of result.results) {
       known.add(item.operationId);
-      if (item.status === 'acked') { await acknowledgeOperation(item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm); acked++; }
+      if (item.status === 'acked') { await acknowledgeOperation(item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.saleReturn); acked++; }
       else if (item.status === 'conflict') { await markOperationConflicted(item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
       else { await markOperationRejected(item.operationId, item.error || 'The server rejected this operation.'); failed++; }
     }

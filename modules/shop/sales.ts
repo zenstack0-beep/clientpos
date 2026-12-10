@@ -103,6 +103,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     }
     lines.push({
       productId: product.id, name: product.name, sku: product.sku, type: product.type, unitId: product.unitId,
+      trackStock: product.trackStock,
       quantity: itemQuantity, unitPrice: chosenPrice, grossAmount: moneyString(gross),
       itemDiscountAmount: moneyString(itemDiscount), stockUnitCost: unitCost.toFixed(8), costOfGoodsSold: moneyString(issueCost),
       afterItemDiscount: gross.minus(itemDiscount), stockCost: issueCost
@@ -124,7 +125,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     const costAmount = line.stockCost as Decimal;
     if (netAmount.lt(costAmount) && !hasPermission(actor.role, 'sales.price.override')) throw new Error('BELOW_COST_NOT_AUTHORIZED');
     return {
-      productId: line.productId, name: line.name, sku: line.sku, type: line.type, unitId: line.unitId,
+      productId: line.productId, name: line.name, sku: line.sku, type: line.type, unitId: line.unitId, trackStock: line.trackStock,
       quantity: Decimal128.fromString(quantityAmount.toFixed(3)), unitPrice: Decimal128.fromString(String(line.unitPrice)),
       grossAmount: Decimal128.fromString(String(line.grossAmount)),
       discountAmount: Decimal128.fromString(money(decimal(String(line.itemDiscountAmount)).plus(share)).toFixed(2)),

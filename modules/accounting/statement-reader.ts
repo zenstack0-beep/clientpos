@@ -13,6 +13,10 @@ type LedgerDocument = {
   amount?: { toString(): string } | string;
   balance?: { toString(): string } | string;
   advance?: { toString(): string } | string;
+  saleId?: string;
+  refundMethod?: string;
+  refundAmount?: { toString(): string } | string;
+  returnNumber?: string;
   payments?: PaymentPart[];
   method?: string;
   status?: string;
@@ -53,14 +57,16 @@ function appendLaterPayment(entries: AccountActivityInput[], row: LedgerDocument
 }
 
 export async function readCustomerStatement(database: Db, customerId: string) {
-  const [sales, receipts, summary] = await Promise.all([
+  const [sales, receipts, credits, summary] = await Promise.all([
     database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
     database.collection<LedgerDocument>('customer_payments').find({ customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
+    database.collection<LedgerDocument>('sale_returns').find({ customerId, refundMethod: 'customer_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, refundMethod: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
     database.collection<LedgerDocument>('customer_balances').findOne({ customerId }, { projection: { _id: 0, balance: 1, advance: 1 } })
   ]);
   const entries: AccountActivityInput[] = [];
   sales.forEach(sale => appendInvoiceActivities(entries, sale, 'sale'));
   receipts.forEach(receipt => appendLaterPayment(entries, receipt, 'customer'));
+  credits.forEach(credit => entries.push({ id: credit.id, occurredAt: timestamp(credit.occurredAt), createdAt: timestamp(credit.createdAt), reference: credit.returnNumber || credit.id, description: 'Sales return credit', direction: 'decrease', amount: value(credit.refundAmount) }));
   const currentReceivable = value(summary?.balance), currentAdvance = value(summary?.advance);
   const opening = money(decimal(currentReceivable).minus(currentAdvance).minus(activityNetChange(entries))).toFixed(2);
   return { currentReceivable, currentAdvance, statement: buildAccountStatement(entries, opening) };

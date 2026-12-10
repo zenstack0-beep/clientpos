@@ -5,7 +5,8 @@
 - Currency is LKR and calculations use `decimal.js`; stored monetary amounts use MongoDB Decimal128.
 - No VAT/tax registration is assumed. Tax calculation is not implemented pending accountant approval.
 - Every posted journal must have at least two valid lines and equal debits/credits. Journal documents are immutable and unique by source transaction.
-- Returns, reversals, corrections, closed periods, and manual journals are not implemented yet.
+- Sale returns are posted as separate immutable records. Debit sales returns and allowances; refund the original selected tender, or apply customer credit against the invoice receivable and record any remainder as customer advance. If tracked stock is returned, debit inventory and credit COGS at the original sale cost snapshot.
+- Purchase returns, invoice reversals, closed periods, and manual journals are not implemented yet.
 
 ## Implemented postings
 
@@ -14,9 +15,10 @@
 - Customer receipt: Dr cash/bank/card-clearing, Cr receivable for FIFO invoice allocations, and Cr customer advances for excess.
 - Supplier payment: Dr payables for FIFO invoice allocations, Dr supplier advances for excess, and Cr cash/bank.
 - Applying a customer advance to a sale debits the customer-advance liability and credits sales as part of the normal invoice posting.
+- Sale return: Dr sales returns and allowances; Cr cash/card-clearing/bank according to the original tender, or Cr receivables/customer advances for a customer-credit note. For restocked items, Dr inventory and Cr COGS using the historical sale cost.
 
 Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually.
 
 ## Required accountant review
 
-Validate account mapping, fiscal-year numbering, tax treatment, opening balances, farm production/biological asset costing, expense capitalization, and period-close policy before production use. No balance sheet, cash-flow, trial-balance, or P&L report is available yet.
+Validate account mapping, fiscal-year numbering, tax treatment, opening balances, farm production/biological asset costing, expense capitalization, and period-close policy before production use. Cash/card/bank refund amounts are restricted to remaining paid amounts by the same tender; card/bank refunds remain unverified. No balance sheet, cash-flow, trial-balance, or P&L report is available yet.

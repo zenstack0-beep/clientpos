@@ -36,14 +36,14 @@ export async function pendingOperations(limit = 100): Promise<HydratedOperation[
   return Promise.all(rows.map(async ({ encryptedPayload, ...operation }) => ({ ...operation, payload: await decryptPayload(encryptedPayload) })));
 }
 
-export async function acknowledgeOperation(operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string }): Promise<void> {
+export async function acknowledgeOperation(operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
   const database = getLocalDatabase();
   const queuedOperation = await database.outbox.get(operationId);
   if (!queuedOperation) return;
   // WebCrypto must finish before opening the IndexedDB write transaction. Awaiting
   // crypto work inside an IndexedDB transaction can let browsers auto-close it.
   const payload = await decryptPayload<Record<string, unknown>>(queuedOperation.encryptedPayload);
-  const collection = queuedOperation.kind === 'customer.create' ? 'customers' : queuedOperation.kind.startsWith('product.') ? 'products' : queuedOperation.kind === 'sale.create' ? 'sales' : queuedOperation.kind === 'purchase.create' ? 'purchases' : queuedOperation.kind === 'customer.payment' ? 'customer_payments' : queuedOperation.kind === 'supplier.payment' ? 'supplier_payments' : queuedOperation.kind === 'inventory.transfer' ? 'inventory_transfers' : queuedOperation.kind === 'inventory.adjust' ? 'inventory_adjustments' : queuedOperation.kind === 'farm.production' ? 'fish_batches' : queuedOperation.kind === 'farm.mortality' ? 'farm_events' : '';
+  const collection = queuedOperation.kind === 'customer.create' ? 'customers' : queuedOperation.kind.startsWith('product.') ? 'products' : queuedOperation.kind === 'sale.create' ? 'sales' : queuedOperation.kind === 'sale.return' ? 'sale_returns' : queuedOperation.kind === 'purchase.create' ? 'purchases' : queuedOperation.kind === 'customer.payment' ? 'customer_payments' : queuedOperation.kind === 'supplier.payment' ? 'supplier_payments' : queuedOperation.kind === 'inventory.transfer' ? 'inventory_transfers' : queuedOperation.kind === 'inventory.adjust' ? 'inventory_adjustments' : queuedOperation.kind === 'farm.production' ? 'fish_batches' : queuedOperation.kind === 'farm.mortality' ? 'farm_events' : '';
   const entityKey: [string, string] | undefined = collection && typeof payload.recordId === 'string' ? [collection, payload.recordId] : undefined;
   const entitySnapshot = entityKey ? await database.entities.get(entityKey) : undefined;
   let nextEncryptedData: EncryptedPayload | undefined;

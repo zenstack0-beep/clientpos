@@ -13,8 +13,8 @@ npm run build -- --webpack
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 12 files, 35 tests.
-- `npm run build -- --webpack` — passed. Next.js compiled, generated static pages, and produced all configured application and API routes, including `/api/farm/batches`, `/dashboard/farm`, and inventory adjustments/transfers.
+- `npm test` — passed: 13 files, 38 tests, including farm and sale return validation/proration.
+- `npm run build -- --webpack` — passed; output includes `/api/sales/[saleId]/returns`, invoice pages, `/api/farm/batches`, and `/dashboard/farm`.
 
 Unit coverage currently includes authentication, email-form usernames, built-in staff role validation, password hashing, permissions, fish farm batch/mortality payload validation, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
 
@@ -24,7 +24,7 @@ Unit coverage currently includes authentication, email-form usernames, built-in 
 - End-to-end reconciliation tests for sales, purchases, customer/supplier payments, inventory movements, balances, and journal entries.
 - Browser e2e, including login/setup, full cashier and receiving flows, print layouts, authorization, and error recovery.
 - Offline network loss, browser restart, local login, sync pull, duplicate replay across devices, conflict review, multi-tab, and device authorization.
-- Farm and service workflows, returns, stock transfer/count/adjustment, cash session close, and financial statement/report reconciliation.
+- Farm and service workflows beyond batch/mortality, purchase returns, sales return DB transaction/reconciliation and refund integration, stock transfer/count/adjustment DB coverage, cash session close, and financial statement/report reconciliation.
 - Chrome, Edge, Safari, and mobile-device acceptance; accessibility and load/performance checks.
 - Production backup/restore rehearsal and production-domain acceptance.
 

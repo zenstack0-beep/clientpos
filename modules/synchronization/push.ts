@@ -18,11 +18,13 @@ import type { z } from 'zod';
 import { syncPushSchema } from '@/lib/validation/sync';
 import { recordFarmMortality, recordFarmProduction } from '@/modules/farm/batches';
 import { farmMortalitySchema, farmProductionSchema } from '@/lib/validation/farm';
+import { saleReturnSchema } from '@/lib/validation/sale-return';
+import { createSaleReturnInTransaction } from '@/modules/shop/returns';
 
 type SyncBatch = z.infer<typeof syncPushSchema>;
 type Operation = SyncBatch['operations'][number];
 type Actor = { id: string; role: string };
-type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; error?: string };
+type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; saleReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -45,7 +47,8 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     'inventory.transfer': { permission: 'inventory.transfer', collection: 'inventory_transfers' },
     'inventory.adjust': { permission: 'inventory.adjust', collection: 'inventory_adjustments' },
     'farm.production': { permission: 'farm.manage', collection: 'fish_batches' },
-    'farm.mortality': { permission: 'farm.manage', collection: 'farm_events' }
+    'farm.mortality': { permission: 'farm.manage', collection: 'farm_events' },
+    'sale.return': { permission: 'sales.refund', collection: 'sale_returns' }
   };
   const policy = supported[operation.kind];
   if (!policy) return { operationId: operation.operationId, status: 'rejected', error: 'This operation type is not available for synchronization yet.' };
@@ -62,10 +65,11 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
   let transferResult: Outcome['transfer'];
   let adjustmentResult: Outcome['adjustment'];
   let farmResult: Outcome['farm'];
+  let returnResult: Outcome['saleReturn'];
   const payloadHash = createHash('sha256').update(canonical({ kind: operation.kind, divisionId: operation.divisionId, schemaVersion: operation.schemaVersion, payload: operation.payload })).digest('hex');
   try {
     await transaction.withTransaction(async () => {
-      const receipts = database.collection<{ operationId: string; userId: string; resultId: string; payloadHash: string; kind: string; divisionId: string; createdAt: Date; sale?: Outcome['sale']; purchase?: Outcome['purchase']; payment?: Outcome['payment']; transfer?: Outcome['transfer']; adjustment?: Outcome['adjustment']; farm?: Outcome['farm'] }>('sync_operations');
+      const receipts = database.collection<{ operationId: string; userId: string; resultId: string; payloadHash: string; kind: string; divisionId: string; createdAt: Date; sale?: Outcome['sale']; purchase?: Outcome['purchase']; payment?: Outcome['payment']; transfer?: Outcome['transfer']; adjustment?: Outcome['adjustment']; farm?: Outcome['farm']; saleReturn?: Outcome['saleReturn'] }>('sync_operations');
       const receipt = await receipts.findOne({ operationId: operation.operationId }, { session: transaction });
       if (receipt) {
         if (receipt.userId !== actor.id) throw new Error('OPERATION_ID_USED');
@@ -77,6 +81,7 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         transferResult = receipt.transfer;
         adjustmentResult = receipt.adjustment;
         farmResult = receipt.farm;
+        returnResult = receipt.saleReturn;
         return;
       }
       const division = await database.collection('divisions').findOne({ id: operation.divisionId, active: true }, { session: transaction, projection: { _id: 0, id: 1 } });
@@ -143,6 +148,11 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
           await recordFarmMortality(database, transaction, actor, parsed.data);
         }
         farmResult = { recordId };
+      } else if (operation.kind === 'sale.return') {
+        const parsed = saleReturnSchema.safeParse(operation.payload.record);
+        if (!parsed.success || parsed.data.returnId !== recordId || parsed.data.divisionId !== operation.divisionId) throw new Error('INVALID_SALE_RETURN');
+        const result = await createSaleReturnInTransaction(database, transaction, actor, parsed.data);
+        returnResult = { returnNumber: result.returnNumber, refundAmount: result.refundAmount };
       } else {
         const parsed = supplierPaymentSchema.safeParse(operation.payload.record);
         if (!parsed.success || parsed.data.paymentId !== recordId || parsed.data.divisionId !== operation.divisionId) throw new Error('INVALID_PAYMENT');
@@ -150,17 +160,17 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         paymentResult = { receiptNumber: result.receiptNumber, amount: result.amount, appliedAmount: result.appliedAmount || '0.00', advanceAmount: result.advanceAmount || '0.00' };
       }
       resultId = recordId;
-      await receipts.insertOne({ operationId: operation.operationId, userId: actor.id, resultId, payloadHash, kind: operation.kind, divisionId: operation.divisionId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), createdAt: now }, { session: transaction });
+      await receipts.insertOne({ operationId: operation.operationId, userId: actor.id, resultId, payloadHash, kind: operation.kind, divisionId: operation.divisionId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), createdAt: now }, { session: transaction });
     });
-    return { operationId: operation.operationId, status: 'acked', resultId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}) };
+    return { operationId: operation.operationId, status: 'acked', resultId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}) };
   } catch (error) {
     const code = (error as { code?: number }).code;
     const message = (error as Error).message;
     if (code === 11000 || message === 'OPERATION_ID_USED' || message === 'OPERATION_ID_REUSED') return { operationId: operation.operationId, status: 'conflict', error: 'This operation conflicts with an existing record.' };
     if (message === 'DIVISION_UNAVAILABLE') return { operationId: operation.operationId, status: 'rejected', error: 'This business division is unavailable.' };
     if (message === 'INVALID_CUSTOMER' || message.startsWith('INVALID_PRODUCT') || message === 'INVALID_SALE' || message === 'INVALID_PURCHASE' || message === 'INVALID_PAYMENT' || message === 'INVALID_ADJUSTMENT') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
-    if (message === 'SALE_ID_CONFLICT' || message === 'PURCHASE_ID_CONFLICT' || message === 'PAYMENT_ID_CONFLICT' || message === 'TRANSFER_ID_CONFLICT' || message === 'ADJUSTMENT_ID_CONFLICT' || message === 'FARM_RECORD_CONFLICT' || message === 'FARM_INSUFFICIENT_BATCH_STOCK' || message === 'INSUFFICIENT_STOCK' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
-    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
+    if (message === 'SALE_ID_CONFLICT' || message === 'RETURN_ID_CONFLICT' || message === 'RETURN_QUANTITY_EXCEEDS_SOLD' || message === 'RETURN_EXCEEDS_REFUNDABLE_TENDER' || message === 'RETURN_AMOUNT_RECONCILIATION_REQUIRED' || message === 'RETURN_COST_RECONCILIATION_REQUIRED' || message === 'FARM_RECORD_CONFLICT' || message === 'FARM_INSUFFICIENT_BATCH_STOCK' || message === 'INSUFFICIENT_STOCK' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
+    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD' || message === 'INVALID_SALE_RETURN') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
     if (message === 'INVALID_ADJUSTMENT_QUANTITY' || message === 'INVALID_ADJUSTMENT_COST') return { operationId: operation.operationId, status: 'rejected', error: 'The adjustment no longer meets server quantity or cost rules.' };
     return { operationId: operation.operationId, status: 'rejected', error: 'This operation could not be accepted. It remains saved on this device.' };
   } finally { await transaction.endSession(); }

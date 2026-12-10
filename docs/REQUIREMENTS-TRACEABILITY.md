@@ -6,7 +6,7 @@ This matrix tracks the supplied replacement plan at a functional level. **Implem
 |---|---|---|---|---|
 | 1–5 | Replace legacy application with Blue Water web/PWA architecture | Partial | `app/`, `modules/`, `lib/`, `vercel.json` | Full feature parity, deploy preview, cross-browser acceptance |
 | 6 | Divisions and business navigation | Partial | `migrations/0001-initial-business.ts`, `app/dashboard/layout.tsx` | Division admin/configuration and complete role-specific modules |
-| 7–8 | Retail catalog and shop checkout | Partial | `app/dashboard/pos/`, `modules/shop/sales.ts`, `app/api/sales/` | Returns/refunds, barcode flows, taxes, cash sessions, integration tests |
+| 7–8 | Retail catalog and shop checkout | Partial | `app/dashboard/pos/`, `modules/shop/sales.ts`, `app/api/sales/`, `app/api/sales/[saleId]/returns/`, `modules/shop/returns.ts`, `tests/unit/sale-return.test.ts` | Return UI/API/domain cover partial quantities, original-cost restock, tender-limited cash/card/bank refunds, customer-credit posting and sync. Remaining: exchange workflow, Mongo/browser/device integration tests, cash sessions, barcode coverage and tax policy |
 | 9–11 | Locations, stock movement, transfers, adjustments, internal use | Partial | `modules/inventory/transfer.ts`, `modules/inventory/adjustment.ts`, `modules/inventory/movements.ts`, `app/dashboard/inventory/transfers/`, `app/dashboard/inventory/adjustments/`, `app/api/inventory/transfers/`, `app/api/inventory/adjustments/` | Multi-line/cross-division transfers, multi-product count sessions, reservations, internal use, returns |
 | 12–13 | Suppliers and purchasing | Partial | `app/dashboard/purchases/`, `modules/purchasing/receive.ts`, `app/api/purchases/` | Purchase orders, supplier returns, attachments, reconciliation tests |
 | 14 | Fish-farm operations | Partial | `app/dashboard/farm/`, `app/api/farm/batches/`, `modules/farm/batches.ts`, `migrations/0008-farm-records.ts`, `lib/validation/farm.ts` | Only production batch registration and mortality are covered; tank management, feeding, growth, treatment, cost allocation, harvest, sales, reports, API/offline integration tests and policy approval remain |
@@ -31,7 +31,7 @@ The attachment's detailed requirements are grouped below. Status means implement
 |---|---|---|---|---|
 | 1–5, 41–42 | Existing Next.js/Vercel application, modular architecture, environment configuration | Partial | `app/`, `modules/`, `lib/`, `vercel.json`, `.env.example` | Complete environment validation, region/config review, preview isolation, storage/monitoring providers; verify actual Vercel deployment without exposing env values |
 | 6, 30–32 | Divisions, permissions, owner dashboard, reports | Partial | initial division seed, dashboard, built-in roles | Division settings and per-division workflows, complete owner metrics, report filters/exports and reconciliations |
-| 7–8, 18–20 | Shop POS and cash register | Partial | POS and sales routes/services | Barcode/variation/tax/split payment/returns/refunds/credit notes/holds, register lifecycle and reconciliation |
+| 7–8, 18–20 | Shop POS and cash register | Partial | POS and sales return routes/services; `tests/unit/sale-return.test.ts` | Return/refund workflow exists with domain tests; exchange, hold/quote, cash register lifecycle, integration/reconciliation tests and broader POS requirements remain |
 | 9–13 | Catalog, inventory, transfers, consumption, purchasing | Partial | product/purchase APIs, adjustments, same-division single-item transfer, weighted average | product imports/labels/history, cross-division multi-line transfer lifecycle, counts/reservations/internal consumption, purchase orders/returns/landed cost |
 | 14 | Fish farm | Not implemented | No farm module or route | batches, feeding, growth, treatment, mortality, harvest, transfers, sales, cost and reports |
 | 15 | Aquarium service | Not implemented | No service module or route | contracts, recurring schedules, visits, checklists, materials, invoices, payment and profitability |
@@ -52,7 +52,7 @@ Batch registration and mortality are connected to a permission-checked UI, Zod v
 
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
-- `npm test`: passed, 12 test files and 35 tests, including farm payload validation.
-- `npm run build -- --webpack`: passed; output included `/api/farm/batches` and `/dashboard/farm`, along with inventory adjustments/transfers. See [TESTING.md](TESTING.md) for test limitations.
+- `npm test`: passed, 13 test files and 38 tests, including farm and sale return validation/proration.
+- `npm run build -- --webpack`: passed; output includes `/api/sales/[saleId]/returns`, invoice pages, `/api/farm/batches`, and `/dashboard/farm`. See [TESTING.md](TESTING.md) for remaining integration limitations.
 
 No Atlas writes, Vercel configuration changes, or deployments have been made. A source backup does not satisfy the production data backup requirement. See [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) for current cutover constraints.

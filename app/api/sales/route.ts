@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { saleSchema } from '@/lib/validation/sale';
 import { createSaleInTransaction } from '@/modules/shop/sales';
+import { decimal } from '@/lib/financial/decimal';
+import Decimal from 'decimal.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +29,10 @@ export async function GET(request: Request) {
     projection: { _id: 0, id: 1, invoiceNumber: 1, divisionId: 1, locationId: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, createdByUserId: 1, occurredAt: 1, createdAt: 1 },
     sort: { createdAt: -1 }, limit: 100
   }).toArray();
-  return NextResponse.json({ sales: rows.map(row => ({ ...row, totalAmount: String(row.totalAmount), paidAmount: String(row.paidAmount), dueAmount: String(row.dueAmount) })) }, { headers: { 'Cache-Control': 'no-store' } });
+  const allocations = rows.length ? await context.database.collection<{ saleId: string; amount: { toString(): string } }>('payment_allocations').find({ saleId: { $in: rows.map(row => String(row.id)) } }, { projection: { _id: 0, saleId: 1, amount: 1 } }).toArray() : [];
+  const allocatedBySale = new Map<string, string>();
+  for (const allocation of allocations) allocatedBySale.set(allocation.saleId, decimal(allocatedBySale.get(allocation.saleId) || '0').plus(allocation.amount.toString()).toFixed(2));
+  return NextResponse.json({ sales: rows.map(row => ({ ...row, totalAmount: String(row.totalAmount), paidAmount: String(row.paidAmount), dueAmount: Decimal.max(0, decimal(String(row.dueAmount)).minus(allocatedBySale.get(String(row.id)) || '0')).toFixed(2) })) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
