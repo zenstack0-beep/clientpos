@@ -647,7 +647,7 @@ The POS product list now includes barcode and category values. It supports categ
 - `modules/synchronization/push.ts`
 - `package.json`
 
-Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run. Product import/export, bulk edits, variations, images, barcode labels, and manager conflict-resolution UX remain incomplete.
+Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run for the product-maintenance slice. Product import/export, bulk edits, variations, images, barcode value assignment, EAN/UPC and thermal-label support, and manager conflict-resolution UX remain incomplete.
 
 ## Product category management
 
@@ -688,3 +688,27 @@ Product managers can edit catalogue fields, prices, minimum stock, and active st
 - `tests/unit/sync-read.test.ts`
 
 Category changes require `products.manage`, use a catalogue revision, and append an immutable event. Deactivation retains existing product values; new direct and synchronized products must use active categories. Category updates are online-only but distribute through the catalog configuration sync projection. Migration 0023 adds category-history indexes and must be applied to an existing workspace only after a verified restorable backup. No migration, data write, or deployment was run for this slice.
+
+## Product barcode label printing
+
+### Added
+
+- `app/dashboard/products/barcode-label-tools.module.css`
+- `app/dashboard/products/barcode-labels.module.css`
+- `app/dashboard/products/barcode-print-sheet.tsx`
+- `app/dashboard/products/code128-barcode.tsx`
+- `app/barcode-print.css`
+- `lib/catalog/code128.ts`
+- `tests/unit/code128.test.ts`
+
+### Updated
+
+- `app/dashboard/products/product-table.tsx`
+- `app/layout.tsx`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+
+Product managers can select active products and print A4 cut sheets with one to 50 labels per product. Code 128 set B encodes the saved barcode or falls back to SKU; values must be printable ASCII and at most 24 characters so the fixed 70 mm labels remain scannable. Printing is client-side and makes no database writes. It does not assign barcodes or support EAN/UPC or dedicated thermal label stock. There is no migration or offline mutation; already cached products can be labeled while offline. Browser/printer and physical scanner acceptance remain outstanding.

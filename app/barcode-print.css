@@ -1,0 +1,36 @@
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .bw-barcode-print-root,
+  .bw-barcode-print-root * {
+    visibility: visible !important;
+  }
+
+  .bw-barcode-print-root {
+    position: fixed;
+    inset: 0 auto auto 0;
+    display: grid !important;
+    width: 100%;
+    grid-template-columns: repeat(2, 70mm);
+    justify-content: center;
+    align-content: start;
+    gap: 4mm;
+    background: #fff;
+    print-color-adjust: exact;
+  }
+
+  .bw-barcode-label {
+    break-inside: avoid;
+  }
+}

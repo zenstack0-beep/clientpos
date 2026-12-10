@@ -7,6 +7,9 @@ import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { buildProductDuplicateInput, type ProductDuplicateDraft } from '@/lib/catalog/duplicate-product';
+import { canEncodeCode128B } from '@/lib/catalog/code128';
+import { BarcodePrintSheet } from './barcode-print-sheet';
+import labelStyles from './barcode-label-tools.module.css';
 
 export type ProductRow = {
   id: string; name: string; type: string; sku: string; barcode: string; category: string; description: string; brand: string; supplierId?: string; supplierName?: string;
@@ -30,6 +33,8 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
   const [selected, setSelected] = useState<ProductRow | null>(null), [draft, setDraft] = useState<ProductDraft | null>(null);
   const [duplicateSource, setDuplicateSource] = useState<ProductRow | null>(null), [duplicateDraft, setDuplicateDraft] = useState<DuplicateDraft | null>(null);
   const [priceHistory, setPriceHistory] = useState<PriceHistory[]>([]);
+  const [selectedLabelIds, setSelectedLabelIds] = useState<Set<string>>(() => new Set());
+  const [labelCopies, setLabelCopies] = useState(1);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -170,8 +175,16 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
   }
 
   const visibleRows = rows.filter(row => showInactive || row.active !== false);
+  const labelableRows = visibleRows.filter(row => row.active && canEncodeCode128B(row.barcode || row.sku));
+  const selectedLabelRows = labelableRows.filter(row => selectedLabelIds.has(row.id));
   return <>
     {canManage && <div className="product-table-tools"><label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label><span>{visibleRows.length} products</span></div>}
+    {canManage && <div className={labelStyles.toolbar}>
+      <div className={labelStyles.details}><b>Barcode labels</b><small>Use the product barcode, or its SKU when no barcode is saved. Codes must be up to 24 printable ASCII characters.</small></div>
+      <label className={labelStyles.copies}>Copies per product<input type="number" min="1" max="50" step="1" value={labelCopies} onChange={event => setLabelCopies(Math.max(1, Math.min(50, Number(event.target.value) || 1)))}/></label>
+      <button type="button" className={`outline-button ${labelStyles.button}`} disabled={!selectedLabelRows.length} onClick={() => window.print()}>Print {selectedLabelRows.length ? `${selectedLabelRows.length} selected` : 'selected'} products</button>
+      <small className={labelStyles.count}>{labelableRows.length} active products can be labelled. Select products in the table. Print on A4 at 100% scale, then cut along the dashed borders.</small>
+    </div>}
     {notice && !selected && !duplicateSource && <p className="sync-notice" role="status">{notice}</p>}
     {duplicateSource && duplicateDraft && canManage && <section className="form-panel product-edit-panel"><div className="form-panel-head"><div><h3>Duplicate {duplicateSource.name}</h3><p>The copy receives a new SKU and starts without stock or movement history.</p></div><button type="button" className="text-button" onClick={() => { setDuplicateSource(null); setDuplicateDraft(null); setError(''); setNotice(''); }}>Close</button></div>
       <form className="entity-form" onSubmit={saveDuplicate}>
@@ -212,6 +225,7 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
       </form>
       <div className="product-price-history"><h4>Price history</h4>{priceHistory.length ? <ul>{priceHistory.map(item => <li key={item.id}><span>{new Date(item.occurredAt).toLocaleString('en-LK')} · {item.changedByName}</span><b>Retail {item.oldRetailPrice} → {item.newRetailPrice}{showCost && item.oldWholesalePrice !== item.newWholesalePrice ? ` · Wholesale ${item.oldWholesalePrice || '—'} → ${item.newWholesalePrice || '—'}` : ''}</b></li>)}</ul> : <p>No price changes recorded yet.</p>}</div>
     </section>}
-    <div className="table-wrap"><table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Retail price</th>{showCost && <th>Cost</th>}<th>Unit</th>{canManage && <th>State / actions</th>}</tr></thead><tbody>{visibleRows.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.type.replaceAll('_', ' ')}</small>{row.brand && <small>Brand: {row.brand}</small>}{row.supplierName && <small>Supplier: {row.supplierName}</small>}</td><td>{row.sku}<small>{row.barcode || 'No barcode'}</small></td><td>{row.category}</td><td>{row.retailPrice}</td>{showCost && <td>{row.cost || '—'}</td>}<td>{units.find(unit => unit.id === row.unitId)?.name || row.unitId}</td>{canManage && <td><span>{row.active ? 'Active' : 'Inactive'}</span><button type="button" className="text-button" onClick={() => void openEditor(row)}>Edit</button><button type="button" className="text-button" onClick={() => openDuplicate(row)}>Duplicate</button></td>}</tr>)}</tbody></table>{visibleRows.length === 0 && <p className="table-empty">No products match this view.</p>}</div>
+    <div className="table-wrap"><table><thead><tr>{canManage && <th><input type="checkbox" aria-label="Select all eligible active products for barcode labels" checked={labelableRows.length > 0 && labelableRows.every(row => selectedLabelIds.has(row.id))} onChange={event => setSelectedLabelIds(current => { const next = new Set(current); for (const row of labelableRows) event.target.checked ? next.add(row.id) : next.delete(row.id); return next; })}/></th>}<th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Retail price</th>{showCost && <th>Cost</th>}<th>Unit</th>{canManage && <th>State / actions</th>}</tr></thead><tbody>{visibleRows.map(row => <tr key={row.id}>{canManage && <td><input type="checkbox" aria-label={`Select ${row.name} for barcode labels`} title={row.active && canEncodeCode128B(row.barcode || row.sku) ? '' : 'Only active products with a barcode or SKU of up to 24 printable ASCII characters can be labelled.'} disabled={!row.active || !canEncodeCode128B(row.barcode || row.sku)} checked={selectedLabelIds.has(row.id)} onChange={event => setSelectedLabelIds(current => { const next = new Set(current); event.target.checked ? next.add(row.id) : next.delete(row.id); return next; })}/></td>}<td><b>{row.name}</b><small>{row.type.replaceAll('_', ' ')}</small>{row.brand && <small>Brand: {row.brand}</small>}{row.supplierName && <small>Supplier: {row.supplierName}</small>}</td><td>{row.sku}<small>{row.barcode || 'No barcode'}</small></td><td>{row.category}</td><td>{row.retailPrice}</td>{showCost && <td>{row.cost || '—'}</td>}<td>{units.find(unit => unit.id === row.unitId)?.name || row.unitId}</td>{canManage && <td><span>{row.active ? 'Active' : 'Inactive'}</span><button type="button" className="text-button" onClick={() => void openEditor(row)}>Edit</button><button type="button" className="text-button" onClick={() => openDuplicate(row)}>Duplicate</button></td>}</tr>)}</tbody></table>{visibleRows.length === 0 && <p className="table-empty">No products match this view.</p>}</div>
+    {canManage && <BarcodePrintSheet products={selectedLabelRows.map(({ id, name, sku, barcode }) => ({ id, name, sku, barcode }))} copies={labelCopies}/>}
   </>;
 }
