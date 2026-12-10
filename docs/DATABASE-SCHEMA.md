@@ -15,7 +15,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `customers` | Shared customer directory and credit limit | Active records; no merge workflow |
 | `suppliers` | Supplier directory | Unique normalized name |
 | `stock_balances` | Per-product/location on-hand, reservations, offline allocations, weighted-average cost and value | Transactionally updated projection; no reconciliation tool yet |
-| `inventory_movements` | Receipts and sale issues | Append-only rows; unique transaction/line key |
+| `inventory_movements` | Append-only receipts, issues, transfers, adjustments, returns, and consumption ledger | Unique transaction/line key; migration 0013 indexes recent history by location and time |
 | `inventory_transfers` | Immutable same-division location transfer record | Unique transfer ID/number; paired transfer-out/in movements |
 | `inventory_adjustments` | Immutable single-product count correction, found stock, damage/loss, opening balance, or other adjustment | Unique adjustment ID/number; paired stock projection, movement, and journal entry |
 | `sales` | Immutable shop invoice, line snapshots, payment declarations, due and COGS | Idempotent sale ID and invoice number |
@@ -28,9 +28,10 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `journal_entries` | Balanced immutable double-entry postings | Unique source transaction; corrections need reversals (not yet implemented) |
 | `sync_operations` | Idempotent push receipt per operation | Unique operation ID; created atomically with supported commands |
 | `sync_conflicts` | User-scoped safe summaries for rejected/conflicted operations | Unique `_id` per user/operation; migration 0011 adds a user/status/history lookup index; raw payloads are not stored |
+| `sync_devices` | User-bound browser sync registration, label, active/revoked state, and last-seen time | MongoDB `_id` is the browser UUID; migration 0012 indexes owner, active state, and last-seen; owner can revoke/restore without deleting history |
 | `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
 | `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
-| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0011 |
+| `schema_migrations` | Applied initial business, account, operational-index, and synchronization migration IDs | Additive repeatable history through version 0013 |
 | `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
 
 ## Transaction flows
@@ -45,6 +46,6 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 
 ## Index policy
 
-Versions 4, 6, 7, 9, and 10 create operational, transfer, adjustment, sale-return, and purchase-return indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Versions 9/10 also seed additive return/variance accounts. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any existing environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts. Existing Blue Water workspaces use explicit migration scripts after backup verification.
+Versions 4, 6, 7, 9–13 create operational, inventory, return, conflict, device, and movement-history indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Versions 9/10 also seed additive return/variance accounts. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any existing environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts. Existing Blue Water workspaces use explicit migration scripts after backup verification.
 
 No migration has been run against Atlas yet. The local development target has only received a read-only ping.

@@ -12,12 +12,13 @@
 - Server-only MongoDB credentials are not passed to client components. Cost fields are omitted unless `accounting.read` is granted.
 - Offline payloads/projections are AES-GCM encrypted in IndexedDB with a non-extractable device key.
 - Active IndexedDB projections and outbox queries are partitioned by the authenticated user. Pull bootstrap/change cursors are HMAC-signed with `AUTH_SECRET` and bound to user, role, browser ID, and expiry. Server pull documents use explicit per-collection field allowlists and role/division filters.
+- Authenticated browsers register a user-bound server record before sync; every sync endpoint checks its active state. Owners can review and revoke/restore devices from Staff access. Browser IDs remain client-generated identifiers, not hardware-bound credentials or proof of possession; a signed-in user can enroll a new browser. Revocation blocks future cloud sync but cannot erase data held on an offline browser.
 - Conflict summaries are scoped to the authenticated user and store operation metadata plus a safe message; rejected operation payloads are not copied into `sync_conflicts`.
 - Service worker avoids authenticated SSR pages and API responses.
 - Response headers currently include nosniff, strict-origin referrer policy, frame denial, permissions policy, and no-store for API routes.
 
 ## Not yet implemented
 
-Password reset, MFA, authenticated device registration/revocation, offline authorization, division membership management, audit logs, CSP, attachment validation/storage, monitoring, full permission editor, and backup controls. Browser IDs identify cursors but are not trusted device credentials. Logout does not yet export pending operations. No legal compliance claim is made.
+Password reset, MFA, device-bound credentials, offline authorization, division membership management, audit logs, CSP, attachment validation/storage, monitoring, full permission editor, and backup controls. Logout does not yet export pending operations. No legal compliance claim is made.
 
 Never use legacy RetailPro/POS360 database credentials. Never put secret values in source, logs, screenshots, chat, or `.env.example`.

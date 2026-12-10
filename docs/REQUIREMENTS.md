@@ -17,4 +17,4 @@ This is a traceable short form of the supplied Blue Water replacement plan. The 
 
 Completion requires every requirement to be implemented, tested, reconciled, and verified on the approved production URL. Current progress and release blockers are listed in [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md).
 
-The detailed plan has 20 ordered delivery phases and includes major unfinished areas such as farm and service management, complete finance, full offline synchronization, and device authorization. These remain outstanding; this requirements summary does not imply they are implemented.
+The detailed plan has 21 ordered delivery phases and includes major unfinished areas such as farm and service management, complete finance, full offline synchronization, and device authorization. Device enrollment and owner revocation are implemented as a partial sync control; cryptographic identity, offline authorization, and multi-device allocation remain outstanding. This requirements summary does not imply the overall plan is complete.

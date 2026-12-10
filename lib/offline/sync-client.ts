@@ -5,19 +5,39 @@ import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, mar
 
 type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
-let volatileDeviceId: string | undefined;
+const volatileDeviceIds = new Map<string, string>();
 
-export function getSyncDeviceId(): string {
-  if (volatileDeviceId) return volatileDeviceId;
+export function syncDeviceStorageKey(userId: string): string {
+  if (!userId) throw new Error('An authenticated user is required for a sync device ID.');
+  return `bw-sync-device-id:${userId}`;
+}
+
+export function getSyncDeviceId(userId: string): string {
+  if (!userId) throw new Error('An authenticated user is required for a sync device ID.');
+  const volatile = volatileDeviceIds.get(userId);
+  if (volatile) return volatile;
   try {
-    const saved = window.localStorage.getItem('bw-sync-device-id');
-    if (saved && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved)) return volatileDeviceId = saved;
+    const storageKey = syncDeviceStorageKey(userId);
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved)) { volatileDeviceIds.set(userId, saved); return saved; }
     const created = crypto.randomUUID();
-    window.localStorage.setItem('bw-sync-device-id', created);
-    return volatileDeviceId = created;
+    window.localStorage.setItem(storageKey, created);
+    window.localStorage.removeItem('bw-sync-device-id');
+    volatileDeviceIds.set(userId, created);
+    return created;
   } catch {
-    return volatileDeviceId = crypto.randomUUID();
+    const created = crypto.randomUUID();
+    volatileDeviceIds.set(userId, created);
+    return created;
   }
+}
+
+function signalDeviceAccess(message: string | null) {
+  window.dispatchEvent(new CustomEvent('bw-sync-device-access', { detail: message }));
+}
+
+function getSyncDeviceLabel(): string {
+  return typeof navigator !== 'undefined' && navigator.platform ? `${navigator.platform} browser` : 'Browser device';
 }
 
 async function syncBatch(userId: string) {
@@ -34,9 +54,15 @@ async function syncBatch(userId: string) {
   try {
     const response = await fetch('/api/sync/push', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ deviceId: getSyncDeviceId(), operations: operations.map(({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload }) => ({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload })) })
+      body: JSON.stringify({ deviceId: getSyncDeviceId(userId), operations: operations.map(({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload }) => ({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload })) })
     });
-    if (!response.ok) throw new Error(response.status === 401 ? 'Sign in again to sync saved changes.' : 'Saved changes could not sync yet.');
+    if (!response.ok) {
+      if (response.status === 403) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        signalDeviceAccess(body.error || 'This device is not authorized to sync. Ask an owner to review device access.');
+      }
+      throw new Error(response.status === 401 ? 'Sign in again to sync saved changes.' : 'Saved changes could not sync yet.');
+    }
     const result = await response.json() as { results?: PushResult[] };
     if (!Array.isArray(result.results)) throw new Error('Invalid sync response.');
     let acked = 0, failed = 0;
@@ -82,7 +108,7 @@ async function savePullPage(userId: string, page: PullPage) {
 
 async function bootstrapCloudData(userId: string): Promise<number> {
   const database = getLocalDatabase();
-  const deviceId = getSyncDeviceId();
+  const deviceId = getSyncDeviceId(userId);
   const bootstrapKey = syncMetadataKeyForUser(userId, 'bootstrap-cursor');
   const pullKey = syncMetadataKeyForUser(userId, 'pull-cursor');
   let bootstrapCursor = (await database.metadata.get(bootstrapKey))?.value;
@@ -126,7 +152,7 @@ async function pullCloudData(userId: string, role: string): Promise<number> {
 
   const response = await fetch('/api/sync/pull', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-    body: JSON.stringify({ deviceId: getSyncDeviceId(), cursor: savedPull.value, limit: 50 })
+    body: JSON.stringify({ deviceId: getSyncDeviceId(userId), cursor: savedPull.value, limit: 50 })
   });
   if (response.status === 409) {
     await clearRemoteSyncCache(userId);
@@ -139,11 +165,32 @@ async function pullCloudData(userId: string, role: string): Promise<number> {
 }
 
 async function runSync(userId: string, role?: string): Promise<SyncResult> {
+  const deviceId = getSyncDeviceId(userId);
+  try {
+    const registration = await fetch('/api/sync/devices/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ deviceId, label: getSyncDeviceLabel() })
+    });
+    if (!registration.ok) {
+      if (registration.status === 403 || registration.status === 409) {
+        const body = await registration.json().catch(() => ({})) as { error?: string };
+        signalDeviceAccess(body.error || 'This device cannot sync. Ask an owner to review device access.');
+      }
+      return emptyResult();
+    }
+    signalDeviceAccess(null);
+  } catch { return emptyResult(); }
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 3_000);
   try {
-    const health = await fetch('/api/sync/status', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-    if (!health.ok) return emptyResult();
+    const health = await fetch('/api/sync/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal, body: JSON.stringify({ deviceId }) });
+    if (!health.ok) {
+      if (health.status === 403) {
+        const body = await health.json().catch(() => ({})) as { error?: string };
+        signalDeviceAccess(body.error || 'This device is not authorized to sync. Ask an owner to review device access.');
+      }
+      return emptyResult();
+    }
   } catch { return emptyResult(); }
   finally { window.clearTimeout(timeout); }
   if (role) await prepareUserSync(userId, role);
@@ -162,7 +209,7 @@ export function syncPendingOperations(userId: string, role?: string): Promise<Sy
   const existing = currentSync.get(key);
   if (existing) return existing;
   const nav = typeof navigator === 'undefined' ? undefined : navigator as Navigator & { locks?: LockManager };
-  const run = () => role ? runSync(userId, role) : syncBatch(userId).then(result => ({ ...result, pulled: 0 }));
+  const run = () => runSync(userId, role);
   const locked = nav?.locks?.request<Promise<SyncResult>>(`bw-sync:${key}`, { mode: 'exclusive', ifAvailable: true }, lock => lock ? run() : Promise.resolve(emptyResult())).then(result => result);
   const task: Promise<SyncResult> = (locked || run())
     .catch(() => emptyResult()).finally(() => { currentSync.delete(key); });

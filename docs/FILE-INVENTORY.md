@@ -1,6 +1,6 @@
 # Implementation delivery inventory
 
-Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `codex/retailpro-cost-integrity`, with the supplier purchase-return slice recorded below. Unrelated local workspace changes are excluded. Ignored local configuration, including `.env.local`, is excluded and must remain private.
+Files are delivered on `codex/retailpro-cost-integrity`, including the earlier replacement, business-flow, and synchronization slices. This inventory records the registered-device authorization update as well. Unrelated local workspace changes are excluded. Ignored local configuration, including `.env.local`, is excluded and must remain private.
 
 ## Farm batch and mortality slice
 
@@ -68,7 +68,7 @@ Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `co
 - `modules/shop/sales.ts`
 - `scripts/create-super-admin.mjs`
 
-## Authenticated bidirectional sync slice (current work)
+## Bidirectional sync and registered device authorization (this delivery)
 
 ### Added
 
@@ -80,12 +80,25 @@ Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `co
 - `modules/synchronization/cursor.ts`
 - `modules/synchronization/pull.ts`
 - `modules/synchronization/read.ts`
+- `modules/synchronization/devices.ts`
+- `modules/inventory/history.ts`
 - `tests/unit/sync-cursor.test.ts`
+- `tests/unit/sync-devices.test.ts`
+- `tests/unit/inventory-history.test.ts`
 - `migrations/0011-sync-conflicts.ts`
 - `scripts/migrate-sync-conflicts.mjs`
+- `migrations/0012-sync-devices.ts`
+- `scripts/migrate-sync-devices.mjs`
+- `migrations/0013-inventory-history.ts`
+- `scripts/migrate-inventory-history.mjs`
+- `app/api/sync/devices/register/route.ts`
+- `app/api/admin/devices/route.ts`
+- `app/api/admin/devices/[deviceId]/route.ts`
+- `app/dashboard/users/device-admin.tsx`
 
 ### Updated
 
+- `app/api/auth/setup/route.ts`
 - `app/api/sync/push/route.ts`
 - `app/dashboard/customers/customer-form.tsx`
 - `app/dashboard/customers/customer-table.tsx`
@@ -106,21 +119,29 @@ Files delivered in commits `bbbb9db`, `1a6b2cb`, `7c0ca84`, and `d1b41c9` on `co
 - `app/dashboard/purchases/purchase-form.tsx`
 - `app/dashboard/purchases/purchase-table.tsx`
 - `app/dashboard/sales/[saleId]/return-form.tsx`
+- `app/dashboard/users/page.tsx`
+- `app/dashboard/inventory/page.tsx`
+- `app/application.css`
 - `docs/API-DOCUMENTATION.md`
 - `docs/DATABASE-SCHEMA.md`
+- `docs/INVENTORY-COSTING.md`
+- `docs/REQUIREMENTS.md`
 - `docs/IMPLEMENTATION-STATUS.md`
 - `docs/FILE-INVENTORY.md`
-- `migrations/README.md`
 - `docs/OFFLINE-ARCHITECTURE.md`
 - `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/SECURITY.md`
+- `docs/SYSTEM-ARCHITECTURE.md`
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `lib/auth/permissions.ts`
 - `lib/offline/database.ts`
 - `lib/offline/outbox.ts`
 - `lib/offline/sync-client.ts`
 - `lib/validation/sync.ts`
-- `app/api/auth/setup/route.ts`
+- `migrations/README.md`
 - `package.json`
 - `modules/synchronization/push.ts`
 - `tests/unit/offline.test.ts`
 
-The synchronization files in this inventory are delivered together in this repository update. `AGENTS.md` has an unrelated pre-existing workspace modification and is intentionally excluded.
+The synchronization, device, and inventory-history files in this inventory are delivered across the current updates on this branch. `AGENTS.md` has an unrelated pre-existing workspace modification and is intentionally excluded.

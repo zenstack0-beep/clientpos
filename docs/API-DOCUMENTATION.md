@@ -12,8 +12,10 @@ All business endpoints run on the Node.js runtime, validate JSON with Zod, requi
 | GET | `/api/auth/session` | Signed session | Returns current non-sensitive user identity |
 | GET/POST | `/api/admin/users` | `users.manage` | List staff metadata or create an account with a built-in role |
 | PATCH | `/api/admin/users/{userId}` | `users.manage` | Change built-in role or active status; revokes sessions and protects the last active owner |
+| GET | `/api/admin/devices` | `devices.manage` | List registered browser devices and their signed-in accounts |
+| PATCH | `/api/admin/devices/{deviceId}` | `devices.manage` | Revoke or restore a browser's sync authorization |
 
-Password reset, MFA, device registration, and custom role editing are not implemented.
+Password reset, MFA, cryptographic device credentials, and custom role editing are not implemented. A browser registers its random ID after authenticated sign-in; owner revocation blocks future sync but does not remotely erase its offline cache.
 
 ## Business routes
 
@@ -31,12 +33,13 @@ Password reset, MFA, device registration, and custom role editing are not implem
 | GET/POST | `/api/inventory/transfers` | `inventory.transfer` | List recent transfers or move one product between two locations in the same division |
 | GET/POST | `/api/inventory/adjustments` | `inventory.adjust` | List recent adjustments or add/remove one product at one location with a reason |
 | POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations |
+| POST | `/api/sync/devices/register` | Signed-in session | Register or refresh the current user-bound browser device before sync |
 | POST | `/api/sync/bootstrap` | Authenticated, per-collection read permission | Read authorized initial data in 50-record pages and receive signed bootstrap/pull cursors |
 | POST | `/api/sync/pull` | Authenticated, current role/device-bound cursor | Resume authorized insert/update/replace changes from a MongoDB change stream |
-| GET | `/api/sync/status` | Authenticated | Read the current user's acknowledgement/conflict counts and readable collection list |
-| GET | `/api/sync/conflicts` | Authenticated | Read only the current user's saved rejection/conflict summaries |
+| POST | `/api/sync/status` | Authenticated active device | Read the current user's acknowledgement/conflict counts and readable collection list |
+| POST | `/api/sync/conflicts` | Authenticated active device | Read only the current user's saved rejection/conflict summaries |
 
-The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase return, sale void/reversal, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, device enrollment/revocation, conflict-resolution UI, tombstones, and backup APIs are not available or complete. See `SYNCHRONIZATION-PROTOCOL.md` for current bootstrap/change-feed boundaries and acceptance requirements.
+The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase return, sale void/reversal, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, device-bound credentials, conflict-resolution UI, tombstones, and backup APIs are not available or complete. See `SYNCHRONIZATION-PROTOCOL.md` for current bootstrap/change-feed boundaries and acceptance requirements.
 
 Customer and supplier statements are server-rendered at `/dashboard/customers/{customerId}` and `/dashboard/suppliers/{supplierId}`. Customer statements require `customers.read` plus `accounting.read`; supplier statements require `suppliers.manage` plus `accounting.read`. They are not exposed as separate JSON endpoints.
 

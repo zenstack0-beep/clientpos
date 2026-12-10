@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { decodeSyncCursor } from '@/modules/synchronization/cursor';
 import { pullChanges } from '@/modules/synchronization/pull';
 import { parseSyncReader } from '@/modules/synchronization/read';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid pull request.' }, { status: 400 });
   const reader = parseSyncReader(context.user);
+  if (!await authorizeSyncDevice(context.database, reader.id, parsed.data.deviceId)) return NextResponse.json({ error: 'This device is not registered for synchronization.' }, { status: 403 });
   try {
     const cursor = decodeSyncCursor(parsed.data.cursor, { purpose: 'pull', userId: reader.id, role: reader.role, deviceId: parsed.data.deviceId });
     if (cursor.purpose !== 'pull') return NextResponse.json({ error: 'A completed bootstrap is required before pulling changes.' }, { status: 409 });

@@ -4,19 +4,23 @@
 
 The browser stores encrypted local projections and outbox commands in IndexedDB. Version 2 adds a user-keyed entity store and a `createdByUserId` outbox index while retaining the old store. A one-time browser migration associates old local projections only when an encrypted pending command identifies both their collection and record ID. Unattributed legacy projections remain in the old encrypted store and are not read by the application.
 
-The active push envelope includes the operation ID, authenticated creator, schema version, command kind, division, payload, and a browser-generated device ID. `/api/sync/push` accepts up to 50 operations. The server revalidates the actor, role, payload, business dependencies, and current inventory/ledger constraints. A supported command, its business records, stock or journal effects, and idempotency receipt commit in one MongoDB transaction. Reusing the same operation ID and payload returns the original result. Unresolved local records remain encrypted until the server acknowledges them.
+The active push envelope includes the operation ID, authenticated creator, schema version, command kind, division, payload, and a browser-generated device ID. The browser registers this user-bound ID after sign-in; bootstrap, push, pull, status, and conflict reads require its active server record. Owners can inspect and revoke or restore registered devices under Staff access. `/api/sync/push` accepts up to 50 operations. The server revalidates the actor, role, payload, business dependencies, and current inventory/ledger constraints. A supported command, its business records, stock or journal effects, and idempotency receipt commit in one MongoDB transaction. Reusing the same operation ID and payload returns the original result. Unresolved local records remain encrypted until the server acknowledges them.
 
 ## Endpoints
 
 - `POST /api/sync/bootstrap` scans the initial authorized dataset in pages of 50 and returns a signed continuation cursor. The final page returns a pull cursor anchored to the MongoDB operation-time watermark captured before scanning.
 - `POST /api/sync/pull` resumes a MongoDB change stream from that watermark or its opaque resume token, returns up to 50 authorized entity updates, and advances the signed cursor.
 - `POST /api/sync/push` accepts the idempotent operation batch described above.
-- `GET /api/sync/status` reports the signed-in user's acknowledged operation count, unresolved server outcomes, latest acknowledgement time, and readable collection names.
-- `GET /api/sync/conflicts` returns only that signed-in user's saved rejection/conflict summaries. The operation payload is not copied into the conflict collection.
+- `POST /api/sync/devices/register` creates or refreshes the authenticated user's browser record; a revoked record cannot self-reactivate.
+- `POST /api/sync/status` reports the signed-in user's acknowledged operation count, unresolved server outcomes, latest acknowledgement time, and readable collection names for an active device.
+- `POST /api/sync/conflicts` returns only that signed-in user's saved rejection/conflict summaries for an active device. The operation payload is not copied into the conflict collection.
+- `GET /api/admin/devices` and `PATCH /api/admin/devices/{deviceId}` let an owner review devices and revoke or restore sync access. Restoring access requires the staff account to be active.
 
 Bootstrap and pull cursors are HMAC-signed with `AUTH_SECRET` and bound to user ID, current role, browser device ID, purpose, and a seven-day expiry. A role or device mismatch, expired cursor, or change-stream history loss requires a new bootstrap. The cursor contains BSON Extended JSON so MongoDB timestamps and resume tokens survive JSON transport.
 
 Readable collections are selected from built-in role permissions. Cashier sales are filtered to the authenticated creator. Inventory records are limited to the role's current division scope and visible locations. Products omit cost and wholesale fields unless the user has `accounting.read`. Every collection is projected through an explicit allowlist; authentication, session, password, and sync receipt collections are never sent to the browser. Financial and inventory side effects are not guessed from command payloads: the feed sends the server's current projected records.
+
+Device records are a revocable allowlist keyed by a random UUID in browser local storage. They are bound to the signed-in user and checked on every sync endpoint, but they are not cryptographic device credentials or hardware attestation; an authenticated user can enroll another browser. Revocation blocks later cloud access but cannot erase an offline cache.
 
 The browser applies each entity page and its cursor in one IndexedDB transaction. It skips records targeted by unresolved local outbox commands, preventing cloud data from replacing a pending projection. It syncs on dashboard start, connectivity recovery, tab visibility, local queue events, and a 30-second foreground retry. A `/api/sync/status` request is used as the cloud/API health check; `navigator.onLine` alone does not decide whether sync is available. Browsers with the Web Locks API serialize sync per user across tabs.
 
@@ -29,7 +33,7 @@ The browser applies each entity page and its cursor in one IndexedDB transaction
 - Bootstrap is a bounded scan of live collections, not a database snapshot held across HTTP pages. Its watermark is acquired before the scan, and the later change stream replays intervening inserts/updates/replacements. Replayed records are safe to apply repeatedly. This does not provide a strict multi-collection snapshot guarantee.
 - The feed currently includes inserts, updates, and replacements. Business UI uses soft deactivation; physical-delete tombstones and removed-record reconciliation are not implemented.
 - The change stream was not tested against the customer's Atlas deployment in this work. MongoDB change streams require a replica-set or sharded deployment and retained history. A lost history returns a bootstrap-required response.
-- The local cache is user-scoped, but there is no device registration/revocation, cryptographic device authorization, offline login, or offline dashboard authorization. The browser device ID identifies a cursor only; it is not proof of a trusted device.
+- The local cache is user-scoped and browser sync IDs can be revoked, but there is no cryptographic device authorization, offline login, or offline dashboard authorization. Revocation cannot erase data from a disconnected device.
 - No stock allocation is reserved for offline devices. Pending offline sales, adjustments, transfers, and receipts do not change authoritative cloud balances until accepted.
 - Conflict outcomes are stored server-side, but manager conflict-resolution UI, payload correction/replay workflows, dependency ordering, attachment sync, and durable recovery import/export are not implemented.
 - Web Locks serialize tabs in supporting browsers. A fallback browser without Web Locks has only per-page promise deduplication; robust cross-tab coordination is still incomplete.
@@ -37,4 +41,4 @@ The browser applies each entity page and its cursor in one IndexedDB transaction
 
 No Atlas writes, migrations, Vercel setting changes, deployments, or production verification were performed as part of this implementation slice.
 
-For existing databases, migration 0011 adds the conflict lookup index. Run `npm run migrate:sync-conflicts -- --backup-verified` only after verifying a restorable backup. It was not run during this implementation.
+For existing databases, migration 0011 adds the conflict lookup index and migration 0012 adds the device lookup index. Run each migration script with `--backup-verified` only after verifying a restorable backup. Neither was run against a database during this implementation.

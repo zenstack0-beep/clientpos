@@ -1,6 +1,6 @@
 # Offline architecture
 
-The browser stores selected entity projections and queued commands in Dexie/IndexedDB. Each payload and projection is encrypted with AES-GCM using a non-extractable device key persisted in IndexedDB. A local write commits the encrypted command and projection atomically. The outbox retains pending, syncing, conflict, and rejected states.
+The browser stores selected entity projections and queued commands in Dexie/IndexedDB. Each payload and projection is encrypted with AES-GCM using a non-extractable device key persisted in IndexedDB. A local write commits the encrypted command and projection atomically. The outbox retains pending, syncing, conflict, and rejected states. Before synchronization, the signed-in browser registers a user-bound ID; owners can revoke or restore that ID from Staff access, and every sync endpoint requires an active record.
 
 ## Current offline boundary
 
@@ -18,7 +18,7 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 - Sync checks `/api/sync/status` as a cloud/API health check. A false `navigator.onLine` value alone does not prevent a network attempt. Retryable uploads use exponential backoff, and browsers with the Web Locks API serialize sync per user across tabs.
 - The service worker caches only the public shell (`/`, `/login`, `/setup`, `/offline`, and manifest), never APIs or authenticated dashboard pages.
 
-This is not full offline operation. Offline use requires the dashboard form to have been opened while online. Refreshing or reopening the dashboard offline, offline login/authorization, device registration/revocation, stock allocations, manager conflict resolution, physical-delete tombstones, and local recovery export/import are not implemented. Pull cursors are bound to user, role, and browser ID, but browser IDs are not authenticated or revocable device credentials. The service worker does not cache private SSR pages to avoid leaking customer or financial data.
+This is not full offline operation. Offline use requires the dashboard form to have been opened while online. Refreshing or reopening the dashboard offline, offline login/authorization, cryptographic device credentials, stock allocations, manager conflict resolution, physical-delete tombstones, and local recovery export/import are not implemented. Device IDs are user-scoped, revocable allowlist entries but are not proof of hardware identity or possession. A revocation cannot erase data while the browser is offline. The service worker does not cache private SSR pages to avoid leaking customer or financial data.
 
 ## Synchronization sequence
 

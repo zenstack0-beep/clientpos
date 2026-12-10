@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { decodeSyncCursor, encodeSyncCursor } from '@/modules/synchronization/cursor';
 import { bootstrapPage, startBootstrap } from '@/modules/synchronization/bootstrap';
 import { parseSyncReader } from '@/modules/synchronization/read';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid bootstrap request.' }, { status: 400 });
   const reader = parseSyncReader(context.user);
+  if (!await authorizeSyncDevice(context.database, reader.id, parsed.data.deviceId)) return NextResponse.json({ error: 'This device is not registered for synchronization.' }, { status: 403 });
 
   try {
     const page = parsed.data.cursor

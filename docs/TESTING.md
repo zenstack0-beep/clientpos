@@ -13,8 +13,8 @@ npm run build -- --webpack
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed with `--max-warnings=0`.
-- `npm test` — passed: 14 files, 42 tests, including farm, sale return, and purchase return validation, cost allocation, and inventory valuation rounding.
-- `npm run build -- --webpack` — passed; output includes `/api/purchases/[purchaseId]/returns` and `/dashboard/purchases/[purchaseId]`.
+- `npm test` — passed: 17 files, 50 tests, including farm, sale return, purchase return validation, sync cursor/device authorization, inventory history permissions, cost allocation, and inventory valuation rounding.
+- `npm run build -- --webpack` — passed; output includes the owner device endpoints, all sync routes, and `/dashboard/users` and `/dashboard/inventory` controls/history.
 
 Unit coverage currently includes authentication, email-form usernames, built-in staff role validation, password hashing, permissions, fish farm batch/mortality payload validation, catalog and inventory-adjustment/transfer validation, Decimal128/journal balancing, weighted-average inventory receipt/issue/transfer/adjustment primitives, exact-decimal account statement ordering/balances, encrypted IndexedDB outbox commits/retries/acknowledgements/conflict retention, and sale, purchase, and payment payload validation.
 
