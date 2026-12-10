@@ -7,7 +7,7 @@ export type OperationKind =
   | 'customer.payment' | 'supplier.payment' | 'expense.create'
   | 'inventory.adjust' | 'inventory.transfer' | 'inventory.consume'
   | 'farm.production' | 'farm.mortality' | 'farm.tank.create' | 'farm.sale'
-  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert';
+  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert' | 'product.update';
 
 export type CachedEntity = {
   userId: string;
@@ -78,7 +78,7 @@ const userPreparation = new Map<string, Promise<void>>();
 export function projectionTargets(kind: OperationKind, payload: Record<string, unknown>): Array<{ collection: string; id: string }> {
   const recordId = typeof payload.recordId === 'string' ? payload.recordId : '';
   const target: Record<OperationKind, string> = {
-    'customer.create': 'customers', 'product.upsert': 'products', 'sale.create': 'sales', 'sale.return': 'sale_returns',
+    'customer.create': 'customers', 'product.upsert': 'products', 'product.update': 'products', 'sale.create': 'sales', 'sale.return': 'sale_returns',
     'purchase.create': 'purchases', 'purchase.return': 'purchase_returns', 'customer.payment': 'customer_payments',
     'supplier.payment': 'supplier_payments', 'expense.create': 'expenses', 'inventory.adjust': 'inventory_adjustments',
     'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'service_material_issues', 'farm.production': 'fish_batches',

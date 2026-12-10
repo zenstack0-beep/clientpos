@@ -22,6 +22,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET/POST | `/api/products` | `products.read` / `products.manage` | Search catalogue and create product |
+| GET/PATCH | `/api/products/{productId}` | `products.read` / `products.manage` | Read product and price history; revisioned metadata/price/active-state edits with append-only audit. Wholesale edits additionally require `accounting.read`; edits can also queue through `/api/sync/push` while offline |
 | GET/POST | `/api/customers` | `customers.read` / `customers.manage` | Search directory and create customer |
 | GET/POST | `/api/suppliers` | `suppliers.manage` | Search directory and create supplier |
 | GET/POST | `/api/sales` | `sales.read.all` or own / `sales.create` | Read recent invoices or post transactional shop sale |

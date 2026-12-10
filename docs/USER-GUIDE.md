@@ -6,6 +6,10 @@ An administrator performs first-owner setup once at `/setup` using the temporary
 
 Owners can create staff accounts at **Staff access**, assign a built-in role, and disable or re-enable accounts. Changing a role or status revokes the account's current sessions. At least one active owner must remain; another owner must change the current owner's account.
 
+## Product catalogue maintenance
+
+Users with product-management permission can edit catalogue details, prices, minimum stock, and active status from **Products**. Inactive products remain stored and can be shown with **Show inactive products**. Cost, stock unit, and stock tracking are protected from direct edits so purchasing and inventory history remain consistent. Accepted price changes appear in product price history; retail and wholesale prices cannot be set below the latest purchase cost. Wholesale price changes also require accounting permission. When the product page is already open, edits can be saved offline and sync later. The cloud checks the product revision and current rules; stale edits remain for review. Import, bulk editing, product images, and label printing are not available yet.
+
 ## Shop POS
 
 Use **Shop POS** to search or scan a product, add lines, select a customer, enter permitted discounts, and enter one or more cash/card/bank/customer-advance amounts. The server selects the catalog price and checks stock, cost, role, and customer credit. Card/bank values are unverified declarations. Posted invoices can be opened from Sales history and printed in the browser. Owners/managers with refund permission can open an invoice, select return quantities, and refund to a remaining original cash/card/bank tender or issue customer credit. The server enforces return quantities, original cost snapshots, and remaining tender balances. Older invoices without a saved stock-tracking snapshot need manual review.
@@ -32,4 +36,4 @@ Owners and managers can open **Locations** to save multiple service sites under 
 
 ## Offline behavior
 
-If a business form was already opened while online, selected commands can be saved encrypted on that device while connectivity is lost. This includes non-cash sale returns, farm tank creation, fish-farm batch/mortality events, service job create/update commands, and service material issues; they remain pending server validation. Farm tank status changes and cash refunds need a live connection. The system does not reserve shared stock or customer credit for an offline device. Reloading or reopening the dashboard offline is not supported yet. See the [offline capability matrix](OFFLINE-CAPABILITY-MATRIX.md) for each operation's current behavior.
+If a business form was already opened while online, selected commands can be saved encrypted on that device while connectivity is lost. This includes product edits, non-cash sale returns, farm tank creation, fish-farm batch/mortality events, service job create/update commands, and service material issues; they remain pending server validation. Farm tank status changes and cash refunds need a live connection. The system does not reserve shared stock or customer credit for an offline device. Reloading or reopening the dashboard offline is not supported yet. See the [offline capability matrix](OFFLINE-CAPABILITY-MATRIX.md) for each operation's current behavior.

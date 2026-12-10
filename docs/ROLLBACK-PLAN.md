@@ -30,6 +30,10 @@ Migration 0020 adds a service-job index on saved site, scheduled time, and statu
 
 Migration 0021 adds unique issue-ID and job/time indexes and records migration history; it does not create business records. If application code is rolled back after issues exist, preserve `service_material_issues`, inventory movements and balances, service-job material totals/events, journal entries, sync receipts, and indexes. Disable new material issues in a later code release. Never delete issue history, restore already-consumed stock automatically, or reverse posted journals as an application rollback step; corrections require a separately reviewed transaction. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
 
+## Product maintenance and price history
+
+Migration 0022 creates indexes and records migration history only. Product edits update the product document with an optimistic revision and append an event; price edits also append old/new price history. If application code is rolled back, retain updated product fields, events, price history, and indexes. Do not restore earlier prices, delete audit records, or delete products automatically. Disable product edits in a later code release if necessary. Offline edits remain encrypted on the originating browser until acknowledged; resolve or preserve every pending/conflicted operation before rolling back code. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

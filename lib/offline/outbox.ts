@@ -66,7 +66,7 @@ export async function unresolvedCashSessionOperations(userId: string, sessionId:
   return matches;
 }
 
-export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; jobNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
+export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; jobNumber?: string; recordId?: string; revision?: number; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
   await prepareLocalData(userId);
   const database = getLocalDatabase();
   const queuedOperation = await database.outbox.get(operationId);
@@ -88,7 +88,7 @@ export async function acknowledgeOperation(userId: string, operationId: string, 
     if (entityKey && nextEncryptedData) {
       const current = await database.scopedEntities.get(entityKey);
       if (current) await database.scopedEntities.update(entityKey, {
-        serverRevision: Math.max(current.serverRevision, 1),
+        serverRevision: Math.max(current.serverRevision, typeof result?.revision === 'number' ? result.revision : 1),
         updatedAt: 0,
         ...(current.updatedAt === entitySnapshot?.updatedAt ? { encryptedData: nextEncryptedData } : {})
       });

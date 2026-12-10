@@ -19,3 +19,22 @@ export const productSchema = z.object({
 }).strict();
 
 export const productQuerySchema = z.object({ search: z.string().trim().max(100).optional(), category: z.string().trim().max(80).optional(), active: z.enum(['true','false']).optional() });
+
+export const productUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  sku: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/).optional(),
+  barcode: z.string().trim().max(80).regex(/^[a-zA-Z0-9._-]*$/).optional(),
+  description: z.string().trim().max(1000).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  type: z.enum(['live_fish','equipment','accessory','food','medicine','consumable','service','non_stock']).optional(),
+  retailPrice: currencyValue.optional(),
+  wholesalePrice: z.union([currencyValue, z.literal(''), z.null()]).optional().transform(value => value === '' ? null : value),
+  minimumStock: quantityValue.optional(),
+  active: z.boolean().optional()
+}).strict().refine(value => Object.keys(value).length > 0, 'At least one editable field is required.');
+
+export const productUpdateCommandSchema = z.object({
+  eventId: z.string().uuid(),
+  expectedRevision: z.number().int().positive(),
+  changes: productUpdateSchema
+}).strict();

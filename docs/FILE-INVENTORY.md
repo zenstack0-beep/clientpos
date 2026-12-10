@@ -596,3 +596,42 @@ Authorized service roles can issue a stocked product from the Aquarium Service l
 - `docs/USER-GUIDE.md`
 
 The POS product list now includes barcode and category values. It supports category selection, text search across name/SKU/barcode, exact scanner-entry handling, and keyboard shortcuts for focusing search, selecting a customer, and submitting a bill. No database migration is required. Scanner hardware/browser acceptance and the rest of the POS plan remain open.
+
+## Product maintenance and price history
+
+### Added
+
+- `app/api/products/[productId]/route.ts`
+- `migrations/0022-product-history.ts`
+- `modules/catalog/products.ts`
+- `scripts/migrate-product-history.mjs`
+- `tests/unit/product-update.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/dashboard/products/page.tsx`
+- `app/dashboard/products/product-table.tsx`
+- `app/records.css`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `lib/validation/product.ts`
+- `lib/validation/sync.ts`
+- `migrations/README.md`
+- `modules/synchronization/push.ts`
+- `package.json`
+
+Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` uses the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run. Product import/export, bulk edits, variations, images, barcode labels, and manager conflict-resolution UX remain incomplete.
