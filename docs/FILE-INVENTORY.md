@@ -508,3 +508,27 @@ Locations and contract terms are owner/manager-only online administration; servi
 - `tests/unit/sync-read.test.ts`
 
 Owner/manager job forms can select an active saved site for a shared customer; field staff still receive only assigned job projections. The site name and address come from current server data, including when the job was queued offline. Migration 0020 adds the site/schedule/status lookup index only and has not been run.
+
+## Read-only aquarium service calendar (current slice)
+
+### Added
+
+- `app/dashboard/service/calendar/page.tsx`
+- `lib/service/calendar.ts`
+- `tests/unit/service-calendar.test.ts`
+
+### Updated
+
+- `app/dashboard/service/page.tsx`
+- `app/dashboard/service/service-section-tabs.tsx`
+- `app/dashboard/service/service-workspace.tsx`
+- `app/records.css`
+- `lib/timezone.ts`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+
+The calendar reads only scheduled service jobs, uses a Monday-first six-week grid and Asia/Colombo date boundaries, scopes technician views to assigned jobs, and links to the existing job workspace. It has no recurrence or direct editing and needs a live connection. No migration or database write is included.

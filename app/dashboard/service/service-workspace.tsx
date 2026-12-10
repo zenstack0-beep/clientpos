@@ -236,7 +236,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, customers, techni
       {jobs.map(job => {
         const jobEvents = eventsByJob.get(job.id) || [];
         const terminal = job.status === 'completed' || job.status === 'cancelled';
-        return <article className="service-job-card" key={job.id}>
+        return <article className="service-job-card" id={job.id} key={job.id}>
           <header className="service-job-head"><div><span className="service-job-number">{job.jobNumber}</span><h3>{job.customerName}</h3><p>{job.serviceLocationName} · {job.serviceType}</p></div><span className={`service-job-status status-${job.status}`}>{titles[job.status]}</span></header>
           <div className="service-job-meta"><span><b>When</b>{job.scheduledAt ? localTime(job.scheduledAt) : 'Not scheduled'}</span><span><b>Technician</b>{job.assignedTechnicianName || 'Unassigned'}</span><span><b>Contact</b>{job.customerPhone || '—'}</span></div>
           <p className="service-job-address">{job.serviceAddress}</p>

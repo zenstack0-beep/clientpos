@@ -1,8 +1,9 @@
 import Link from 'next/link';
 
-export function ServiceSectionTabs({ active }: { active: 'jobs' | 'locations' | 'contracts' }) {
+export function ServiceSectionTabs({ active }: { active: 'jobs' | 'calendar' | 'locations' | 'contracts' }) {
   const links = [
     { id: 'jobs', href: '/dashboard/service', label: 'Jobs' },
+    { id: 'calendar', href: '/dashboard/service/calendar', label: 'Calendar' },
     { id: 'locations', href: '/dashboard/service/locations', label: 'Customer locations' },
     { id: 'contracts', href: '/dashboard/service/contracts', label: 'Contracts' }
   ] as const;
