@@ -1,0 +1,47 @@
+# Database schema (implemented slice)
+
+All collections are scoped to a dedicated Blue Water database. Initial setup creates no sample customers, products, stock, invoices, payments, or balances. MongoDB Decimal128 stores money, unit costs, and quantities in authoritative records; JSON responses use strings.
+
+| Collection | Current purpose | Mutation policy |
+|---|---|---|
+| `users` | Login identity, password hash, role, session version | Password hashes only; unique normalized username |
+| `business_config` | Name, LKR, Asia/Colombo timezone, language, colors | Owner-managed configuration |
+| `divisions` | Aquarium Shop, Fish Farm, Aquarium Service | Stable IDs, active state |
+| `inventory_locations` | Main Warehouse, Shop, Farm, Service, In-Transit | Physical location, separate from division |
+| `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |
+| `chart_of_accounts` | Initial accounting accounts plus bank/card/advance accounts | Additive `$setOnInsert` versioned migrations |
+| `catalog_config` | Product categories and units | Owner configuration workflow incomplete |
+| `products` | Shared product catalogue and latest purchase cost/prices | Unique SKU/barcode indexes; sale snapshots retain cost/price |
+| `customers` | Shared customer directory and credit limit | Active records; no merge workflow |
+| `suppliers` | Supplier directory | Unique normalized name |
+| `stock_balances` | Per-product/location on-hand, reservations, offline allocations, weighted-average cost and value | Transactionally updated projection; no reconciliation tool yet |
+| `inventory_movements` | Receipts and sale issues | Append-only rows; unique transaction/line key |
+| `inventory_transfers` | Immutable same-division location transfer record | Unique transfer ID/number; paired transfer-out/in movements |
+| `inventory_adjustments` | Immutable single-product count correction, found stock, damage/loss, opening balance, or other adjustment | Unique adjustment ID/number; paired stock projection, movement, and journal entry |
+| `sales` | Immutable shop invoice, line snapshots, payment declarations, due and COGS | Idempotent sale ID and invoice number |
+| `purchases` | Goods receipt and supplier invoice snapshots, costs and payment details | Idempotent purchase ID; unique supplier invoice |
+| `customer_balances` | Customer receivable and advance projection | Updated with sales and receipts; reconcile to source transactions |
+| `supplier_balances` | Supplier payable and advance projection | Updated with purchases and payments; reconcile to source transactions |
+| `customer_payments`, `supplier_payments` | Payment receipts and invoice allocations | Idempotent payment IDs, append-only receipts |
+| `payment_allocations`, `supplier_payment_allocations` | FIFO allocation of receipts to open invoices | Unique payment/invoice pair |
+| `journal_entries` | Balanced immutable double-entry postings | Unique source transaction; corrections need reversals (not yet implemented) |
+| `sync_operations` | Idempotent push receipt per operation | Unique operation ID; created atomically with supported commands |
+| `document_counters` | Transactional sale, purchase, and payment number counters | Incremented within the source transaction |
+| `auth_attempts` | Hashed-identity login rate limit buckets | TTL cleanup by expiration |
+| `schema_migrations` | Applied initial business, account, and operational-index migration IDs | Additive repeatable history |
+| `system_locks` | Singleton lock for serialized owner-managed staff changes | Seeded at initial setup; never auto-deleted |
+
+## Transaction flows
+
+- Shop sale: validate division/location/customer/pricing/stock/permissions; issue stock at location weighted-average cost; insert movement and immutable sale; update receivable projection; append journal; assign invoice number in one MongoDB transaction.
+- Purchase receipt: validate supplier/product/units; allocate invoice discount and landed costs; update weighted-average stock and latest purchase cost (never selling price); insert receipt movement and purchase; update supplier payable; append journal; assign purchase number in one transaction.
+- Inventory transfer: validate both active locations in the same division and available source stock; apply the source weighted-average cost at destination; update both location balances and write paired movements plus an immutable transfer record in one transaction. Same-division transfers do not create accounting revenue or expense.
+- Inventory adjustment: validate an active division/location and tracked product; require a unit cost for an increase, value decreases at current weighted-average cost, and prohibit decreases below reservations/offline allocations. Update stock, append an immutable adjustment and movement, and post inventory-gain or shrinkage accounting in one transaction.
+- Customer/supplier payment: allocate FIFO against open invoices in one division; reduce balance and add any excess to advances; insert receipt/allocation; append journal in one transaction.
+- Customer/supplier statement: read up to 250 recent invoices and 250 receipts/payments, calculate running balances with decimal arithmetic, and derive the opening balance from the current account projection so older activity is carried forward.
+
+## Index policy
+
+Versions 4, 6, and 7 create operational, transfer, and adjustment indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Version 6 indexes transfer ID and number uniquely and supports division-scoped and global transfer history. Version 7 indexes adjustment ID/number uniquely, supports global history, and additively seeds the inventory-adjustment gain account. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts.
+
+No migration has been run against Atlas yet. The local development target has only received a read-only ping.

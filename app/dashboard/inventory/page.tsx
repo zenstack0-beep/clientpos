@@ -1,0 +1,53 @@
+import Link from 'next/link';
+import { ChevronLeft, Boxes } from 'lucide-react';
+import Decimal from 'decimal.js';
+import { requireUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+
+export const dynamic = 'force-dynamic';
+
+const divisionScope: Record<string, string[]> = {
+  owner: ['aquarium-shop', 'fish-farm', 'aquarium-service'],
+  manager: ['aquarium-shop', 'fish-farm', 'aquarium-service'],
+  cashier: ['aquarium-shop'],
+  farm_operator: ['fish-farm'],
+  service_technician: ['aquarium-service']
+};
+
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ locationId?: string }> }) {
+  const { user, database } = await requireUser();
+  if (!hasPermission(user.role, 'inventory.read')) return <main className="offline-page"><h1>Access denied</h1><p>Your role cannot view inventory.</p><Link href="/dashboard">Back to overview</Link></main>;
+  const scope = divisionScope[user.role] || [];
+  const fullAccess = user.role === 'owner' || user.role === 'manager';
+  const allLocations = await database.collection('inventory_locations').find({ active: true, divisionIds: { $in: scope } }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray();
+  const visibleLocations = fullAccess ? allLocations : allLocations.filter(row => Array.isArray(row.divisionIds) && row.divisionIds.length === 1 && scope.includes(String(row.divisionIds[0])));
+  const params = await searchParams;
+  const selectedLocation = visibleLocations.find(row => row.id === params.locationId);
+  const locationIds = selectedLocation ? [String(selectedLocation.id)] : visibleLocations.map(row => String(row.id));
+  const [balances, products, config] = await Promise.all([
+    database.collection('stock_balances').find({ locationId: { $in: locationIds } }, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1, stockValue: 1, revision: 1 } }).toArray(),
+    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, category: 1, unitId: 1, minimumStock: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
+    database.collection<{ _id: string; units: Array<{ id: string; name: string }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } })
+  ]);
+  const showCost = hasPermission(user.role, 'accounting.read');
+  const balancesByProduct = new Map<string, typeof balances>();
+  for (const balance of balances) {
+    const id = String(balance.productId), entries = balancesByProduct.get(id) || [];
+    entries.push(balance); balancesByProduct.set(id, entries);
+  }
+  const rows = products.map(product => {
+    const entries = balancesByProduct.get(String(product.id)) || [];
+    const onHand = entries.reduce((sum, row) => sum.plus(String(row.onHand || '0')), new Decimal(0));
+    const reserved = entries.reduce((sum, row) => sum.plus(String(row.reserved || '0')), new Decimal(0));
+    const allocations = entries.reduce((sum, row) => sum.plus(String(row.offlineAllocated || '0')), new Decimal(0));
+    const available = Decimal.max(0, onHand.minus(reserved).minus(allocations));
+    const value = entries.reduce((sum, row) => sum.plus(String(row.stockValue || '0')), new Decimal(0));
+    const minimum = new Decimal(String(product.minimumStock || '0'));
+    const low = minimum.gt(0) && available.lte(minimum);
+    return { id: String(product.id), name: String(product.name), sku: String(product.sku), category: String(product.category), unit: config?.units.find(unit => unit.id === product.unitId)?.name || String(product.unitId), onHand: onHand.toFixed(3), available: available.toFixed(3), value: value.toFixed(2), low };
+  });
+  const totalValue = rows.reduce((sum, row) => sum.plus(row.value), new Decimal(0));
+  const lowCount = rows.filter(row => row.low).length;
+  const allLocationLabel = selectedLocation?.name || 'All permitted locations';
+  return <main className="dashboard-shell"><aside className="dashboard-side"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/pos">Shop POS</Link><Link className="side-link" href="/dashboard/sales">Sales history</Link><Link className="side-link" href="/dashboard/inventory">Inventory</Link><Link className="side-link" href="/dashboard/products">Products</Link><Link className="side-link" href="/dashboard/purchases">Purchases</Link><Link className="side-link" href="/dashboard/suppliers">Suppliers</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><p className="eyebrow">LOCATION STOCK BALANCES</p><h1>Inventory</h1></div><span className="user-chip">{user.name}</span></header>{hasPermission(user.role, 'inventory.transfer') && <p className="inventory-transfer-link"><Link href="/dashboard/inventory/transfers">Move stock between locations</Link></p>}{hasPermission(user.role, 'inventory.adjust') && <p className="inventory-transfer-link"><Link href="/dashboard/inventory/adjustments">Adjust or count stock</Link></p>}<div className="inventory-summary"><div><span>Location scope</span><b>{allLocationLabel}</b></div><div><span>Low stock items</span><b>{lowCount}</b></div>{showCost && <div><span>Inventory valuation</span><b>LKR {totalValue.toFixed(2)}</b></div>}</div><form className="inventory-filter" method="get"><label>Location<select name="locationId" defaultValue={selectedLocation?.id || ''}><option value="">All permitted locations</option>{visibleLocations.map(location => <option value={String(location.id)} key={String(location.id)}>{String(location.name)}</option>)}</select></label><button className="outline-button">Filter</button></form><div className="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>On hand</th><th>Available</th>{showCost && <th>Value</th>}<th>Status</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.unit}</small></td><td>{row.sku}</td><td>{row.category}</td><td>{row.onHand}</td><td>{row.available}</td>{showCost && <td>LKR {row.value}</td>}<td>{row.low ? <span className="stock-low">Low stock</span> : <span className="stock-ok">In range</span>}</td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-empty">No products are configured.</p>}</div><p className="inventory-footnote"><Boxes size={14}/> Balances are projections from purchase receipts, stock transfers, sales, and audited adjustments.</p></section></main>;
+}
