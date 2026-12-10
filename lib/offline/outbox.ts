@@ -38,6 +38,29 @@ export async function pendingOperations(userId: string, limit = 100): Promise<Hy
   return Promise.all(rows.map(async ({ encryptedPayload, ...operation }) => ({ ...operation, payload: await decryptPayload(encryptedPayload) })));
 }
 
+export async function unresolvedCashSessionOperations(userId: string, sessionId: string): Promise<Array<{ operationId: string; kind: PendingOperation['kind']; status: PendingOperation['status'] }>> {
+  await prepareLocalData(userId);
+  const database = getLocalDatabase();
+  const candidates = await database.outbox.where('createdByUserId').equals(userId).toArray();
+  const relevant = candidates.filter(operation => ['sale.create', 'sale.return', 'customer.payment', 'supplier.payment'].includes(operation.kind));
+  const matches: Array<{ operationId: string; kind: PendingOperation['kind']; status: PendingOperation['status'] }> = [];
+  for (const operation of relevant) {
+    const payload = await decryptPayload<Record<string, unknown>>(operation.encryptedPayload);
+    const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : {};
+    let belongsToSession = false;
+    if (operation.kind === 'sale.create') {
+      const payments = Array.isArray(record.payments) ? record.payments as Array<Record<string, unknown>> : [];
+      belongsToSession = record.cashSessionId === sessionId && payments.some(payment => payment.method === 'cash');
+    } else if (operation.kind === 'customer.payment' || operation.kind === 'supplier.payment') {
+      belongsToSession = record.cashSessionId === sessionId && record.method === 'cash';
+    } else if (operation.kind === 'sale.return') {
+      belongsToSession = record.refundMethod === 'cash' && (!record.cashSessionId || record.cashSessionId === sessionId);
+    }
+    if (belongsToSession) matches.push({ operationId: operation.operationId, kind: operation.kind, status: operation.status });
+  }
+  return matches;
+}
+
 export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; recordId?: string; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
   await prepareLocalData(userId);
   const database = getLocalDatabase();

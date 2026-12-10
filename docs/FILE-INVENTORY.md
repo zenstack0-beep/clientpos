@@ -189,7 +189,11 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `lib/validation/payment.ts`
 - `modules/accounting/payments.ts`
 - `tests/unit/payment-validation.test.ts`
+- `lib/offline/outbox.ts`
+- `tests/unit/offline.test.ts`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/TESTING.md`
 - `migrations/README.md`
 - `scripts/migrate-cash-sessions.mjs`
 
-The cash-session workflow is online-only for cash drawer updates. It covers cash POS sale, customer receipt, supplier payment, and cash refund linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Pending-operation-safe close, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.
+The cash-session workflow is online-only for cash drawer updates. It covers cash POS sale, customer receipt, supplier payment, and cash refund linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds are not queued offline. Before close, the UI syncs and checks unresolved cash operations in the current browser, including retained conflicts. The server cannot inspect pending outboxes on other devices, so multi-device close safety, daily reports, and Mongo/API/browser acceptance remain open. Migrations 0014 and 0015 have not been run against an existing database. Migration 0015 adds account 4300 without rewriting any past journals; historical cash-overage postings need accountant review if they exist.

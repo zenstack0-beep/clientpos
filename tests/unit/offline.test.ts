@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { getLocalDatabase, prepareUserSync } from '../../lib/offline/database';
 import { decryptPayload } from '../../lib/offline/crypto';
-import { acknowledgeOperation, applyRemoteSyncPage, commitOfflineOperation, markOperationConflicted, pendingOperations } from '../../lib/offline/outbox';
+import { acknowledgeOperation, applyRemoteSyncPage, commitOfflineOperation, markOperationConflicted, pendingOperations, unresolvedCashSessionOperations } from '../../lib/offline/outbox';
 
 Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true });
 
@@ -44,6 +44,29 @@ describe('IndexedDB outbox', () => {
     const retained = await getLocalDatabase().outbox.get(conflictOperation.operationId);
     expect(retained?.status).toBe('conflict');
     expect(retained?.lastError).toBe('Server stock changed');
+  });
+
+  it('finds unresolved cash operations for a drawer and retains conflict status', async () => {
+    const userId = 'c42ae965-39e7-442f-a947-4d0ed845d2f1';
+    const sessionId = 'f3820f95-0c7b-4c1b-9247-b5dd11bd6e98';
+    const saleOperationId = '5c1847f5-e670-4c75-aef2-06a6b80e6b56';
+    const paymentOperationId = '65be1d30-1d1b-4512-89ac-8cb6c914e8dd';
+    await commitOfflineOperation({ operation: {
+      ...operation, operationId: saleOperationId, createdByUserId: userId, kind: 'sale.create',
+      payload: { recordId: '82169023-cc27-4539-af69-e5997aeff278', record: { cashSessionId: sessionId, payments: [{ method: 'cash', amount: '10.00' }] } }
+    } });
+    await commitOfflineOperation({ operation: {
+      ...operation, operationId: paymentOperationId, createdByUserId: userId, kind: 'customer.payment',
+      payload: { recordId: 'b4475714-70e4-4de7-8c24-6f0822b88cda', record: { cashSessionId: sessionId, method: 'cash' } }
+    } });
+    await commitOfflineOperation({ operation: {
+      ...operation, operationId: 'dc067d70-6eef-42dc-bc4e-b4d461fbd6b1', createdByUserId: userId, kind: 'supplier.payment',
+      payload: { recordId: '0ae4e0e5-77c6-49a8-9267-bc9237862bcf', record: { cashSessionId: '07b5ab70-97a4-4727-af19-e837ab107786', method: 'cash' } }
+    } });
+    expect(await unresolvedCashSessionOperations(userId, sessionId)).toHaveLength(2);
+    await markOperationConflicted(userId, saleOperationId, 'Session closed');
+    expect(await unresolvedCashSessionOperations(userId, sessionId)).toContainEqual({ operationId: saleOperationId, kind: 'sale.create', status: 'conflict' });
+    expect((await unresolvedCashSessionOperations(userId, sessionId)).map(row => row.operationId)).not.toContain('dc067d70-6eef-42dc-bc4e-b4d461fbd6b1');
   });
 
   it('clears a previous-role cache but retains encrypted pending operations', async () => {
