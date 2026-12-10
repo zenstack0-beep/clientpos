@@ -6,7 +6,7 @@
 - No VAT/tax registration is assumed. Tax calculation is not implemented pending accountant approval.
 - Every posted journal must have at least two valid lines and equal debits/credits. Journal documents are immutable and unique by source transaction.
 - Sale returns are posted as separate immutable records. Debit sales returns and allowances; refund the original selected tender, or apply customer credit against the invoice receivable and record any remainder as customer advance. If tracked stock is returned, debit inventory and credit COGS at the original sale cost snapshot.
-- Purchase returns, invoice reversals, closed periods, and manual journals are not implemented yet.
+- Purchase returns are posted as separate immutable records. Cash/bank refunds cannot exceed the remaining original tender. Supplier credit reduces the original invoice payable where still open and records any excess as supplier advance. Inventory is credited at its current carrying value; account 5200 records the difference between the return credit and inventory carrying value. Closed periods and manual journals are not implemented yet.
 
 ## Implemented postings
 
@@ -16,6 +16,7 @@
 - Supplier payment: Dr payables for FIFO invoice allocations, Dr supplier advances for excess, and Cr cash/bank.
 - Applying a customer advance to a sale debits the customer-advance liability and credits sales as part of the normal invoice posting.
 - Sale return: Dr sales returns and allowances; Cr cash/card-clearing/bank according to the original tender, or Cr receivables/customer advances for a customer-credit note. For restocked items, Dr inventory and Cr COGS using the historical sale cost.
+- Purchase return: Dr cash/bank for the same-tender refund, or Dr accounts payable and supplier advances for a supplier-credit note; Cr inventory at current carrying value. Account 5200 balances any difference between the supplier credit/refund and inventory value removed. Bank refunds are marked unverified.
 
 Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually.
 

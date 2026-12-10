@@ -25,13 +25,14 @@ Password reset, MFA, device registration, and custom role editing are not implem
 | GET/POST | `/api/sales` | `sales.read.all` or own / `sales.create` | Read recent invoices or post transactional shop sale |
 | POST | `/api/sales/{saleId}/returns` | `sales.refund` | Process a partial/full return with original-cost stock restoration, cash/bank/card refund or customer credit, and balanced journal posting |
 | GET/POST | `/api/purchases` | `purchases.manage` | Read recent receipts or receive a supplier invoice |
+| POST | `/api/purchases/{purchaseId}/returns` | `purchases.manage` | Return received goods with tender-limited refund or supplier credit |
 | POST | `/api/payments/customer` | `customers.payment` | Apply receipt FIFO to open invoices; excess becomes customer advance |
 | POST | `/api/payments/supplier` | `suppliers.payment` | Apply payment FIFO to open invoices; excess becomes supplier advance |
 | GET/POST | `/api/inventory/transfers` | `inventory.transfer` | List recent transfers or move one product between two locations in the same division |
 | GET/POST | `/api/inventory/adjustments` | `inventory.adjust` | List recent adjustments or add/remove one product at one location with a reason |
 | POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations |
 
-The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase returns, sale voids/reversals, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, devices, sync pull, and backup APIs are not available.
+The inventory balance page is server-rendered behind `inventory.read`. Adjustment decreases cannot consume reserved or offline-allocated stock; increases require a unit cost. Both directions write an immutable movement and accounting entry. Purchase return, sale void/reversal, cash sessions, multi-product stock counts, internal use, full farm/service workflows, reports, devices, sync pull, and backup APIs are not available or complete.
 
 Customer and supplier statements are server-rendered at `/dashboard/customers/{customerId}` and `/dashboard/suppliers/{supplierId}`. Customer statements require `customers.read` plus `accounting.read`; supplier statements require `suppliers.manage` plus `accounting.read`. They are not exposed as separate JSON endpoints.
 
@@ -44,5 +45,7 @@ Customer and supplier statements are server-rendered at `/dashboard/customers/{c
 ## Purchase request
 
 `POST /api/purchases` accepts `purchaseId`, supplier and supplier invoice identifiers, division/location, product quantity/cost lines, freight/other landed costs, invoice discount, cash/bank/supplier-advance payment lines, origin mode, timestamp, and notes. The service writes stock, weighted-average cost, supplier payable, receipt, and journal atomically.
+
+`POST /api/purchases/{purchaseId}/returns` accepts `returnId`, division, distinct purchase `lineIndex`/quantity pairs, refund method (`cash`, `bank_transfer`, `supplier_credit`), reason, origin mode, timestamp, and notes. Cash/bank refunds cannot exceed the original amount paid by the same method. Supplier credit lowers the remaining invoice payable first and records any excess as supplier advance. Returned stock is removed at current carrying value and the variance against the supplier return amount is posted to account 5200. Returns are immutable; the API does not rewrite the original purchase.
 
 No request accepts payment card numbers or payment credentials. Card/bank values are manual unverified declarations.

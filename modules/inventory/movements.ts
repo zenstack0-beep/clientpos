@@ -8,7 +8,7 @@ export type InventoryMovement = {
   productId: string;
   divisionId: string;
   locationId: string;
-  kind: 'receipt' | 'issue' | 'transfer-out' | 'transfer-in' | 'adjustment' | 'consumption' | 'mortality' | 'return';
+  kind: 'receipt' | 'issue' | 'transfer-out' | 'transfer-in' | 'adjustment' | 'consumption' | 'mortality' | 'return' | 'purchase-return';
   quantityDelta: string;
   unitCost: string;
   totalCost: string;

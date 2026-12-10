@@ -73,14 +73,16 @@ export async function readCustomerStatement(database: Db, customerId: string) {
 }
 
 export async function readSupplierStatement(database: Db, supplierId: string) {
-  const [purchases, payments, summary] = await Promise.all([
+  const [purchases, payments, credits, summary] = await Promise.all([
     database.collection<LedgerDocument>('purchases').find({ supplierId }, { projection: { _id: 0, id: 1, purchaseNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
     database.collection<LedgerDocument>('supplier_payments').find({ supplierId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
+    database.collection<LedgerDocument>('purchase_returns').find({ supplierId, refundMethod: 'supplier_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
     database.collection<LedgerDocument>('supplier_balances').findOne({ supplierId }, { projection: { _id: 0, balance: 1, advance: 1 } })
   ]);
   const entries: AccountActivityInput[] = [];
   purchases.forEach(purchase => appendInvoiceActivities(entries, purchase, 'purchase'));
   payments.forEach(payment => appendLaterPayment(entries, payment, 'supplier'));
+  credits.forEach(credit => entries.push({ id: credit.id, occurredAt: timestamp(credit.occurredAt), createdAt: timestamp(credit.createdAt), reference: credit.returnNumber || credit.id, description: 'Purchase return supplier credit', direction: 'decrease', amount: value(credit.refundAmount) }));
   const currentPayable = value(summary?.balance), currentAdvance = value(summary?.advance);
   const opening = money(decimal(currentPayable).minus(currentAdvance).minus(activityNetChange(entries))).toFixed(2);
   return { currentPayable, currentAdvance, statement: buildAccountStatement(entries, opening) };

@@ -10,6 +10,7 @@ The browser stores selected entity projections and queued commands in Dexie/Inde
 - A queued inventory transfer does not move or reserve stock until accepted; the server rechecks available source stock when synchronizing.
 - Farm batch/mortality operations update only the encrypted local projection while queued; the server rechecks the batch and remaining quantity transactionally. Farm costs are not assigned pending accounting policy.
 - Sale returns are tentative offline records. The server rechecks prior returns, original sale snapshots, refund tender limits, customer ledger balances, and stock before posting; unresolved returns stay in the outbox.
+- Supplier purchase returns are tentative offline records. The server rechecks prior return quantities, original payment tenders, stock availability, supplier payable/advance balances, and carrying value before posting; unresolved returns stay in the outbox.
 - Card and bank declarations remain unverified; no card data is collected.
 - Push sync runs on app startup, connectivity recovery, and a local outbox event. Acknowledged records receive server metadata; conflicts/rejections remain in the local outbox.
 - The service worker caches only the public shell (`/`, `/login`, `/setup`, `/offline`, and manifest), never APIs or authenticated dashboard pages.
@@ -32,4 +33,4 @@ sequenceDiagram
   UI->>IDB: Reconcile acknowledgement; retain failed operations
 ```
 
-The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales and returns, purchases/goods receiving, customer payments, supplier payments, same-division inventory transfers, and farm production/mortality records. Other enum values are rejected as unsupported.
+The accepted push types currently include customer creation, product creation/upsert-as-insert, shop sales and returns, purchases/goods receiving and supplier returns, customer payments, supplier payments, same-division inventory transfers, and farm production/mortality records. Other enum values are rejected as unsupported.

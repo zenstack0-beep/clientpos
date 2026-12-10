@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { getLocalDatabase } from '@/lib/offline/database';
 
@@ -28,5 +29,5 @@ export function PurchaseTable({ serverRows }: { serverRows: PurchaseRow[] }) {
     window.addEventListener('bw-local-data-updated', refresh);
     return () => { window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refresh); };
   }, [refresh]);
-  return <div className="table-wrap"><table><thead><tr><th>Purchase</th><th>Supplier invoice</th><th>Supplier</th><th>Division</th><th>Total</th><th>Paid</th><th>Balance / status</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><b>{row.purchaseNumber}</b><small>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK') : ''}</small></td><td>{row.supplierInvoiceNumber || '—'}</td><td>{row.supplierName || '—'}</td><td>{row.division || '—'}</td><td>{row.totalAmount}</td><td>{row.paidAmount}</td><td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.dueAmount}</td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-empty">No purchases received yet.</p>}</div>;
+  return <div className="table-wrap"><table><thead><tr><th>Purchase</th><th>Supplier invoice</th><th>Supplier</th><th>Division</th><th>Total</th><th>Paid</th><th>Balance / status</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><b>{row.status === 'pending-sync' ? row.purchaseNumber : <Link href={`/dashboard/purchases/${row.id}`}>{row.purchaseNumber}</Link>}</b><small>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK') : ''}</small></td><td>{row.supplierInvoiceNumber || '—'}</td><td>{row.supplierName || '—'}</td><td>{row.division || '—'}</td><td>{row.totalAmount}</td><td>{row.paidAmount}</td><td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.dueAmount}</td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-empty">No purchases received yet.</p>}</div>;
 }

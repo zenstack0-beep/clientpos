@@ -20,6 +20,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | `inventory_adjustments` | Immutable single-product count correction, found stock, damage/loss, opening balance, or other adjustment | Unique adjustment ID/number; paired stock projection, movement, and journal entry |
 | `sales` | Immutable shop invoice, line snapshots, payment declarations, due and COGS | Idempotent sale ID and invoice number |
 | `purchases` | Goods receipt and supplier invoice snapshots, costs and payment details | Idempotent purchase ID; unique supplier invoice |
+| `sale_returns`, `purchase_returns` | Immutable return line, tender/credit, actor, and source-invoice snapshots | Unique return ID/number; source history indexes; versioned migrations 0009/0010 |
 | `customer_balances` | Customer receivable and advance projection | Updated with sales and receipts; reconcile to source transactions |
 | `supplier_balances` | Supplier payable and advance projection | Updated with purchases and payments; reconcile to source transactions |
 | `customer_payments`, `supplier_payments` | Payment receipts and invoice allocations | Idempotent payment IDs, append-only receipts |
@@ -35,6 +36,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 
 - Shop sale: validate division/location/customer/pricing/stock/permissions; issue stock at location weighted-average cost; insert movement and immutable sale; update receivable projection; append journal; assign invoice number in one MongoDB transaction.
 - Purchase receipt: validate supplier/product/units; allocate invoice discount and landed costs; update weighted-average stock and latest purchase cost (never selling price); insert receipt movement and purchase; update supplier payable; append journal; assign purchase number in one transaction.
+- Purchase return: validate the original invoice, remaining line quantities, same-tender refund limit or supplier credit, and unreserved/unallocated stock; reduce inventory at current carrying value; update payable and supplier advance; record any purchase return value variance; insert immutable return, movement, and journal atomically.
 - Inventory transfer: validate both active locations in the same division and available source stock; apply the source weighted-average cost at destination; update both location balances and write paired movements plus an immutable transfer record in one transaction. Same-division transfers do not create accounting revenue or expense.
 - Inventory adjustment: validate an active division/location and tracked product; require a unit cost for an increase, value decreases at current weighted-average cost, and prohibit decreases below reservations/offline allocations. Update stock, append an immutable adjustment and movement, and post inventory-gain or shrinkage accounting in one transaction.
 - Customer/supplier payment: allocate FIFO against open invoices in one division; reduce balance and add any excess to advances; insert receipt/allocation; append journal in one transaction.
@@ -42,6 +44,6 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 
 ## Index policy
 
-Versions 4, 6, and 7 create operational, transfer, and adjustment indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Version 6 indexes transfer ID and number uniquely and supports division-scoped and global transfer history. Version 7 indexes adjustment ID/number uniquely, supports global history, and additively seeds the inventory-adjustment gain account. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts.
+Versions 4, 6, 7, 9, and 10 create operational, transfer, adjustment, sale-return, and purchase-return indexes idempotently during first-owner setup, outside the transaction and before business records are inserted. Versions 9/10 also seed additive return/variance accounts. Version 5 seeds the serialized staff-administration lock inside setup. Migrations use stable names; no destructive index operation or collection deletion is automated. Before any existing environment with records is upgraded, verify the backup and inspect duplicate-key or index-name conflicts. Existing Blue Water workspaces use explicit migration scripts after backup verification.
 
 No migration has been run against Atlas yet. The local development target has only received a read-only ping.
