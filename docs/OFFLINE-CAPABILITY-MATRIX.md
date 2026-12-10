@@ -4,7 +4,7 @@ This matrix describes the current implementation, not the full offline scope in 
 
 | Operation | Current classification | What is stored locally | Reconnection behavior and limits |
 |---|---|---|---|
-| Product creation | Recorded offline, pending server validation | Encrypted product command and optimistic projection | Server checks the current role and catalog uniqueness |
+| Product creation or duplication | Recorded offline, pending server validation | Encrypted product command and optimistic projection; a duplicate gets a new ID and must have a new SKU | Server checks the current role, catalog uniqueness, configured category/unit, and pricing. Product copies do not copy stock balances or movement history |
 | Product edit, price change, activation/deactivation | Recorded offline, pending server validation | Encrypted revisioned edit and optimistic product projection | Cloud rechecks `products.manage`, the current revision, category/unit rules, and price against current purchase cost; successful price edits append history. Wholesale edits also require `accounting.read`. Stale revisions remain conflicts for review; imports and bulk edits are not implemented |
 | Customer creation | Recorded offline, pending server validation | Encrypted customer command and optimistic projection | Server checks the current role and shared-directory constraints; customer edits and merge are not covered |
 | Shop sale | Recorded offline, pending server validation | Encrypted sale command and provisional local record | Cloud rechecks prices, role, customer credit, stock, cash-session/device conditions, and idempotency. No stock/credit allocation is made on the device; invoice numbering and authoritative balances wait for acceptance |

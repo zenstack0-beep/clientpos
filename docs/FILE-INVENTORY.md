@@ -604,8 +604,10 @@ The POS product list now includes barcode and category values. It supports categ
 - `app/api/products/[productId]/route.ts`
 - `migrations/0022-product-history.ts`
 - `modules/catalog/products.ts`
+- `lib/catalog/duplicate-product.ts`
 - `scripts/migrate-product-history.mjs`
 - `tests/unit/product-update.test.ts`
+- `tests/unit/product-duplicate.test.ts`
 
 ### Updated
 
@@ -634,4 +636,4 @@ The POS product list now includes barcode and category values. It supports categ
 - `modules/synchronization/push.ts`
 - `package.json`
 
-Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` uses the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run. Product import/export, bulk edits, variations, images, barcode labels, and manager conflict-resolution UX remain incomplete.
+Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run. Product import/export, bulk edits, variations, images, barcode labels, and manager conflict-resolution UX remain incomplete.
