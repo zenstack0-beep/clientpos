@@ -5,15 +5,15 @@ import { decimal, money } from '@/lib/financial/decimal';
 import { appendJournalEntry } from './ledger';
 
 type CashActor = { id: string; name: string; role: string };
-type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
+type CashSession = { id: string; registerId: string; divisionId: string; locationId: string; cashierUserId: string; status: string; openingCash: Decimal128; cashSales: Decimal128; cashReceipts?: Decimal128; cashPayments?: Decimal128; cashIn: Decimal128; cashOut: Decimal128; cashExpenses: Decimal128; openedAt: Date; closedAt?: Date; countedCash?: Decimal128; expectedCash?: Decimal128; variance?: Decimal128; closeEventId?: string; closePayloadHash?: string };
 type CashSessionDraft = { sessionId: string; registerId: string; openingCash: string };
 type CashEntryDraft = { eventId: string; sessionId: string; kind: 'cash_in' | 'cash_out' | 'expense'; amount: string; note: string };
 
 const text = (value?: Decimal128) => value?.toString() || '0.00';
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSales' | 'cashIn' | 'cashOut' | 'cashExpenses'>): string {
-  return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashIn)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
+export function expectedCash(session: Pick<CashSession, 'openingCash' | 'cashSales' | 'cashReceipts' | 'cashPayments' | 'cashIn' | 'cashOut' | 'cashExpenses'>): string {
+  return money(decimal(text(session.openingCash)).plus(text(session.cashSales)).plus(text(session.cashReceipts)).plus(text(session.cashIn)).minus(text(session.cashPayments)).minus(text(session.cashOut)).minus(text(session.cashExpenses))).toFixed(2);
 }
 
 export function cashEntryJournalLines(kind: CashEntryDraft['kind'], amount: string, divisionId: string, note: string) {
@@ -46,8 +46,12 @@ export function cashVarianceJournalLines(variance: string, divisionId: string) {
 
 export async function openCashSession(database: Db, transaction: ClientSession, actor: CashActor, draft: CashSessionDraft) {
   const registers = database.collection<{ id: string; name: string; divisionId: string; locationId: string; active: boolean }>('cash_registers');
-  const register = await registers.findOne({ id: draft.registerId, active: true, divisionId: 'aquarium-shop', locationId: 'aquarium-shop' }, { session: transaction });
+  const register = await registers.findOne({ id: draft.registerId, active: true }, { session: transaction });
   if (!register) throw new Error('CASH_REGISTER_UNAVAILABLE');
+  if (actor.role === 'cashier' && register.divisionId !== 'aquarium-shop') throw new Error('CASH_REGISTER_UNAVAILABLE');
+  const division = await database.collection('divisions').findOne({ id: register.divisionId, active: true }, { session: transaction, projection: { _id: 0, id: 1 } });
+  const location = await database.collection('inventory_locations').findOne({ id: register.locationId, active: true, divisionIds: register.divisionId }, { session: transaction, projection: { _id: 0, id: 1 } });
+  if (!division || !location) throw new Error('CASH_REGISTER_UNAVAILABLE');
   const sessions = database.collection<CashSession>('cash_sessions');
   const duplicate = await sessions.findOne({ id: draft.sessionId }, { session: transaction });
   if (duplicate) {
@@ -60,6 +64,7 @@ export async function openCashSession(database: Db, transaction: ClientSession, 
     id: draft.sessionId, registerId: register.id, registerName: register.name, divisionId: register.divisionId, locationId: register.locationId,
     cashierUserId: actor.id, cashierName: actor.name, status: 'open',
     openingCash: Decimal128.fromString(money(draft.openingCash).toFixed(2)), cashSales: Decimal128.fromString('0.00'),
+    cashReceipts: Decimal128.fromString('0.00'), cashPayments: Decimal128.fromString('0.00'),
     cashIn: Decimal128.fromString('0.00'), cashOut: Decimal128.fromString('0.00'), cashExpenses: Decimal128.fromString('0.00'),
     openedAt: now, createdAt: now, updatedAt: now
   };

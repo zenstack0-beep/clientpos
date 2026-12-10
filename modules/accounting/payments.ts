@@ -8,10 +8,33 @@ import type { CustomerPaymentDraft, SupplierPaymentDraft } from '@/lib/validatio
 type PaymentActor = { id: string; role: string };
 type PaymentAccount = 'account-1000' | 'account-1010' | 'account-1020';
 type OpenInvoice = { id: string; divisionId: string; dueAmount: Decimal128; occurredAt: Date; createdAt: Date };
+type CashPaymentDraft = { cashSessionId?: string; method: 'cash' | 'card' | 'bank_transfer'; divisionId: string };
 
 const cashAccount: Record<'cash' | 'card' | 'bank_transfer', PaymentAccount> = { cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010' };
 const hash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const amountText = (value: Decimal) => money(value).toFixed(2);
+
+async function resolveCashSession(database: Db, session: ClientSession, actor: PaymentActor, draft: CashPaymentDraft) {
+  if (draft.method !== 'cash') {
+    if (draft.cashSessionId) throw new Error('CASH_SESSION_METHOD_MISMATCH');
+    return null;
+  }
+  if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+  const cashSession = await database.collection<{ id: string; divisionId: string; cashierUserId: string; status: string }>('cash_sessions').findOne(
+    { id: draft.cashSessionId, cashierUserId: actor.id, status: 'open', divisionId: draft.divisionId },
+    { session, projection: { _id: 0, id: 1, divisionId: 1, cashierUserId: 1, status: 1 } }
+  );
+  if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  return cashSession;
+}
+
+async function recordSessionCash(database: Db, session: ClientSession, cashSessionId: string, actorId: string, field: 'cashReceipts' | 'cashPayments', amount: Decimal) {
+  const result = await database.collection('cash_sessions').updateOne(
+    { id: cashSessionId, cashierUserId: actorId, status: 'open' },
+    { $inc: { [field]: Decimal128.fromString(amount.toFixed(2)) }, $set: { updatedAt: new Date() } }, { session }
+  );
+  if (result.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
+}
 
 async function nextNumber(database: Db, session: ClientSession, prefix: string, date: Date) {
   const year = date.getUTCFullYear(), id = `${prefix}-${year}`;
@@ -65,6 +88,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
   if (!await database.collection('divisions').findOne({ id: draft.divisionId, active: true }, { session, projection: { _id: 0, id: 1 } })) throw new Error('DIVISION_UNAVAILABLE');
   const customer = await database.collection<{ id: string; name: string; active: boolean }>('customers').findOne({ id: draft.customerId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, active: 1 } });
   if (!customer) throw new Error('CUSTOMER_UNAVAILABLE');
+  const cashSession = await resolveCashSession(database, session, actor, draft);
   const occurredAt = new Date(draft.occurredAt || Date.now()), now = new Date();
   const paymentAmount = money(draft.amount);
   const currentBalance = await database.collection<{ customerId: string; balance: Decimal128; advance?: Decimal128 }>('customer_balances').findOne({ customerId: customer.id }, { session });
@@ -79,7 +103,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
   }, { upsert: true, session });
   const receiptNumber = await nextNumber(database, session, 'customer-receipts', occurredAt);
   await payments.insertOne({ id: draft.paymentId, receiptNumber, payloadHash: paymentHash, customerId: customer.id, customerName: customer.name,
-    divisionId: draft.divisionId, amount: Decimal128.fromString(paymentAmount.toFixed(2)), appliedAmount: Decimal128.fromString(applied.toFixed(2)),
+    divisionId: draft.divisionId, ...(cashSession ? { cashSessionId: cashSession.id } : {}), amount: Decimal128.fromString(paymentAmount.toFixed(2)), appliedAmount: Decimal128.fromString(applied.toFixed(2)),
     advanceAmount: Decimal128.fromString(advance.toFixed(2)), allocations: requested.allocations.map(row => ({ saleId: row.invoiceId, amount: Decimal128.fromString(row.amount) })),
     method: draft.method, status: draft.method === 'cash' ? 'recorded' : 'unverified', originMode: draft.originMode, notes: draft.notes,
     createdByUserId: actor.id, occurredAt, createdAt: now }, { session });
@@ -89,6 +113,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
     ...(advance.gt(0) ? [{ accountId: 'account-2100', debit: '0.00', credit: advance.toFixed(2), divisionId: draft.divisionId, memo: 'Customer advance' }] : [])
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Customer receipt ${receiptNumber}`, lines });
+  if (cashSession) await recordSessionCash(database, session, cashSession.id, actor.id, 'cashReceipts', paymentAmount);
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }
 
@@ -102,6 +127,7 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
   if (!await database.collection('divisions').findOne({ id: draft.divisionId, active: true }, { session, projection: { _id: 0, id: 1 } })) throw new Error('DIVISION_UNAVAILABLE');
   const supplier = await database.collection<{ id: string; name: string; active: boolean }>('suppliers').findOne({ id: draft.supplierId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, active: 1 } });
   if (!supplier) throw new Error('SUPPLIER_UNAVAILABLE');
+  const cashSession = await resolveCashSession(database, session, actor, draft);
   const occurredAt = new Date(draft.occurredAt || Date.now()), now = new Date();
   const paymentAmount = money(draft.amount);
   const currentBalance = await database.collection<{ supplierId: string; balance: Decimal128; advance?: Decimal128 }>('supplier_balances').findOne({ supplierId: supplier.id }, { session });
@@ -116,7 +142,7 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
   }, { upsert: true, session });
   const receiptNumber = await nextNumber(database, session, 'supplier-receipts', occurredAt);
   await payments.insertOne({ id: draft.paymentId, receiptNumber, payloadHash: paymentHash, supplierId: supplier.id, supplierName: supplier.name,
-    divisionId: draft.divisionId, amount: Decimal128.fromString(paymentAmount.toFixed(2)), appliedAmount: Decimal128.fromString(applied.toFixed(2)),
+    divisionId: draft.divisionId, ...(cashSession ? { cashSessionId: cashSession.id } : {}), amount: Decimal128.fromString(paymentAmount.toFixed(2)), appliedAmount: Decimal128.fromString(applied.toFixed(2)),
     advanceAmount: Decimal128.fromString(advance.toFixed(2)), allocations: requested.allocations.map(row => ({ purchaseId: row.invoiceId, amount: Decimal128.fromString(row.amount) })),
     method: draft.method, status: draft.method === 'cash' ? 'recorded' : 'unverified', originMode: draft.originMode, notes: draft.notes,
     createdByUserId: actor.id, occurredAt, createdAt: now }, { session });
@@ -126,5 +152,6 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
     { accountId: cashAccount[draft.method], debit: '0.00', credit: paymentAmount.toFixed(2), divisionId: draft.divisionId, memo: draft.method }
   ];
   await appendJournalEntry(database, session, { transactionId: draft.paymentId, divisionId: draft.divisionId, occurredAt, description: `Supplier payment ${receiptNumber}`, lines });
+  if (cashSession) await recordSessionCash(database, session, cashSession.id, actor.id, 'cashPayments', paymentAmount);
   return { paymentId: draft.paymentId, receiptNumber, amount: paymentAmount.toFixed(2), appliedAmount: applied.toFixed(2), advanceAmount: advance.toFixed(2), duplicate: false };
 }

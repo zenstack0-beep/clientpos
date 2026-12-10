@@ -30,6 +30,9 @@ export async function POST(request: Request) {
     if (code === 'DIVISION_UNAVAILABLE') return NextResponse.json({ error: 'This division is unavailable.' }, { status: 400 });
     if (code === 'CUSTOMER_UNAVAILABLE') return NextResponse.json({ error: 'This customer is unavailable.' }, { status: 400 });
     if (code === 'CUSTOMER_LEDGER_RECONCILIATION_REQUIRED') return NextResponse.json({ error: 'Customer invoices and balance need reconciliation before this payment can be posted.' }, { status: 409 });
+    if (code === 'CASH_SESSION_REQUIRED') return NextResponse.json({ error: 'Open your division cash register before receiving cash.' }, { status: 400 });
+    if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });
+    if (code === 'CASH_SESSION_METHOD_MISMATCH') return NextResponse.json({ error: 'A cash session can only be attached to a cash payment.' }, { status: 400 });
     return NextResponse.json({ error: 'Customer payment could not be posted. No receipt or journal was saved.' }, { status: 500 });
   } finally { await session.endSession(); }
 }

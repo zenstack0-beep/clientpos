@@ -179,5 +179,15 @@ The synchronization, device, and inventory-history files in this inventory are d
 - `modules/synchronization/push.ts`
 - `package.json`
 - `tests/unit/permissions.test.ts`
+- `app/api/payments/customer/route.ts`
+- `app/api/payments/supplier/route.ts`
+- `app/dashboard/customers/page.tsx`
+- `app/dashboard/suppliers/page.tsx`
+- `app/dashboard/payments/payment-form.tsx`
+- `lib/validation/payment.ts`
+- `modules/accounting/payments.ts`
+- `tests/unit/payment-validation.test.ts`
+- `migrations/README.md`
+- `scripts/migrate-cash-sessions.mjs`
 
-The cash-session workflow is currently online-only. It covers cash POS sale linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash receipts/refunds/supplier payments, offline close and pending-sale reconciliation, daily reports, and Mongo/API/browser acceptance remain open. Migration 0014 has not been run against an existing database.
+The cash-session workflow is currently online-only for drawer control. It covers cash POS sale linkage, customer receipt and supplier payment linkage, drawer open/close, bank transfers, petty-cash expenses, variance approval, and corresponding journal postings. Cash refunds, offline close and pending-operation reconciliation, daily reports, and Mongo/API/browser acceptance remain open. Migration 0014 has not been run against an existing database.

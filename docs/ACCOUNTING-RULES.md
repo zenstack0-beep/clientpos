@@ -12,14 +12,14 @@
 
 - Sale: Dr cash/bank/card-clearing for payment lines, Dr accounts receivable for credit, Cr net sales. For tracked stock, Dr COGS and Cr inventory at the location's weighted-average cost.
 - Goods receipt: Dr inventory at landed cost, Cr cash/bank for paid amounts, Cr accounts payable for the remainder. Supplier advances applied to a receipt credit the supplier-advance asset.
-- Customer receipt: Dr cash/bank/card-clearing, Cr receivable for FIFO invoice allocations, and Cr customer advances for excess.
-- Supplier payment: Dr payables for FIFO invoice allocations, Dr supplier advances for excess, and Cr cash/bank.
-- Cash drawer transfer in/out: Dr cash and Cr bank for bank withdrawals into the drawer; Dr bank and Cr cash for drawer deposits. A petty-cash expense debits operating expenses and credits cash. A manager-approved count shortage debits cash shortages and credits cash; an overage debits cash and credits cash overages. Each post is immutable and idempotent under its source event/session.
+- Customer receipt: Dr cash/bank/card-clearing, Cr receivable for FIFO invoice allocations, and Cr customer advances for excess. Cash receipts require the acting cashier's open session in the same division and increase that drawer's expected cash in the same transaction.
+- Supplier payment: Dr payables for FIFO invoice allocations, Dr supplier advances for excess, and Cr cash/bank. Cash payments require the acting cashier's open session in the same division and reduce that drawer's expected cash in the same transaction.
+- Cash drawer transfer in/out: Dr cash and Cr bank for bank withdrawals into the drawer; Dr bank and Cr cash for drawer deposits. A petty-cash expense debits operating expenses and credits cash. A manager-approved count shortage debits cash shortages and credits cash; an overage debits cash and credits cash overages. Each post is immutable and idempotent under its source event/session. Expected cash adds cash sales, customer receipts, and cash-in, then subtracts supplier cash payments, cash-out, and expenses.
 - Applying a customer advance to a sale debits the customer-advance liability and credits sales as part of the normal invoice posting.
 - Sale return: Dr sales returns and allowances; Cr cash/card-clearing/bank according to the original tender, or Cr receivables/customer advances for a customer-credit note. For restocked items, Dr inventory and Cr COGS using the historical sale cost.
 - Purchase return: Dr cash/bank for the same-tender refund, or Dr accounts payable and supplier advances for a supplier-credit note; Cr inventory at current carrying value. Account 5200 balances any difference between the supplier credit/refund and inventory value removed. Bank refunds are marked unverified.
 
-Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually.
+Card/bank transactions are marked unverified because no payment gateway is connected. They must be reconciled manually. Cash refunds, offline cash-session close reconciliation, and daily reconciliation reports remain unimplemented.
 
 ## Required accountant review
 

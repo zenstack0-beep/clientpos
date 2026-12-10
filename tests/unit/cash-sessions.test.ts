@@ -8,10 +8,12 @@ describe('cash register accounting', () => {
     expect(expectedCash({
       openingCash: Decimal128.fromString('100.00'),
       cashSales: Decimal128.fromString('29.99'),
+      cashReceipts: Decimal128.fromString('7.25'),
+      cashPayments: Decimal128.fromString('3.10'),
       cashIn: Decimal128.fromString('20.01'),
       cashOut: Decimal128.fromString('10.00'),
       cashExpenses: Decimal128.fromString('5.50')
-    })).toBe('134.50');
+    })).toBe('138.65');
   });
 
   it.each([

@@ -25,11 +25,13 @@ if (!process.argv.includes('--backup-verified')) {
       for (const register of [
         { id: 'aquarium-shop-counter-1', name: 'Shop counter 1' },
         { id: 'aquarium-shop-counter-2', name: 'Shop counter 2' },
-        { id: 'aquarium-shop-counter-3', name: 'Shop counter 3' }
+        { id: 'aquarium-shop-counter-3', name: 'Shop counter 3' },
+        { id: 'fish-farm-counter-1', name: 'Farm office till', divisionId: 'fish-farm', locationId: 'fish-farm' },
+        { id: 'aquarium-service-counter-1', name: 'Service desk till', divisionId: 'aquarium-service', locationId: 'aquarium-service' }
       ]) {
         await database.collection('cash_registers').updateOne(
           { id: register.id },
-          { $setOnInsert: { ...register, divisionId: 'aquarium-shop', locationId: 'aquarium-shop', active: true, createdAt: now } },
+          { $setOnInsert: { ...register, divisionId: register.divisionId || 'aquarium-shop', locationId: register.locationId || 'aquarium-shop', active: true, createdAt: now } },
           { upsert: true }
         );
       }

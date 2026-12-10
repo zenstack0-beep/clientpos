@@ -3,7 +3,9 @@ import type { ClientSession, Db } from 'mongodb';
 const defaultRegisters = [
   { id: 'aquarium-shop-counter-1', name: 'Shop counter 1', divisionId: 'aquarium-shop', locationId: 'aquarium-shop' },
   { id: 'aquarium-shop-counter-2', name: 'Shop counter 2', divisionId: 'aquarium-shop', locationId: 'aquarium-shop' },
-  { id: 'aquarium-shop-counter-3', name: 'Shop counter 3', divisionId: 'aquarium-shop', locationId: 'aquarium-shop' }
+  { id: 'aquarium-shop-counter-3', name: 'Shop counter 3', divisionId: 'aquarium-shop', locationId: 'aquarium-shop' },
+  { id: 'fish-farm-counter-1', name: 'Farm office till', divisionId: 'fish-farm', locationId: 'fish-farm' },
+  { id: 'aquarium-service-counter-1', name: 'Service desk till', divisionId: 'aquarium-service', locationId: 'aquarium-service' }
 ];
 
 export async function ensureCashSessionIndexes(database: Db) {
