@@ -4,7 +4,7 @@
 
 The user selected the existing Vercel project `clientpos` and production domain `clientpos.vercel.app`; read-only metadata matched repository `zenstack0-beep/clientpos`. No Vercel settings, environment values, aliases, or deployments have been changed. The current domain still serves the existing deployment.
 
-The repo's `vercel.json` now selects Next.js, invokes the Webpack build command, uses `npm ci`, sets `sin1`, and adds baseline security headers. No direct deployment has been created.
+The repo's `vercel.json` selects Next.js, invokes the Webpack build command, uses `npm ci`, explicitly sets the output directory to `.next`, sets `sin1`, and adds baseline security headers. The explicit output directory overrides a mismatched Vercel dashboard setting such as `public`, where Next.js does not place `routes-manifest.json`.
 
 ## Environment separation before preview/production
 
