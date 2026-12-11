@@ -958,6 +958,7 @@ The shared record forms now use aligned responsive grids, and narrow screens use
 - `app/dashboard/service/page.tsx`
 - `app/offline/offline-workspace.tsx`
 - `app/erp-custom.css`
+- `public/sw.js`
 - `docs/FILE-INVENTORY.md`
 - `docs/IMPLEMENTATION-STATUS.md`
 - `docs/ROLLBACK-PLAN.md`

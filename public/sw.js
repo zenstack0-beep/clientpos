@@ -1,4 +1,4 @@
-const CACHE = 'blue-water-shell-v3';
+const CACHE = 'blue-water-shell-v4';
 const SHELL = ['/', '/login', '/setup', '/offline', '/manifest.webmanifest'];
 
 async function cacheOfflinePage(cache) {
