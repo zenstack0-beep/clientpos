@@ -6,6 +6,7 @@ import { ProductForm } from './product-form';
 import { ProductCategoryManager } from './category-manager';
 import { ProductImporter } from './product-importer';
 import { ProductTable, type ProductRow } from './product-table';
+import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,14 +14,16 @@ export default async function ProductsPage() {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'products.read')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot view the product catalogue.</p><Link href="/dashboard">Back to overview</Link></section>;
   const canManage = hasPermission(user.role, 'products.manage');
-  const [products, config, suppliers] = await Promise.all([
+  const [products, config, suppliers, business] = await Promise.all([
     database.collection('products').find(hasPermission(user.role, 'products.manage') ? {} : { active: true }, { projection: { _id: 0 }, sort: { name: 1 }, limit: 200 }).toArray(),
     database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; revision?: number; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { categories: 1, inactiveCategories: 1, revision: 1, units: 1 } }),
-    canManage ? database.collection<{ id: string; name: string }>('suppliers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1 }, limit: 500 }).toArray() : Promise.resolve([])
+    canManage ? database.collection<{ id: string; name: string }>('suppliers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1 }, limit: 500 }).toArray() : Promise.resolve([]),
+    database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { settings: 1 } })
   ]);
   const showCost = hasPermission(user.role, 'accounting.read');
   const inactiveCategories = config?.inactiveCategories || [];
   const activeCategories = (config?.categories || []).filter(category => !inactiveCategories.includes(category));
+  const lowStockDefault = business?.settings ? readBusinessSettings(business.settings).defaultLowStockLevel : defaultBusinessSettings.defaultLowStockLevel;
   const serverRows: ProductRow[] = products.map(row => ({
     id: String(row.id), name: String(row.name), type: String(row.type || 'equipment'), sku: String(row.sku),
     barcode: String(row.barcode || ''), category: String(row.category), description: String(row.description || ''), brand: String(row.brand || ''),
@@ -28,5 +31,5 @@ export default async function ProductsPage() {
     ...(showCost && row.wholesalePrice ? { wholesalePrice: String(row.wholesalePrice) } : {}), minimumStock: String(row.minimumStock || '0'),
     ...(showCost ? { cost: String(row.cost || '') } : {}), unitId: String(row.unitId), trackStock: row.trackStock !== false, active: row.active !== false, revision: Number(row.revision || 1)
   }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Product catalogue</h1><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><Boxes size={20}/></div><div><p className="eyebrow">CENTRAL INVENTORY</p><h2>Products</h2><p>One catalogue shared across the shop, farm and service divisions.</p></div></div>{canManage && <><ProductCategoryManager key={config?.revision || 1} categories={config?.categories || []} inactiveCategories={inactiveCategories} revision={config?.revision || 1}/><ProductImporter categories={activeCategories} units={config?.units || []} suppliers={suppliers} existingProducts={serverRows.map(({ id, sku, barcode }) => ({ id, sku, barcode }))} userId={user.id} role={user.role}/><ProductForm categories={activeCategories} units={config?.units || []} suppliers={suppliers} userId={user.id}/></>}<ProductTable serverRows={serverRows} showCost={showCost} units={config?.units || []} categories={activeCategories} suppliers={suppliers} userId={user.id} role={user.role} canManage={canManage}/></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Product catalogue</h1><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><Boxes size={20}/></div><div><p className="eyebrow">CENTRAL INVENTORY</p><h2>Products</h2><p>One catalogue shared across the shop, farm and service divisions.</p></div></div>{canManage && <><ProductCategoryManager key={config?.revision || 1} categories={config?.categories || []} inactiveCategories={inactiveCategories} revision={config?.revision || 1}/><ProductImporter categories={activeCategories} units={config?.units || []} suppliers={suppliers} existingProducts={serverRows.map(({ id, sku, barcode }) => ({ id, sku, barcode }))} userId={user.id} role={user.role}/><ProductForm categories={activeCategories} units={config?.units || []} suppliers={suppliers} userId={user.id} defaultLowStockLevel={lowStockDefault}/></>}<ProductTable serverRows={serverRows} showCost={showCost} units={config?.units || []} categories={activeCategories} suppliers={suppliers} userId={user.id} role={user.role} canManage={canManage}/></section></div>;
 }

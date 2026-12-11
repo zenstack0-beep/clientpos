@@ -6,6 +6,7 @@ import { receiveAtWeightedAverage } from '@/modules/costing/weighted-average';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import type { PurchaseDraft } from '@/lib/validation/purchase';
+import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 type PurchaseActor = { id: string; role: string; deviceId?: string };
 type ExistingPurchase = { id: string; payloadHash: string; createdByUserId: string; purchaseNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
@@ -120,7 +121,9 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
   await database.collection<{ _id: string; value: number }>('document_counters').updateOne({ _id: counterId }, { $inc: { value: 1 }, $setOnInsert: { createdAt: now } }, { upsert: true, session });
   const counter = await database.collection<{ _id: string; value: number }>('document_counters').findOne({ _id: counterId }, { session });
   if (!counter) throw new Error('PURCHASE_NUMBER_UNAVAILABLE');
-  const purchaseNumber = `BWP-${occurredAt.getUTCFullYear()}-${String(counter.value).padStart(6, '0')}`;
+  const businessConfig = await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { session, projection: { settings: 1 } });
+  const businessSettings = businessConfig?.settings ? readBusinessSettings(businessConfig.settings) : defaultBusinessSettings;
+  const purchaseNumber = `${businessSettings.purchasePrefix}-${occurredAt.getUTCFullYear()}-${String(counter.value).padStart(6, '0')}`;
   const paidAmount = money(paymentsTotal);
   const payments = draft.payments.map(payment => ({ id: randomUUID(), method: payment.method, amount: Decimal128.fromString(money(payment.amount).toFixed(2)), ...(payment.method === 'cash' && cashSession ? { cashSessionId: cashSession.id } : {}), status: payment.method === 'cash' ? 'recorded' : payment.method === 'supplier_advance' ? 'allocated' : 'unverified', recordedAt: now }));
   await purchases.insertOne({

@@ -1,33 +1,54 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { clearActiveOfflineProfile, saveOfflineProfile } from '@/lib/offline/offline-auth';
 import { LogoutButton } from './logout-button';
 import { AppNavigation } from './app-navigation';
 import { ConnectionStatus } from './connection-status';
 import { OutboxSync } from './outbox-sync';
+import { businessIconDataUrl, defaultBusinessSettings, type BusinessSettings } from '@/lib/settings/business-settings';
 
 type WorkspaceUser = { id: string; username: string; name: string; role: string };
+type WorkspaceBusiness = { name: string; settings: BusinessSettings };
 
-export function DashboardFrame({ user, children, offlineMode = false, selectedHref, onOfflineNavigate }: { user: WorkspaceUser; children: ReactNode; offlineMode?: boolean; selectedHref?: string; onOfflineNavigate?: (href: string) => void }) {
+export function DashboardFrame({ user, children, offlineMode = false, selectedHref, onOfflineNavigate, business = { name: 'Blue Water Aquarium', settings: defaultBusinessSettings } }: { user: WorkspaceUser; children: ReactNode; offlineMode?: boolean; selectedHref?: string; onOfflineNavigate?: (href: string) => void; business?: WorkspaceBusiness }) {
   const router = useRouter();
+  const [brand, setBrand] = useState(business);
   const initials = user.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   useEffect(() => {
     if (!offlineMode) void saveOfflineProfile(user).catch(() => undefined);
   }, [offlineMode, user]);
+  useEffect(() => {
+    document.documentElement.style.setProperty('--erp-accent', brand.settings.themeColor);
+    document.documentElement.style.setProperty('--teal', brand.settings.themeColor);
+    document.documentElement.style.colorScheme = brand.settings.darkMode ? 'dark' : 'light';
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', brand.settings.darkMode ? '#101c29' : brand.settings.themeColor);
+    document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]').forEach(link => { link.href = businessIconDataUrl(brand.name, brand.settings); });
+    const update = (event: Event) => {
+      const data = (event as CustomEvent<{ name?: string; settings?: BusinessSettings }>).detail;
+      if (data?.settings) {
+        const name = data.name || brand.name;
+        setBrand({ name, settings: data.settings });
+        document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]').forEach(link => { link.href = businessIconDataUrl(name, data.settings!); });
+      }
+    };
+    window.addEventListener('bw-business-settings-updated', update);
+    return () => window.removeEventListener('bw-business-settings-updated', update);
+  }, [brand]);
   async function lockLocalWorkspace() {
     await clearActiveOfflineProfile();
     router.replace('/login');
   }
-  return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`}>
+  return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={{ '--erp-accent': brand.settings.themeColor, '--teal': brand.settings.themeColor } as CSSProperties}>
     <aside className="erp-sidebar">
-      <Link className="erp-brand" href="/dashboard" aria-label="Blue Water Aquarium overview">
-        <span className="brand-mark">BW</span>
-        <span><b>Blue Water</b><small>AQUARIUM ERP</small></span>
+      <Link className="erp-brand" href="/dashboard" aria-label={`${brand.name} overview`}>
+        <span className="brand-mark">{brand.settings.logoDataUrl ? <Image src={brand.settings.logoDataUrl} alt="" width={96} height={96} unoptimized/> : 'BW'}</span>
+        <span><b>{brand.name}</b><small>{brand.settings.tagline || 'BUSINESS ERP'}</small></span>
       </Link>
       <AppNavigation role={user.role} offlineMode={offlineMode} selectedHref={selectedHref} onOfflineNavigate={onOfflineNavigate} />
       <div className="erp-sidebar-footer">
@@ -38,8 +59,8 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     </aside>
     <div className="erp-main-column">
       <header className="erp-toolbar">
-        <div className="erp-workspace-label"><b>Blue Water Aquarium</b><span>Business workspace</span></div>
-        <div className="erp-toolbar-tools"><ConnectionStatus /><span className="erp-toolbar-divider" aria-hidden="true" /><span className="erp-timezone">LKR <i /> Asia/Colombo</span><span className="erp-mobile-user">{user.name}</span><span className="erp-mobile-logout">{offlineMode ? <button className="text-button" type="button" onClick={() => void lockLocalWorkspace()}>Lock</button> : <LogoutButton />}</span></div>
+        <div className="erp-workspace-label"><b>{brand.name}</b><span>Business workspace</span></div>
+        <div className="erp-toolbar-tools"><ConnectionStatus /><span className="erp-toolbar-divider" aria-hidden="true" /><span className="erp-timezone">{brand.settings.currencySymbol} <i /> Asia/Colombo</span><span className="erp-mobile-user">{user.name}</span><span className="erp-mobile-logout">{offlineMode ? <button className="text-button" type="button" onClick={() => void lockLocalWorkspace()}>Lock</button> : <LogoutButton />}</span></div>
       </header>
       <main className="erp-page-slot">{children}</main>
     </div>

@@ -7,7 +7,7 @@ export type OperationKind =
   | 'customer.payment' | 'supplier.payment' | 'expense.create'
   | 'inventory.adjust' | 'inventory.transfer' | 'inventory.consume'
   | 'farm.production' | 'farm.mortality' | 'farm.tank.create' | 'farm.sale'
-  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert' | 'product.update' | 'product.import';
+  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert' | 'product.update' | 'product.import' | 'business.settings';
 
 export type CachedEntity = {
   userId: string;
@@ -82,8 +82,9 @@ export function projectionTargets(kind: OperationKind, payload: Record<string, u
     'purchase.create': 'purchases', 'purchase.return': 'purchase_returns', 'customer.payment': 'customer_payments',
     'supplier.payment': 'supplier_payments', 'expense.create': 'expenses', 'inventory.adjust': 'inventory_adjustments',
     'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'service_material_issues', 'farm.production': 'fish_batches',
-    'farm.mortality': 'farm_events', 'farm.tank.create': 'farm_tanks', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices'
+    'farm.mortality': 'farm_events', 'farm.tank.create': 'farm_tanks', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices', 'business.settings': 'business_config'
   };
+  if (kind === 'business.settings') return [{ collection: 'business_config', id: 'main' }];
   if (kind === 'product.import') {
     const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : null;
     const rows = Array.isArray(record?.rows) ? record.rows as Array<Record<string, unknown>> : [];

@@ -4,13 +4,15 @@ import './application.css';
 import './records.css';
 import './barcode-print.css';
 import './erp.css';
+import './erp-custom.css';
 import { OfflineRegistration } from './offline-registration';
 
 export const metadata: Metadata = {
   title: 'Blue Water Aquarium',
   description: 'Business management for Blue Water Aquarium',
   applicationName: 'Blue Water Aquarium',
-  manifest: '/manifest.webmanifest'
+  manifest: '/manifest.webmanifest',
+  icons: { icon: '/api/settings/icon' }
 };
 
 export const viewport: Viewport = {

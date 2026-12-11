@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes, CalendarDays, Fish, LayoutDashboard, PackageCheck, ReceiptText, RefreshCw,
-  ShoppingCart, ShieldCheck, Store, Truck, UsersRound, Wallet, Waves, Wrench
+  MoreHorizontal, Settings2, ShoppingCart, ShieldCheck, Store, Truck, UsersRound, Wallet, Waves, Wrench
 } from 'lucide-react';
 import { hasPermission } from '@/lib/auth/permissions';
 
@@ -42,13 +42,17 @@ const groups = [
   },
   {
     label: 'Administration',
-    links: [{ label: 'Staff & devices', href: '/dashboard/users', Icon: ShieldCheck, any: ['users.manage'] }]
+    links: [
+      { label: 'Staff & devices', href: '/dashboard/users', Icon: ShieldCheck, any: ['users.manage'] },
+      { label: 'Settings', href: '/dashboard/settings', Icon: Settings2, any: ['settings.manage'] }
+    ]
   }
 ] as const;
 
 export function AppNavigation({ role, offlineMode = false, selectedHref, onOfflineNavigate }: { role: string; offlineMode?: boolean; selectedHref?: string; onOfflineNavigate?: (href: string) => void }) {
   const pathname = usePathname();
   const [query, setQuery] = useState('');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const currentPath = offlineMode ? selectedHref : pathname;
   const isPos = currentPath === '/dashboard/pos';
@@ -57,6 +61,11 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
     links: group.links.filter(link => link.any.some(permission => hasPermission(role, permission as Parameters<typeof hasPermission>[1])))
       .filter(link => !query.trim() || `${group.label} ${link.label}`.toLowerCase().includes(query.trim().toLowerCase()))
   })).filter(group => group.links.length), [role, query]);
+  const allVisibleLinks = useMemo(() => visibleGroups.flatMap(group => group.links), [visibleGroups]);
+  const mobileQuickLinks = useMemo(() => ['/dashboard', '/dashboard/pos', '/dashboard/inventory'].flatMap(href => {
+    const link = allVisibleLinks.find(item => item.href === href);
+    return link ? [link] : [];
+  }), [allVisibleLinks]);
 
   useEffect(() => {
     function focusModuleSearch(event: KeyboardEvent) {
@@ -96,5 +105,19 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
       </section>}
       {!visibleGroups.length && !(offlineMode && (!query.trim() || 'device synchronization'.includes(query.trim().toLowerCase()))) && <p className="erp-nav-empty">No matching module.</p>}
     </nav>
+    <nav className="erp-mobile-navigation" aria-label="Mobile navigation">
+      {mobileQuickLinks.map(({ label, href, Icon }) => {
+        const active = currentPath === href || (href !== '/dashboard' && !!currentPath?.startsWith(`${href}/`));
+        return <Link key={href} href={href} onClick={offlineMode ? event => { event.preventDefault(); onOfflineNavigate?.(href); } : undefined} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}><Icon size={19}/><span>{label === 'Overview' ? 'Home' : label === 'Shop POS' ? 'POS' : label}</span></Link>;
+      })}
+      <button type="button" className={mobileMoreOpen ? 'active' : undefined} aria-expanded={mobileMoreOpen} aria-controls="erp-mobile-module-drawer" onClick={() => setMobileMoreOpen(value => !value)}><MoreHorizontal size={20}/><span>More</span></button>
+    </nav>
+    {mobileMoreOpen && <div className="erp-mobile-drawer" id="erp-mobile-module-drawer">
+      <div className="erp-mobile-drawer-head"><b>Business modules</b><button type="button" onClick={() => setMobileMoreOpen(false)} aria-label="Close module menu">×</button></div>
+      <nav aria-label="All modules">{allVisibleLinks.filter(link => !mobileQuickLinks.some(quick => quick.href === link.href)).map(({ label, href, Icon }) => {
+        const active = currentPath === href || !!currentPath?.startsWith(`${href}/`);
+        return <Link key={href} href={href} onClick={offlineMode ? event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.(href); } : () => setMobileMoreOpen(false)} className={active ? 'active' : undefined}><Icon size={17}/><span>{label}</span></Link>;
+      })}{offlineMode && <Link href="/dashboard/sync" onClick={event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.('/dashboard/sync'); }}><RefreshCw size={17}/><span>Synchronization</span></Link>}</nav>
+    </div>}
   </div>;
 }

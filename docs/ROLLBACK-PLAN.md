@@ -54,6 +54,10 @@ Migration 0024 adds indexes for import-history lookup and records migration hist
 
 Restore the archive or fetch the bundle into a separate recovery directory first. Do not overwrite the active repo until recovery contents are reviewed. These are source backups, not business-data backups.
 
+## Owner appearance and print settings
+
+This application release adds optional `settings` and `revision` fields to the existing `business_config` singleton. It adds no collection, index, backfill, or migration. Updates arrive as owner-authorized, revision-checked encrypted sync operations. A code rollback leaves the optional settings and any updated business name in place; older code ignores `settings` and continues reading `name`. Do not unset settings or change document counters automatically. Preserve pending settings operations on browsers and resolve conflicts before reapplying settings. No customer database was connected or changed during implementation. Before production release, verify the existing customer-owned backup plan; no database migration is required for this change.
+
 ## Production rollback once a future cutover exists
 
 1. Pause writes to Blue Water and export/retain all new Blue Water transactions.

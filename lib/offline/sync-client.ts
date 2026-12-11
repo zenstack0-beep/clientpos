@@ -5,7 +5,7 @@ import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, mar
 import { CASH_SESSION_DEVICE_HEADER } from '@/lib/security/cash-session-device';
 import { selectSyncBatch } from './sync-batch';
 
-type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
+type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
 const volatileDeviceIds = new Map<string, string>();
 const registeredDevices = new Map<string, string>();
@@ -81,7 +81,7 @@ async function syncBatch(userId: string) {
     const known = new Set<string>();
     for (const item of result.results) {
       known.add(item.operationId);
-      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.productImport || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn); acked++; }
+      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.productImport || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn || item.settings); acked++; }
       else if (item.status === 'conflict') { await markOperationConflicted(userId, item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
       else { await markOperationRejected(userId, item.operationId, item.error || 'The server rejected this operation.'); failed++; }
     }
@@ -112,10 +112,15 @@ const emptyResult = (): SyncResult => ({ sent: 0, acked: 0, failed: 0, pulled: 0
 
 async function savePullPage(userId: string, page: PullPage) {
   if (!Array.isArray(page.entities) || page.entities.length > 50) throw new Error('Invalid cloud sync page.');
-  return applyRemoteSyncPage(userId, page.entities, {
+  const applied = await applyRemoteSyncPage(userId, page.entities, {
     ...(page.nextCursor !== undefined ? { bootstrapCursor: page.nextCursor } : {}),
     ...(page.pullCursor !== undefined ? { pullCursor: page.pullCursor } : page.cursor !== undefined ? { pullCursor: page.cursor } : {})
   });
+  const business = page.entities.find(entity => entity.collection === 'business_config' && entity.id === 'main');
+  if (business && typeof business.data.name === 'string' && business.data.settings && typeof business.data.settings === 'object') {
+    window.dispatchEvent(new CustomEvent('bw-business-settings-updated', { detail: { name: business.data.name, settings: business.data.settings } }));
+  }
+  return applied;
 }
 
 async function bootstrapCloudData(userId: string): Promise<number> {

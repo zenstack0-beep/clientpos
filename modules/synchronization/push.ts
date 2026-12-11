@@ -31,11 +31,12 @@ import { serviceJobCommandSchema } from '@/lib/validation/service';
 import { applyServiceJobCommand } from '@/modules/service/jobs';
 import { serviceMaterialIssueSchema } from '@/lib/validation/service-materials';
 import { issueServiceMaterialInTransaction } from '@/modules/service/materials';
+import { businessSettingsCommandSchema } from '@/lib/settings/business-settings';
 
 type SyncBatch = z.infer<typeof syncPushSchema>;
 type Operation = SyncBatch['operations'][number];
 type Actor = { id: string; name?: string; role: string; deviceId?: string };
-type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
+type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -65,14 +66,15 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     'farm.tank.create': { permission: 'farm.manage', collection: 'farm_tanks' },
     'sale.return': { permission: 'sales.refund', collection: 'sale_returns' },
     'purchase.return': { permission: 'purchases.manage', collection: 'purchase_returns' },
-    'service.job': { permission: 'service.manage', collection: 'service_jobs' }
+    'service.job': { permission: 'service.manage', collection: 'service_jobs' },
+    'business.settings': { permission: 'settings.manage', collection: 'business_config' }
   };
   const policy = supported[operation.kind];
   if (!policy) return { operationId: operation.operationId, status: 'rejected', error: 'This operation type is not available for synchronization yet.' };
   if (operation.createdByUserId !== actor.id) return { operationId: operation.operationId, status: 'rejected', error: 'This device operation belongs to another user.' };
   try { requireAbility(actor, policy.permission); }
   catch (error) { return { operationId: operation.operationId, status: 'rejected', error: (error as Error).message }; }
-  const recordId = typeof operation.payload.recordId === 'string' && /^[0-9a-f-]{36}$/i.test(operation.payload.recordId) ? operation.payload.recordId : '';
+  const recordId = operation.kind === 'business.settings' && operation.payload.recordId === 'main' ? 'main' : typeof operation.payload.recordId === 'string' && /^[0-9a-f-]{36}$/i.test(operation.payload.recordId) ? operation.payload.recordId : '';
   if (!recordId) return { operationId: operation.operationId, status: 'rejected', error: 'The local record ID is invalid.' };
   const transaction = database.client.startSession();
   let resultId = '';
@@ -88,10 +90,11 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
   let purchaseReturnResult: Outcome['purchaseReturn'];
   let serviceJobResult: Outcome['serviceJob'];
   let serviceMaterialResult: Outcome['serviceMaterial'];
+  let settingsResult: Outcome['settings'];
   const payloadHash = createHash('sha256').update(canonical({ kind: operation.kind, divisionId: operation.divisionId, schemaVersion: operation.schemaVersion, payload: operation.payload })).digest('hex');
   try {
     await transaction.withTransaction(async () => {
-      const receipts = database.collection<{ operationId: string; userId: string; resultId: string; payloadHash: string; kind: string; divisionId: string; createdAt: Date; sale?: Outcome['sale']; purchase?: Outcome['purchase']; payment?: Outcome['payment']; transfer?: Outcome['transfer']; adjustment?: Outcome['adjustment']; farm?: Outcome['farm']; product?: Outcome['product']; productImport?: Outcome['productImport']; serviceJob?: Outcome['serviceJob']; serviceMaterial?: Outcome['serviceMaterial']; saleReturn?: Outcome['saleReturn']; purchaseReturn?: Outcome['purchaseReturn'] }>('sync_operations');
+      const receipts = database.collection<{ operationId: string; userId: string; resultId: string; payloadHash: string; kind: string; divisionId: string; createdAt: Date; sale?: Outcome['sale']; purchase?: Outcome['purchase']; payment?: Outcome['payment']; transfer?: Outcome['transfer']; adjustment?: Outcome['adjustment']; farm?: Outcome['farm']; product?: Outcome['product']; productImport?: Outcome['productImport']; serviceJob?: Outcome['serviceJob']; serviceMaterial?: Outcome['serviceMaterial']; saleReturn?: Outcome['saleReturn']; purchaseReturn?: Outcome['purchaseReturn']; settings?: Outcome['settings'] }>('sync_operations');
       const receipt = await receipts.findOne({ operationId: operation.operationId }, { session: transaction });
       if (receipt) {
         if (receipt.userId !== actor.id) throw new Error('OPERATION_ID_USED');
@@ -109,12 +112,28 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         purchaseReturnResult = receipt.purchaseReturn;
         serviceJobResult = receipt.serviceJob;
         serviceMaterialResult = receipt.serviceMaterial;
+        settingsResult = receipt.settings;
         return;
       }
-      const division = await database.collection('divisions').findOne({ id: operation.divisionId, active: true }, { session: transaction, projection: { _id: 0, id: 1 } });
-      if (!division) throw new Error('DIVISION_UNAVAILABLE');
+      if (operation.kind !== 'business.settings') {
+        const division = await database.collection('divisions').findOne({ id: operation.divisionId, active: true }, { session: transaction, projection: { _id: 0, id: 1 } });
+        if (!division) throw new Error('DIVISION_UNAVAILABLE');
+      }
       const now = new Date(), collection = database.collection(policy.collection);
-      if (operation.kind === 'customer.create') {
+      if (operation.kind === 'business.settings') {
+        const parsed = businessSettingsCommandSchema.safeParse(operation.payload);
+        if (!parsed.success || parsed.data.recordId !== recordId) throw new Error('INVALID_BUSINESS_SETTINGS');
+        const businessConfig = database.collection<{ _id: string; revision?: number }>('business_config');
+        const existing = await businessConfig.findOne({ _id: 'main' }, { session: transaction, projection: { revision: 1 } });
+        if (!existing) throw new Error('BUSINESS_CONFIGURATION_UNAVAILABLE');
+        const revision = Number(existing.revision || 0);
+        if (revision !== parsed.data.baseRevision) throw new Error('BUSINESS_SETTINGS_REVISION_CONFLICT');
+        const saved = await businessConfig.updateOne({ _id: 'main', ...(existing.revision === undefined ? { revision: { $exists: false } } : { revision }) }, {
+          $set: { name: parsed.data.businessName, settings: parsed.data.settings, revision: revision + 1, updatedAt: now }
+        }, { session: transaction });
+        if (saved.matchedCount !== 1) throw new Error('BUSINESS_SETTINGS_REVISION_CONFLICT');
+        settingsResult = { revision: revision + 1 };
+      } else if (operation.kind === 'customer.create') {
         const parsed = customerSchema.safeParse(operation.payload.record);
         if (!parsed.success) throw new Error('INVALID_CUSTOMER');
         await collection.insertOne({
@@ -222,9 +241,9 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         paymentResult = { receiptNumber: result.receiptNumber, amount: result.amount, appliedAmount: result.appliedAmount || '0.00', advanceAmount: result.advanceAmount || '0.00' };
       }
       resultId = recordId;
-      await receipts.insertOne({ operationId: operation.operationId, userId: actor.id, resultId, payloadHash, kind: operation.kind, divisionId: operation.divisionId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(productResult ? { product: productResult } : {}), ...(productImportResult ? { productImport: productImportResult } : {}), ...(serviceJobResult ? { serviceJob: serviceJobResult } : {}), ...(serviceMaterialResult ? { serviceMaterial: serviceMaterialResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), ...(purchaseReturnResult ? { purchaseReturn: purchaseReturnResult } : {}), createdAt: now }, { session: transaction });
+      await receipts.insertOne({ operationId: operation.operationId, userId: actor.id, resultId, payloadHash, kind: operation.kind, divisionId: operation.divisionId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(productResult ? { product: productResult } : {}), ...(productImportResult ? { productImport: productImportResult } : {}), ...(serviceJobResult ? { serviceJob: serviceJobResult } : {}), ...(serviceMaterialResult ? { serviceMaterial: serviceMaterialResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), ...(purchaseReturnResult ? { purchaseReturn: purchaseReturnResult } : {}), ...(settingsResult ? { settings: settingsResult } : {}), createdAt: now }, { session: transaction });
     });
-    return { operationId: operation.operationId, status: 'acked', resultId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(productResult ? { product: productResult } : {}), ...(productImportResult ? { productImport: productImportResult } : {}), ...(serviceJobResult ? { serviceJob: serviceJobResult } : {}), ...(serviceMaterialResult ? { serviceMaterial: serviceMaterialResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), ...(purchaseReturnResult ? { purchaseReturn: purchaseReturnResult } : {}) };
+    return { operationId: operation.operationId, status: 'acked', resultId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(productResult ? { product: productResult } : {}), ...(productImportResult ? { productImport: productImportResult } : {}), ...(serviceJobResult ? { serviceJob: serviceJobResult } : {}), ...(serviceMaterialResult ? { serviceMaterial: serviceMaterialResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), ...(purchaseReturnResult ? { purchaseReturn: purchaseReturnResult } : {}), ...(settingsResult ? { settings: settingsResult } : {}) };
   } catch (error) {
     const code = (error as { code?: number }).code;
     const message = (error as Error).message;
@@ -233,9 +252,9 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     if (message === 'DIVISION_UNAVAILABLE') return { operationId: operation.operationId, status: 'rejected', error: 'This business division is unavailable.' };
     if (message === 'INVALID_CUSTOMER' || message.startsWith('INVALID_PRODUCT') || message === 'INVALID_SALE' || message === 'INVALID_PURCHASE' || message === 'INVALID_PAYMENT' || message === 'INVALID_ADJUSTMENT') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
     if (message === 'CASH_REFUND_REQUIRES_ONLINE') return { operationId: operation.operationId, status: 'rejected', error: 'Cash refunds must be posted online with an open drawer session.' };
-    if (message === 'SALE_ID_CONFLICT' || message === 'RETURN_ID_CONFLICT' || message === 'RETURN_QUANTITY_EXCEEDS_SOLD' || message === 'RETURN_EXCEEDS_REFUNDABLE_TENDER' || message === 'RETURN_AMOUNT_RECONCILIATION_REQUIRED' || message === 'RETURN_COST_RECONCILIATION_REQUIRED' || message === 'PRODUCT_REVISION_CONFLICT' || message === 'PRODUCT_EVENT_ID_CONFLICT' || message.startsWith('PURCHASE_RETURN_') || message.startsWith('FARM_') || message.startsWith('SERVICE_JOB_') || message.startsWith('SERVICE_CHECKLIST_') || message.startsWith('SERVICE_TECHNICIAN_') || message.startsWith('SERVICE_MATERIAL_') || message === 'SERVICE_CUSTOMER_UNAVAILABLE' || message === 'SERVICE_ASSIGNMENT_FORBIDDEN' || message === 'SERVICE_DIVISION_UNAVAILABLE' || message === 'SERVICE_INVENTORY_UNAVAILABLE' || message === 'INSUFFICIENT_STOCK' || message === 'CASH_SESSION_UNAVAILABLE' || message === 'CASH_SESSION_REQUIRED' || message === 'CASH_SESSION_DEVICE_MISMATCH' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
-    if (message === 'PRODUCT_PRICE_BELOW_COST' || message === 'PRODUCT_CATEGORY_UNAVAILABLE' || message === 'PRODUCT_UNIT_PRECISION_INVALID' || message === 'PRODUCT_NO_CHANGE' || message === 'PRODUCT_WHOLESALE_FORBIDDEN') return { operationId: operation.operationId, status: 'rejected', error: 'The product change no longer meets current server rules.' };
-    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD' || message === 'INVALID_FARM_TANK' || message === 'INVALID_SERVICE_JOB' || message === 'INVALID_SERVICE_MATERIAL' || message === 'INVALID_SALE_RETURN' || message === 'INVALID_PURCHASE_RETURN') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
+    if (message === 'SALE_ID_CONFLICT' || message === 'RETURN_ID_CONFLICT' || message === 'RETURN_QUANTITY_EXCEEDS_SOLD' || message === 'RETURN_EXCEEDS_REFUNDABLE_TENDER' || message === 'RETURN_AMOUNT_RECONCILIATION_REQUIRED' || message === 'RETURN_COST_RECONCILIATION_REQUIRED' || message === 'PRODUCT_REVISION_CONFLICT' || message === 'PRODUCT_EVENT_ID_CONFLICT' || message === 'BUSINESS_SETTINGS_REVISION_CONFLICT' || message.startsWith('PURCHASE_RETURN_') || message.startsWith('FARM_') || message.startsWith('SERVICE_JOB_') || message.startsWith('SERVICE_CHECKLIST_') || message.startsWith('SERVICE_TECHNICIAN_') || message.startsWith('SERVICE_MATERIAL_') || message === 'SERVICE_CUSTOMER_UNAVAILABLE' || message === 'SERVICE_ASSIGNMENT_FORBIDDEN' || message === 'SERVICE_DIVISION_UNAVAILABLE' || message === 'SERVICE_INVENTORY_UNAVAILABLE' || message === 'INSUFFICIENT_STOCK' || message === 'CASH_SESSION_UNAVAILABLE' || message === 'CASH_SESSION_REQUIRED' || message === 'CASH_SESSION_DEVICE_MISMATCH' || message === 'CUSTOMER_ADVANCE_INSUFFICIENT' || message === 'SUPPLIER_ADVANCE_INSUFFICIENT' || message.endsWith('LEDGER_RECONCILIATION_REQUIRED')) return { operationId: operation.operationId, status: 'conflict', error: 'This offline transaction needs review before it can be accepted.' };
+    if (message === 'PRODUCT_PRICE_BELOW_COST' || message === 'PRODUCT_CATEGORY_UNAVAILABLE' || message === 'PRODUCT_UNIT_PRECISION_INVALID' || message === 'PRODUCT_NO_CHANGE' || message === 'PRODUCT_WHOLESALE_FORBIDDEN' || message === 'DISCOUNT_LIMIT_EXCEEDED' || message === 'BELOW_COST_BLOCKED' || message === 'BELOW_COST_NOT_AUTHORIZED') return { operationId: operation.operationId, status: 'rejected', error: 'The transaction no longer meets current workspace pricing rules.' };
+    if (message === 'INVALID_TRANSFER' || message === 'INVALID_FARM_RECORD' || message === 'INVALID_FARM_TANK' || message === 'INVALID_SERVICE_JOB' || message === 'INVALID_SERVICE_MATERIAL' || message === 'INVALID_SALE_RETURN' || message === 'INVALID_PURCHASE_RETURN' || message === 'INVALID_BUSINESS_SETTINGS' || message === 'BUSINESS_CONFIGURATION_UNAVAILABLE') return { operationId: operation.operationId, status: 'rejected', error: 'The local record no longer meets server validation rules.' };
     if (message === 'INVALID_ADJUSTMENT_QUANTITY' || message === 'INVALID_ADJUSTMENT_COST') return { operationId: operation.operationId, status: 'rejected', error: 'The adjustment no longer meets server quantity or cost rules.' };
     return { operationId: operation.operationId, status: 'rejected', error: 'This operation could not be accepted. It remains saved on this device.' };
   } finally { await transaction.endSession(); }

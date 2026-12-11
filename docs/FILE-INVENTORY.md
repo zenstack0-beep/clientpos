@@ -889,3 +889,44 @@ Product managers can download a template and preview UTF-8 CSV imports up to 1 M
 - `docs/USER-GUIDE.md`
 
 The login and public entry pages use the shared ERP palette and layout, and the payment form has aligned responsive fields. Normal sign-in records an active profile without a password or verifier; the static offline shell reuses the live dashboard frame and opens the encrypted workspace without a second sign-in. The live/offline navigation uses the same responsive sidebar and mobile module bar, and dashboard navigation falls back to the requested local workspace after a connection failure. The existing logout and sync controls clear the profile only after successful server sign-out or an intentional local lock. POS merges pending local products and customers. Reconnect clears pending retry delays, and the sync client skips a redundant status call. Bootstrap cursor advancement uses the pre-fetch page limit. This slice changes no MongoDB schema or business data; Atlas is not accessed. Local browser/offline acceptance remains required.
+
+## Responsive ERP forms, owner branding, and invoice print (this delivery)
+
+### Added
+
+- `app/api/settings/icon/route.ts`
+- `app/dashboard/settings/page.tsx`
+- `app/dashboard/settings/settings-workspace.tsx`
+- `app/erp-custom.css`
+- `lib/settings/business-settings.ts`
+
+### Updated
+
+- `app/api/sales/route.ts`
+- `app/dashboard/app-navigation.tsx`
+- `app/dashboard/dashboard-frame.tsx`
+- `app/dashboard/layout.tsx`
+- `app/dashboard/products/page.tsx`
+- `app/dashboard/products/product-form.tsx`
+- `app/dashboard/purchases/[purchaseId]/page.tsx`
+- `app/dashboard/sales/[saleId]/page.tsx`
+- `app/layout.tsx`
+- `app/manifest.ts`
+- `app/offline/offline-workspace.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `lib/validation/sync.ts`
+- `modules/purchasing/receive.ts`
+- `modules/shop/sales.ts`
+- `modules/synchronization/push.ts`
+- `modules/synchronization/read.ts`
+- `package.json`
+
+The shared record forms now use aligned responsive grids, and narrow screens use the same ERP module set with a compact bottom bar and expandable navigation. Owner settings persist locally in the existing encrypted outbox and sync against the existing `business_config` singleton with revision checks; they configure business identity, uploaded logo/signature/favicon, theme, operational defaults, and printed sales/purchase documents. Invoice views include business details, line items, totals, tenders, signature, and policy text, with paper and feed adjustments applied in print CSS. This delivery adds no MongoDB collection or migration and writes no production data. It does not add license management, attendance, customer-facing display, or full database import/export/demo-data actions because those workflows do not exist in this application slice. The production build, typecheck, lint, and unit suite passed; browser/device and printer-specific acceptance remain for the target devices.

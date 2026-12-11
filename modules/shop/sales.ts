@@ -7,6 +7,7 @@ import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
+import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 type SaleActor = { id: string; role: string; deviceId?: string };
 type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
@@ -49,6 +50,8 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
 
   const config = await database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session, projection: { units: 1 } });
   if (!config) throw new Error('CATALOG_CONFIGURATION_UNAVAILABLE');
+  const businessConfig = await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { session, projection: { settings: 1 } });
+  const businessSettings = businessConfig?.settings ? readBusinessSettings(businessConfig.settings) : defaultBusinessSettings;
   const products = database.collection<SaleProduct>('products');
   const balances = database.collection<Record<string, unknown> & { _id: string }>('stock_balances');
   const movements = database.collection('inventory_movements');
@@ -115,6 +118,9 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const invoiceDiscount = money(draft.invoiceDiscount);
   if (invoiceDiscount.isNegative() || invoiceDiscount.gt(subtotal)) throw new Error('INVALID_DISCOUNT');
   if (invoiceDiscount.gt(0) && !hasPermission(actor.role, 'sales.discount')) throw new Error('DISCOUNT_NOT_AUTHORIZED');
+  const grossTotal = lines.reduce((sum, line) => sum.plus(String(line.grossAmount)), new Decimal(0));
+  const discountTotal = invoiceDiscount.plus(lines.reduce((sum, line) => sum.plus(String(line.itemDiscountAmount)), new Decimal(0)));
+  if (grossTotal.gt(0) && discountTotal.div(grossTotal).times(100).gt(businessSettings.maxCashierDiscountPercent)) throw new Error('DISCOUNT_LIMIT_EXCEEDED');
   let allocatedDiscount = new Decimal(0);
   const finalLines = lines.map((line, index) => {
     const share = index === lines.length - 1
@@ -124,7 +130,10 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     const netAmount = money(line.afterItemDiscount.minus(share));
     const quantityAmount = line.quantity as Decimal;
     const costAmount = line.stockCost as Decimal;
-    if (netAmount.lt(costAmount) && !hasPermission(actor.role, 'sales.price.override')) throw new Error('BELOW_COST_NOT_AUTHORIZED');
+    if (netAmount.lt(costAmount)) {
+      if (businessSettings.belowCostPolicy === 'strict') throw new Error('BELOW_COST_BLOCKED');
+      if (!hasPermission(actor.role, 'sales.price.override')) throw new Error('BELOW_COST_NOT_AUTHORIZED');
+    }
     return {
       productId: line.productId, name: line.name, sku: line.sku, type: line.type, unitId: line.unitId, trackStock: line.trackStock,
       quantity: Decimal128.fromString(quantityAmount.toFixed(3)), unitPrice: Decimal128.fromString(String(line.unitPrice)),
@@ -179,7 +188,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   await database.collection<{ _id: string; value: number; createdAt?: Date }>('document_counters').updateOne({ _id: counterId }, { $inc: { value: 1 }, $setOnInsert: { createdAt: now } }, { upsert: true, session });
   const counter = await database.collection<{ _id: string; value: number }>('document_counters').findOne({ _id: counterId }, { session });
   if (!counter) throw new Error('INVOICE_NUMBER_UNAVAILABLE');
-  const invoiceNumber = `BW-${year}-${String(counter.value).padStart(6, '0')}`;
+  const invoiceNumber = `${businessSettings.invoicePrefix}-${year}-${String(counter.value).padStart(6, '0')}`;
   const paidAmount = money(paymentsTotal);
   const storedCost = money(totalCost);
   const sale = {

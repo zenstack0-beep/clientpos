@@ -5,7 +5,7 @@ All collections are scoped to a dedicated Blue Water database. Initial setup cre
 | Collection | Current purpose | Mutation policy |
 |---|---|---|
 | `users` | Login identity, password hash, role, session version | Password hashes only; unique normalized username |
-| `business_config` | Name, LKR, Asia/Colombo timezone, language, colors | Owner-managed configuration |
+| `business_config` | Business name plus optional owner-managed branding, receipt settings, revision, and operational defaults; accounting remains LKR | Owner-managed configuration; settings are additive fields on the existing singleton document and require no collection/index migration |
 | `divisions` | Aquarium Shop, Fish Farm, Aquarium Service | Stable IDs, active state |
 | `inventory_locations` | Main Warehouse, Shop, Farm, Service, In-Transit | Physical location, separate from division |
 | `roles` | Default role grants | Initialized with owner; dynamic role editor not implemented |

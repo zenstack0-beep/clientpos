@@ -47,7 +47,7 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
   const result: SyncReadPolicy[] = [];
   const add = (policy: SyncReadPolicy) => { if (hasPermission(reader.role, policy.permission)) result.push(policy); };
 
-  add({ collection: 'business_config', permission: 'business.read', filter: { _id: 'main' }, project: document => document._id === 'main' ? ({ id: 'main', name: String(document.name || 'Blue Water Aquarium') }) : null });
+  add({ collection: 'business_config', permission: 'business.read', filter: { _id: 'main' }, project: document => document._id === 'main' ? selected(document, ['name', 'settings', 'revision', 'updatedAt']) : null });
   add({ collection: 'divisions', permission: 'business.read', filter: { active: true }, project: document => selected(document, ['id', 'name', 'description', 'active']) });
   add({ collection: 'catalog_config', permission: 'products.read', filter: { _id: 'main' }, project: document => document._id === 'main' ? selected(document, ['categories', 'inactiveCategories', 'revision', 'units']) : null });
   add({ collection: 'products', permission: 'products.read', project: (document, actor) => {

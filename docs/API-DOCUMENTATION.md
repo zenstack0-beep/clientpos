@@ -48,7 +48,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 | PATCH | `/api/service/locations/{locationId}` | `service.manage` (owner or manager) | Update, deactivate, or reactivate a site with revision and append-only history; sites with current contracts cannot be deactivated |
 | GET/POST | `/api/service/contracts` | `service.manage` / `service.manage` (owner or manager) | List or create a monthly-fee service agreement for a saved site, with billing cadence/day, term, visit cadence, assignee and payment terms |
 | PATCH | `/api/service/contracts/{contractId}` | `service.manage` (owner or manager) | Edit terms, renew, suspend, resume, or cancel with an expected revision and append-only history |
-| POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations |
+| POST | `/api/sync/push` | Per-operation permission | Push up to 50 supported durable operations; owner-only `business.settings` commands update the existing business configuration after validation and expected-revision checks |
 
 | POST | `/api/sync/devices/register` | Signed-in session | Register or refresh the current user-bound browser device before sync |
 | POST | `/api/sync/bootstrap` | Authenticated, per-collection read permission | Read authorized initial data in 50-record pages and receive signed bootstrap/pull cursors |
