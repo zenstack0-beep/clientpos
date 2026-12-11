@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getDatabase } from '@/lib/database/client';
 import { readSession } from '@/lib/security/session';
@@ -11,8 +12,8 @@ export async function getAuthenticatedUser() {
   return { user, database };
 }
 
-export async function requireUser() {
+export const requireUser = cache(async function requireUser() {
   const context = await getAuthenticatedUser();
   if (!context) redirect('/login');
   return context;
-}
+});

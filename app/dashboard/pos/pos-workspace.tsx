@@ -4,26 +4,28 @@ import Decimal from 'decimal.js';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
-import { getLocalDatabase } from '@/lib/offline/database';
+import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
+import { decryptPayload } from '@/lib/offline/crypto';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
 
-type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string };
+type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; syncState?: 'pending' };
 type Customer = { id: string; name: string; companyName: string; type: string; creditLimit: string; advance: string };
 type CartLine = { productId: string; quantity: string; discountAmount: string };
 type PaymentLine = { method: 'cash' | 'card' | 'bank_transfer' | 'customer_advance'; amount: string };
-type Props = { products: Product[]; customers: Customer[]; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean };
+type Props = { products: Product[]; customers: Customer[]; units?: Array<{ id: string; name: string; precision?: number }>; role: string; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean };
 
 const paymentNames = { cash: 'Cash', card: 'Card terminal', bank_transfer: 'Bank transfer', customer_advance: 'Customer advance' };
 const displayMoney = (value: Decimal) => `LKR ${value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)}`;
 const safeDecimal = (value: string) => { try { return new Decimal(value || '0'); } catch { return new Decimal(0); } };
 
-export function PosWorkspace({ products, customers, cashSession, userId, canDiscount, canCredit }: Props) {
+export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit }: Props) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null), customerRef = useRef<HTMLSelectElement>(null), checkoutRef = useRef<HTMLFormElement>(null);
+  const [products, setProducts] = useState(serverProducts), [customers, setCustomers] = useState(serverCustomers);
   const [search, setSearch] = useState(''), [category, setCategory] = useState(''), [customerId, setCustomerId] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]), [discount, setDiscount] = useState('0.00');
-  const [payments, setPayments] = useState<PaymentLine[]>([{ method: 'cash', amount: '0.00' }]);
+  const [payments, setPayments] = useState<PaymentLine[]>([{ method: cashSession ? 'cash' : 'bank_transfer', amount: '0.00' }]);
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const selectedCustomer = customers.find(customer => customer.id === customerId);
   const categories = useMemo(() => [...new Set(products.map(product => product.category || 'Uncategorized'))].sort((left, right) => left.localeCompare(right)), [products]);
@@ -38,6 +40,64 @@ export function PosWorkspace({ products, customers, cashSession, userId, canDisc
   const total = Decimal.max(0, subtotal.minus(safeDecimal(discount)));
   const paid = payments.reduce((sum, payment) => sum.plus(safeDecimal(payment.amount)), new Decimal(0));
   const due = Decimal.max(0, total.minus(paid));
+
+  useEffect(() => {
+    let active = true;
+    const hydrateLocalCatalogue = async () => {
+      try {
+        await prepareUserSync(userId, role);
+        const database = getLocalDatabase();
+        const [productEntities, customerEntities, balanceEntities, stockEntities] = await Promise.all([
+          database.scopedEntities.where('[userId+collection]').equals([userId, 'products']).toArray(),
+          database.scopedEntities.where('[userId+collection]').equals([userId, 'customers']).toArray(),
+          database.scopedEntities.where('[userId+collection]').equals([userId, 'customer_balances']).toArray(),
+          database.scopedEntities.where('[userId+collection]').equals([userId, 'stock_balances']).toArray()
+        ]);
+        const localProducts = await Promise.all(productEntities.map(async entity => ({ entity, data: await decryptPayload<Record<string, unknown>>(entity.encryptedData) })));
+        const localCustomers = await Promise.all(customerEntities.map(async entity => ({ entity, data: await decryptPayload<Record<string, unknown>>(entity.encryptedData) })));
+        const localBalances = await Promise.all(balanceEntities.map(entity => decryptPayload<Record<string, unknown>>(entity.encryptedData)));
+        const localStock = await Promise.all(stockEntities.map(entity => decryptPayload<Record<string, unknown>>(entity.encryptedData)));
+        const advances = new Map(localBalances.map(row => [String(row.customerId || ''), String(row.advance || '0.00')]));
+        const availableByProduct = new Map<string, Decimal>();
+        for (const row of localStock) {
+          if (row.locationId !== 'aquarium-shop' || typeof row.productId !== 'string') continue;
+          const available = Decimal.max(0, new Decimal(String(row.onHand || '0')).minus(String(row.reserved || '0')).minus(String(row.offlineAllocated || '0')));
+          availableByProduct.set(row.productId, available);
+        }
+        const productMap = new Map(serverProducts.map(product => [product.id, product]));
+        for (const { entity, data } of localProducts) {
+          if (typeof data.id !== 'string' || typeof data.name !== 'string' || data.active === false) continue;
+          const cached: Product = {
+            id: data.id, name: data.name, sku: String(data.sku || ''), ...(typeof data.barcode === 'string' && data.barcode ? { barcode: data.barcode } : {}),
+            category: String(data.category || 'Uncategorized'), type: String(data.type || 'equipment'), unitId: String(data.unitId || ''),
+            unitName: units.find(unit => unit.id === data.unitId)?.name || String(data.unitId || 'unit'),
+            retailPrice: String(data.retailPrice || '0.00'), ...(typeof data.wholesalePrice === 'string' ? { wholesalePrice: data.wholesalePrice } : {}),
+            trackStock: data.trackStock !== false, available: availableByProduct.get(data.id)?.toFixed(3) || '0.000',
+            ...(entity.serverRevision === 0 || entity.updatedAt === 0 ? { syncState: 'pending' } : {})
+          };
+          const current = productMap.get(cached.id);
+          if (!current || entity.serverRevision === 0 || entity.updatedAt === 0) productMap.set(cached.id, cached);
+        }
+        const customerMap = new Map(serverCustomers.map(customer => [customer.id, customer]));
+        for (const { data } of localCustomers) {
+          if (typeof data.id !== 'string' || typeof data.name !== 'string' || data.active === false || customerMap.has(data.id)) continue;
+          customerMap.set(data.id, {
+            id: data.id, name: data.name, companyName: String(data.companyName || ''), type: String(data.type || 'retail'),
+            creditLimit: String(data.creditLimit || '0.00'), advance: advances.get(data.id) || '0.00'
+          });
+        }
+        if (active) {
+          setProducts([...productMap.values()].sort((left, right) => left.name.localeCompare(right.name)));
+          setCustomers([...customerMap.values()].sort((left, right) => left.name.localeCompare(right.name)));
+        }
+      } catch {
+        if (active) { setProducts(serverProducts); setCustomers(serverCustomers); }
+      }
+    };
+    void hydrateLocalCatalogue();
+    window.addEventListener('bw-local-data-updated', hydrateLocalCatalogue);
+    return () => { active = false; window.removeEventListener('bw-local-data-updated', hydrateLocalCatalogue); };
+  }, [serverProducts, serverCustomers, units, userId, role]);
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -138,7 +198,7 @@ export function PosWorkspace({ products, customers, cashSession, userId, canDisc
         event.preventDefault(); addProduct(scanned); setSearch(''); setNotice(`${scanned.name} added by scan.`);
       }} autoFocus placeholder="Type to search or scan a barcode" /><small>Shortcuts: / or Ctrl/⌘+K search · F2 customer · Ctrl/⌘+Enter complete</small></label>
       {categories.length > 1 && <label className="pos-category-filter">Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
-      <div className="pos-product-grid">{filteredProducts.map(product => <button type="button" className="pos-product-card" key={product.id} onClick={() => addProduct(product)}><b>{product.name}</b><small>{product.sku} · {product.unitName}</small><strong>{displayMoney(safeDecimal(selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>)}</div>
+      <div className="pos-product-grid">{filteredProducts.map(product => <button type="button" className="pos-product-card" key={product.id} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{displayMoney(safeDecimal(selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>)}</div>
       {filteredProducts.length === 0 && <p className="table-empty">No matching products.</p>}
     </section>
     <section className="pos-checkout">

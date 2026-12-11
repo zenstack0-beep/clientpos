@@ -1,32 +1,31 @@
-import { ArrowUpRight, Fish, ShieldCheck, Waves } from 'lucide-react';
 import Link from 'next/link';
+import { ArrowRight, Boxes, CalendarDays, Fish, ShoppingCart, Waves } from 'lucide-react';
+import { ConnectionStatus } from './dashboard/connection-status';
 
-const divisions = [
-  { name: 'Aquarium Shop', description: 'Point of sale, purchasing and shop stock', Icon: Fish },
-  { name: 'Fish Farm', description: 'Production, mortality and farm sales', Icon: Waves },
-  { name: 'Aquarium Service', description: 'Service jobs and recurring maintenance', Icon: ShieldCheck }
+const modules = [
+  { id: '01', title: 'Sales & checkout', detail: 'Shop point of sale and sales history', Icon: ShoppingCart },
+  { id: '02', title: 'Inventory & purchasing', detail: 'Catalogue, stock, suppliers and purchasing', Icon: Boxes },
+  { id: '03', title: 'Fish farm', detail: 'Production, tanks and farm events', Icon: Fish },
+  { id: '04', title: 'Aquarium service', detail: 'Service jobs and maintenance schedule', Icon: CalendarDays }
 ];
 
 export default function HomePage() {
-  return <main className="welcome-shell">
-    <header className="welcome-header">
-      <Link className="brand" href="/" aria-label="Blue Water Aquarium home"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link>
-      <div className="header-actions"><span className="env-pill"><i />Workspace setup</span><Link className="login-link" href="/login">Sign in</Link></div>
-    </header>
-    <section className="welcome-hero">
-      <div className="hero-copy">
-        <p className="eyebrow">BUSINESS MANAGEMENT</p>
-        <h1>One clear view of<br /><em>your whole business.</em></h1>
-        <p className="hero-subtitle">Shop, farm and service operations together, with records that stay available when the connection drops.</p>
-        <Link className="primary-link" href="/setup">Configure workspace <ArrowUpRight size={17} /></Link>
-        <p className="setup-note">First-time setup requires an authorized business administrator.</p>
+  return <main className="erp-entry-shell">
+    <aside className="erp-entry-sidebar">
+      <Link className="erp-brand" href="/" aria-label="Blue Water Aquarium home"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></Link>
+      <div className="erp-entry-side-copy"><p className="eyebrow">BUSINESS WORKSPACE</p><h1>Blue Water Aquarium</h1><p>Daily operations for the shop, fish farm and service teams.</p></div>
+      <div className="erp-entry-division"><span><Fish size={16}/></span><div><b>Aquarium Shop</b><small>Sales · inventory · purchasing</small></div></div>
+      <div className="erp-entry-division"><span><Waves size={16}/></span><div><b>Fish Farm</b><small>Production · tanks · costing</small></div></div>
+      <footer>Offline-first workspace <i/> LKR · Asia/Colombo</footer>
+    </aside>
+    <section className="erp-entry-main">
+      <header className="erp-entry-toolbar"><div><b>Business workspace</b><span>ERP access</span></div><ConnectionStatus/></header>
+      <div className="erp-entry-content">
+        <div className="erp-entry-welcome"><div><p className="eyebrow">OPERATIONS CONSOLE</p><h2>Welcome to your workspace</h2><p>Sign in to view live records, complete transactions and manage day-to-day work.</p></div><div className="erp-entry-actions"><Link className="primary-link" href="/login">Sign in <ArrowRight size={15}/></Link><Link className="erp-entry-offline" href="/offline">Open offline workspace</Link></div></div>
+        <section className="erp-entry-modules"><header><div><p className="eyebrow">WORKSPACE MODULES</p><h3>Connected operations</h3></div><span>04 MODULES</span></header><div className="erp-entry-module-grid">{modules.map(({ id, title, detail, Icon }) => <article className="erp-entry-module" key={id}><div className="erp-entry-module-icon"><Icon size={18}/></div><span>{id}</span><h4>{title}</h4><p>{detail}</p></article>)}</div></section>
+        <div className="erp-entry-bottom"><div><span className="erp-entry-status-dot"/><b>Workspace ready</b><span>Cloud records sync to this device when connected.</span></div><Link href="/setup">First-time workspace setup</Link></div>
       </div>
-      <div className="hero-art" aria-hidden="true"><div className="orb orb-one" /><div className="orb orb-two" /><div className="water-line line-one" /><div className="water-line line-two" /><div className="fish-shape">◁</div><span className="bubble bubble-one" /><span className="bubble bubble-two" /><span className="bubble bubble-three" /><div className="art-caption"><span>01 / 03</span><b>Connected operations</b></div></div>
+      <footer className="erp-entry-footer">Blue Water Aquarium <i/> Business management system <i/> Asia/Colombo</footer>
     </section>
-    <section className="division-section" aria-labelledby="division-heading">
-      <div className="section-heading"><div><p className="eyebrow">AQUATIC BUSINESS, IN ONE SYSTEM</p><h2 id="division-heading">Three divisions. Shared visibility.</h2></div><span className="division-count">01 — 03</span></div>
-      <div className="division-grid">{divisions.map(({ name, description, Icon }, index) => <article className="division-card" key={name}><div className="card-top"><span className="division-index">0{index + 1}</span><Icon size={21} strokeWidth={1.6} /></div><h3>{name}</h3><p>{description}</p><span className="card-rule" /></article>)}</div>
-    </section>
-    <footer className="welcome-footer"><span>Blue Water Aquarium · LKR · Asia/Colombo</span><span>Offline-first business workspace</span></footer>
   </main>;
 }
