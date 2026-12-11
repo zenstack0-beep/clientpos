@@ -7,6 +7,7 @@ import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
+import { allocateInvoiceDiscount } from './invoice-math';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 type SaleActor = { id: string; role: string; deviceId?: string };
@@ -136,12 +137,9 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const grossTotal = lines.reduce((sum, line) => sum.plus(String(line.grossAmount)), new Decimal(0));
   const discountTotal = invoiceDiscount.plus(lines.reduce((sum, line) => sum.plus(String(line.itemDiscountAmount)), new Decimal(0)));
   if (grossTotal.gt(0) && discountTotal.div(grossTotal).times(100).gt(businessSettings.maxCashierDiscountPercent)) throw new Error('DISCOUNT_LIMIT_EXCEEDED');
-  let allocatedDiscount = new Decimal(0);
+  const shares = allocateInvoiceDiscount(lines.map(line => line.afterItemDiscount), invoiceDiscount);
   const finalLines = lines.map((line, index) => {
-    const share = index === lines.length - 1
-      ? invoiceDiscount.minus(allocatedDiscount)
-      : subtotal.isZero() ? new Decimal(0) : money(invoiceDiscount.times(line.afterItemDiscount).div(subtotal));
-    allocatedDiscount = allocatedDiscount.plus(share);
+    const share = shares[index];
     const netAmount = money(line.afterItemDiscount.minus(share));
     const quantityAmount = line.quantity as Decimal;
     const costAmount = line.stockCost as Decimal;

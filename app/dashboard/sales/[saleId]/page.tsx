@@ -7,6 +7,7 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { PrintButton } from '../print-button';
 import Decimal from 'decimal.js';
 import { SaleReturnForm } from './return-form';
+import { invoicePaymentLabel } from '@/modules/shop/invoice-math';
 import { defaultBusinessSettings, invoicePaperWidth, readBusinessSettings } from '@/lib/settings/business-settings';
 import type { CSSProperties } from 'react';
 
@@ -32,12 +33,15 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
   const settings = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
   const [returns, allocations, catalog, cashSession] = await Promise.all([
     database.collection('sale_returns').find({ saleId }, { projection: { _id: 0, id: 1, returnNumber: 1, refundMethod: 1, refundAmount: 1, refundStatus: 1, lines: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 200 }).toArray(),
-    database.collection<{ amount: { toString(): string } }>('payment_allocations').find({ saleId }, { projection: { _id: 0, amount: 1 } }).toArray(),
+    database.collection<{ amount: { toString(): string }; paymentId?: string }>('payment_allocations').find({ saleId }, { projection: { _id: 0, amount: 1, paymentId: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
     hasPermission(user.role, 'sales.create') ? database.collection<{ id: string; divisionId: string; registerName: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: sale.divisionId, status: 'open' }, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1 } }) : Promise.resolve(null)
   ]);
   const allocated = allocations.reduce((sum, row) => sum.plus(row.amount.toString()), new Decimal(0));
   const outstanding = Decimal.max(0, new Decimal(sale.dueAmount.toString()).minus(allocated)).toFixed(2);
+  const receiptIds = [...new Set(allocations.flatMap(row => row.paymentId ? [row.paymentId] : []))];
+  const hasUnverifiedPayment = sale.payments.some(row => row.status === 'unverified') || (outstanding === '0.00' && receiptIds.length > 0 &&
+    Boolean(await database.collection('customer_payments').findOne({ id: { $in: receiptIds }, status: 'unverified' }, { projection: { _id: 1 } })));
   const returnedByLine = new Map<number, Decimal>();
   for (const returned of returns) for (const line of (returned.lines as Array<{ lineIndex: number; quantity: { toString(): string } }>)) {
     returnedByLine.set(line.lineIndex, (returnedByLine.get(line.lineIndex) || new Decimal(0)).plus(line.quantity.toString()));
@@ -67,7 +71,7 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
   } as CSSProperties;
   const currency = settings.currencySymbol;
   return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page"><div className="invoice-actions no-print"><Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link><PrintButton/></div><article className="invoice-paper" data-invoice-type={settings.invoiceType} style={invoiceStyle}>
-    <header className="invoice-heading"><div className="invoice-brand-block">{settings.logoDataUrl && <Image className="invoice-logo" src={settings.logoDataUrl} alt="Business logo" width={260} height={140} unoptimized/>}<p className="eyebrow">{sale.serviceJobId ? 'AQUARIUM SERVICE' : 'AQUARIUM SHOP'}</p><h1>{business?.name || 'Blue Water Aquarium'}</h1>{settings.tagline && <p>{settings.tagline}</p>}{settings.description && <p>{settings.description}</p>}<div className="invoice-business-details">{settings.phone && <span>{settings.phone}</span>}{settings.additionalPhone && <span>{settings.additionalPhone}</span>}{settings.email && <span>{settings.email}</span>}{settings.address && <span>{settings.address}</span>}</div><p>{sale.serviceJobId ? 'Service invoice' : 'Sales invoice'} · {sale.invoiceNumber}</p></div><div className="invoice-status">{outstanding === '0.00' ? 'PAID' : 'BALANCE DUE'}</div></header>
+    <header className="invoice-heading"><div className="invoice-brand-block">{settings.logoDataUrl && <Image className="invoice-logo" src={settings.logoDataUrl} alt="Business logo" width={260} height={140} unoptimized/>}<p className="eyebrow">{sale.serviceJobId ? 'AQUARIUM SERVICE' : 'AQUARIUM SHOP'}</p><h1>{business?.name || 'Blue Water Aquarium'}</h1>{settings.tagline && <p>{settings.tagline}</p>}{settings.description && <p>{settings.description}</p>}<div className="invoice-business-details">{settings.phone && <span>{settings.phone}</span>}{settings.additionalPhone && <span>{settings.additionalPhone}</span>}{settings.email && <span>{settings.email}</span>}{settings.address && <span>{settings.address}</span>}</div><p>{sale.serviceJobId ? 'Service invoice' : 'Sales invoice'} · {sale.invoiceNumber}</p></div><div className="invoice-status">{invoicePaymentLabel(outstanding, hasUnverifiedPayment)}</div></header>
     <div className="invoice-meta"><div><span>Customer</span><b>{sale.customerName}</b></div><div><span>Invoice date</span><b>{new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</b></div><div><span>Location</span><b>{sale.serviceSite || sale.locationId.replaceAll('-', ' ')}</b></div><div><span>{sale.serviceJobId ? 'Service job' : 'Invoice'}</span><b>{sale.serviceJobNumber || sale.invoiceNumber}</b></div></div>
     <div className="table-wrap invoice-table"><table><thead><tr><th>Item</th><th className="invoice-detail-column">SKU</th><th>Qty</th><th className="invoice-detail-column">Unit price</th><th className="invoice-detail-column">Discount</th><th>Amount</th></tr></thead><tbody>{items.map((item, index) => <tr key={`${sale.id}-${index}`}><td><b>{item.name}</b>{settings.invoiceType === 'thermal' && <small>{item.quantity} × {currency} {item.unitPrice}</small>}</td><td className="invoice-detail-column">{item.sku || '—'}</td><td>{item.quantity}</td><td className="invoice-detail-column">{currency} {item.unitPrice}</td><td className="invoice-detail-column">{currency} {item.discountAmount}</td><td>{currency} {item.netAmount}</td></tr>)}</tbody></table></div>
     <div className="invoice-totals"><div><span>Subtotal</span><b>{currency} {sale.subtotalAmount.toString()}</b></div><div><span>Invoice discount</span><b>{currency} {sale.discountAmount.toString()}</b></div><div className="invoice-total"><span>Total</span><b>{currency} {sale.totalAmount.toString()}</b></div><div><span>Paid at sale</span><b>{currency} {sale.paidAmount.toString()}</b></div><div><span>Outstanding after receipts and credits</span><b>{currency} {outstanding}</b></div></div>
