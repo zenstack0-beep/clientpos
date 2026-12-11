@@ -5,7 +5,7 @@ import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { prepareUserSync } from '@/lib/offline/database';
 import { retryPendingOperationsNow } from '@/lib/offline/outbox';
 
-export function OutboxSync({ userId, role }: { userId: string; role: string }) {
+export function OutboxSync({ userId, role, offlineMode = false }: { userId: string; role: string; offlineMode?: boolean }) {
   const [deviceAccessMessage, setDeviceAccessMessage] = useState('');
   useEffect(() => {
     void prepareUserSync(userId, role).catch(() => undefined);
@@ -33,12 +33,14 @@ export function OutboxSync({ userId, role }: { userId: string; role: string }) {
       const target = new URL(anchor.getAttribute('href') || '', window.location.href);
       if (target.origin === window.location.origin && target.pathname.startsWith('/dashboard')) {
         event.preventDefault();
-        window.location.replace(new URL('/offline', window.location.origin).href);
+        const localWorkspace = new URL('/offline', window.location.origin);
+        localWorkspace.searchParams.set('from', target.pathname);
+        window.location.replace(localWorkspace.href);
       }
     };
-    document.addEventListener('click', offlineNavigation, true);
+    if (!offlineMode) document.addEventListener('click', offlineNavigation, true);
     sync(true);
     return () => { window.clearTimeout(reconnectTimer); window.clearInterval(retry); window.removeEventListener('online', reconnect); window.removeEventListener('bw-outbox-pending', pending); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('click', offlineNavigation, true); window.removeEventListener('bw-sync-device-access', deviceAccess); };
-  }, [userId, role]);
+  }, [userId, role, offlineMode]);
   return deviceAccessMessage ? <p className="sync-device-access-notice" role="alert">{deviceAccessMessage}</p> : null;
 }

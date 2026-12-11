@@ -855,7 +855,9 @@ Product managers can download a template and preview UTF-8 CSV imports up to 1 M
 
 ### Updated
 
+- `app/dashboard/app-navigation.tsx`
 - `app/dashboard/dashboard-frame.tsx`
+- `app/dashboard/logout-button.tsx`
 - `app/dashboard/outbox-sync.tsx`
 - `app/dashboard/pos/page.tsx`
 - `app/dashboard/pos/pos-workspace.tsx`
@@ -882,7 +884,8 @@ Product managers can download a template and preview UTF-8 CSV imports up to 1 M
 - `docs/OFFLINE-ARCHITECTURE.md`
 - `docs/OFFLINE-CAPABILITY-MATRIX.md`
 - `docs/ROLLBACK-PLAN.md`
+- `docs/SYSTEM-ARCHITECTURE.md`
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
 - `docs/USER-GUIDE.md`
 
-The login and public entry pages now use the shared ERP palette and layout, and the payment form has aligned responsive fields. The static offline shell opens a local-password-unlocked, encrypted workspace and exposes role-filtered cached data and supported command forms. POS merges pending local products and customers. Reconnect clears pending retry delays, and the sync client skips a redundant status call. Bootstrap cursor advancement uses the pre-fetch page limit. This slice changes no MongoDB schema or business data. No Atlas connection or production deployment was made; local browser/offline acceptance remains required.
+The login and public entry pages use the shared ERP palette and layout, and the payment form has aligned responsive fields. Normal sign-in records an active profile without a password or verifier; the static offline shell reuses the live dashboard frame and opens the encrypted workspace without a second sign-in. The live/offline navigation uses the same responsive sidebar and mobile module bar, and dashboard navigation falls back to the requested local workspace after a connection failure. The existing logout and sync controls clear the profile only after successful server sign-out or an intentional local lock. POS merges pending local products and customers. Reconnect clears pending retry delays, and the sync client skips a redundant status call. Bootstrap cursor advancement uses the pre-fetch page limit. This slice changes no MongoDB schema or business data; Atlas is not accessed. Local browser/offline acceptance remains required.

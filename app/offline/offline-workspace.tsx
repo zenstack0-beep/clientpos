@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Boxes, CloudUpload, Fish, LayoutDashboard, LogOut, RefreshCw, ShoppingCart, Users, Waves, Wallet, Wrench } from 'lucide-react';
+import { Boxes, CloudUpload, Fish, LayoutDashboard, RefreshCw, ShoppingCart, Users, Wallet, Waves, Wrench } from 'lucide-react';
+import { DashboardFrame } from '@/app/dashboard/dashboard-frame';
 import { AdjustmentWorkspace } from '@/app/dashboard/inventory/adjustment-workspace';
 import { TransferWorkspace } from '@/app/dashboard/inventory/transfer-workspace';
 import { CustomerForm } from '@/app/dashboard/customers/customer-form';
@@ -16,9 +17,9 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { getLocalDatabase, prepareUserSync, type CachedEntity, type PendingOperation } from '@/lib/offline/database';
 import { retryPendingOperationsNow } from '@/lib/offline/outbox';
-import { verifyOfflineProfile, type OfflineProfile } from '@/lib/offline/offline-auth';
+import { getActiveOfflineProfile, type OfflineProfile } from '@/lib/offline/offline-auth';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
-import { OutboxSync } from '@/app/dashboard/outbox-sync';
+import { useRouter } from 'next/navigation';
 
 type DataRow = Record<string, unknown>;
 type LocalEntity = CachedEntity & { data: DataRow };
@@ -35,6 +36,14 @@ type CachedWorkspace = {
   pending: PendingOperation[]; lastSyncAt?: number;
 };
 
+function subscribeConnection(onChange: () => void) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => { window.removeEventListener('online', onChange); window.removeEventListener('offline', onChange); };
+}
+const getConnectionSnapshot = () => navigator.onLine;
+const getServerConnectionSnapshot = () => true;
+
 const moduleMeta = {
   overview: { title: 'Offline overview', Icon: LayoutDashboard },
   sales: { title: 'Shop POS', Icon: ShoppingCart },
@@ -45,9 +54,25 @@ const moduleMeta = {
   farm: { title: 'Fish farm', Icon: Fish },
   service: { title: 'Aquarium service', Icon: Wrench },
   payments: { title: 'Payments', Icon: Wallet },
-  sync: { title: 'Synchronization', Icon: RefreshCw }
+  sync: { title: 'Synchronization', Icon: RefreshCw },
+  unavailable: { title: 'Module unavailable offline', Icon: Waves }
 } as const;
 type ModuleKey = keyof typeof moduleMeta;
+
+const offlineRouteModules: Record<string, ModuleKey> = {
+  '/dashboard': 'overview', '/dashboard/pos': 'sales', '/dashboard/products': 'catalogue',
+  '/dashboard/customers': 'customers', '/dashboard/purchases': 'purchasing', '/dashboard/inventory': 'inventory',
+  '/dashboard/farm': 'farm', '/dashboard/service': 'service', '/dashboard/payments': 'payments', '/dashboard/sync': 'sync'
+};
+function subscribeFallbackRoute(onChange: () => void) {
+  window.addEventListener('popstate', onChange);
+  return () => window.removeEventListener('popstate', onChange);
+}
+function getFallbackRoute() {
+  const route = new URL(window.location.href).searchParams.get('from');
+  return route?.startsWith('/dashboard') ? route : '/dashboard';
+}
+const getServerFallbackRoute = () => '/dashboard';
 
 async function readEntities(userId: string, collection: string): Promise<LocalEntity[]> {
   const rows = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, collection]).toArray();
@@ -113,41 +138,52 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
 }
 
 export function OfflineWorkspace() {
+  const router = useRouter();
   const [profile, setProfile] = useState<OfflineProfile | null>(null), [workspace, setWorkspace] = useState<CachedWorkspace | null>(null);
-  const [module, setModule] = useState<ModuleKey>('overview'), [online, setOnline] = useState(true), [busy, setBusy] = useState(false);
-  const [error, setError] = useState(''), [username, setUsername] = useState(''), [password, setPassword] = useState('');
+  const fallbackRoute = useSyncExternalStore(subscribeFallbackRoute, getFallbackRoute, getServerFallbackRoute);
+  const [moduleOverride, setModuleOverride] = useState<ModuleKey | null>(null), [selectedHrefOverride, setSelectedHrefOverride] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const activeModule = moduleOverride || offlineRouteModules[fallbackRoute] || 'unavailable';
+  const selectedHref = selectedHrefOverride || fallbackRoute;
+  const online = useSyncExternalStore(subscribeConnection, getConnectionSnapshot, getServerConnectionSnapshot);
+  const [error, setError] = useState('');
+  const wasOnline = useRef<boolean | null>(null);
   const refresh = useCallback(async () => {
     if (!profile) return;
-    try { setWorkspace(await loadCachedWorkspace(profile)); } catch { setError('This browser could not open its saved workspace. Sign in online once, then retry.'); }
+    try { setWorkspace(await loadCachedWorkspace(profile)); } catch { setError('This browser could not open its saved workspace. Reconnect and sign in again to refresh this device.'); }
   }, [profile]);
+  const selectOfflineRoute = useCallback((href: string) => {
+    setSelectedHrefOverride(href);
+    setModuleOverride(offlineRouteModules[href] || 'unavailable');
+    setError('');
+  }, []);
 
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update(); window.addEventListener('online', update); window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+    let mounted = true;
+    void getActiveOfflineProfile().then(async saved => {
+      if (!mounted || !saved) return;
+      setProfile(saved);
+      try { setWorkspace(await loadCachedWorkspace(saved)); }
+      catch { if (mounted) setError('This browser could not open its saved workspace. Reconnect and sign in again to refresh this device.'); }
+    }).catch(() => { if (mounted) setError('This browser could not open its saved workspace.'); });
+    return () => { mounted = false; };
   }, []);
+  useEffect(() => {
+    const firstConnectionState = wasOnline.current === null;
+    const cameFromDashboard = new URL(window.location.href).searchParams.has('from');
+    if ((wasOnline.current === false && online) || (firstConnectionState && online && !cameFromDashboard)) router.replace('/dashboard');
+    wasOnline.current = online;
+  }, [online, router]);
   useEffect(() => {
     if (!profile) return;
     window.addEventListener('bw-local-data-updated', refresh);
     return () => window.removeEventListener('bw-local-data-updated', refresh);
   }, [profile, refresh]);
 
-  async function unlock(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError('');
-    try {
-      const verified = await verifyOfflineProfile(username, password);
-      if (!verified) throw new Error('Offline sign-in was not found for this browser. Sign in online once before using offline mode.');
-      const cached = await loadCachedWorkspace(verified);
-      setPassword(''); setWorkspace(cached); setProfile(verified);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Offline sign-in failed.'); }
-    finally { setBusy(false); }
-  }
-
   async function syncNow() {
     if (!profile || !navigator.onLine) return;
     setBusy(true); setError('');
     try { await retryPendingOperationsNow(profile.id); await syncPendingOperations(profile.id, profile.role); await refresh(); }
-    catch { setError('Saved changes remain on this device. Sign in online again if your session has expired.'); }
+    catch { setError('Saved changes remain on this device. Sign in again only if the server session has expired.'); }
     finally { setBusy(false); }
   }
 
@@ -156,8 +192,8 @@ export function OfflineWorkspace() {
     return (['overview', 'sales', 'catalogue', 'customers', 'purchasing', 'inventory', 'farm', 'service', 'payments', 'sync'] as ModuleKey[]).filter(key => {
       if (key === 'overview' || key === 'sync') return true;
       if (key === 'sales') return hasPermission(profile.role, 'sales.create');
-      if (key === 'catalogue') return hasPermission(profile.role, 'products.manage');
-      if (key === 'customers') return hasPermission(profile.role, 'customers.manage');
+      if (key === 'catalogue') return hasPermission(profile.role, 'products.read');
+      if (key === 'customers') return hasPermission(profile.role, 'customers.read');
       if (key === 'purchasing') return hasPermission(profile.role, 'purchases.manage');
       if (key === 'inventory') return hasPermission(profile.role, 'inventory.read');
       if (key === 'farm') return hasPermission(profile.role, 'farm.manage');
@@ -166,9 +202,9 @@ export function OfflineWorkspace() {
     });
   }, [profile]);
 
-  if (!profile) return <main className="erp-offline-unlock"><section className="erp-offline-unlock-card"><Link className="erp-brand" href="/"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></Link><p className="eyebrow">LOCAL WORKSPACE</p><h1>Continue offline</h1><p>Use the account that previously signed in on this browser. Your local business records stay encrypted in this device profile.</p><form className="auth-form" onSubmit={unlock}><label>Username or email<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required/></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary-link form-submit" disabled={busy}>{busy ? 'Opening workspace…' : 'Continue offline'}</button></form><Link className="auth-offline-link" href="/login">Return to online sign in</Link></section></main>;
+  if (!profile) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>{error || 'Preparing your workspace…'}</p><section className="erp-offline-first-use"><b>Automatic offline access</b><span>Sign in once while connected. This browser will then open your encrypted workspace automatically during connection loss. There is no separate offline password.</span><Link href="/login">Go to sign in</Link></section></main>;
 
-  if (!workspace) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>Opening encrypted workspace…</p></main>;
+  if (!workspace) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>{error || 'Opening your encrypted workspace…'}</p>{error && <section className="erp-offline-first-use"><span>Your local cache could not be opened. Reconnect, then sign in normally to rebuild this device’s workspace.</span><Link href="/login">Go to sign in</Link></section>}</main>;
 
   const isPendingProduct = workspace.products.filter(product => product.pendingSync).length;
   const productForm = hasPermission(profile.role, 'products.manage') ? <ProductForm categories={workspace.categories} units={workspace.units} suppliers={workspace.suppliers} userId={profile.id}/> : null;
@@ -179,23 +215,21 @@ export function OfflineWorkspace() {
   const serviceProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, unitCost: product.latestCost, precision: product.precision }));
   const lastSyncText = workspace.lastSyncAt ? new Date(workspace.lastSyncAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : 'No cloud sync recorded on this device';
 
-  return <main className="erp-app-shell erp-offline-app">
-    <aside className="erp-sidebar"><Link className="erp-brand" href="/offline"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></Link><div className="erp-offline-nav"><p>OFFLINE WORKSPACE</p>{nav.map(key => { const { Icon, title } = moduleMeta[key]; return <button key={key} type="button" className={`erp-nav-link${module === key ? ' active' : ''}`} onClick={() => setModule(key)}><Icon size={16}/><span>{title}</span></button>; })}</div><div className="erp-sidebar-footer"><span className="erp-avatar">{profile.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span><span className="erp-user-details"><b>{profile.name}</b><small>{profile.role.replaceAll('_', ' ')}</small></span><button type="button" className="erp-offline-lock" onClick={() => { setProfile(null); setWorkspace(null); }} aria-label="Lock offline workspace"><LogOut size={15}/></button></div></aside>
-    <section className="erp-main-column"><header className="erp-toolbar"><div className="erp-workspace-label"><b>Blue Water Aquarium</b><span>Offline workspace</span></div><div className="erp-toolbar-tools"><span className={`erp-connection${online ? '' : ' is-offline'}`}><i/>{online ? 'Online · changes sync automatically' : 'Offline · changes saved locally'}</span><span className="erp-toolbar-divider"/><span className="erp-timezone">LKR <i/> Asia/Colombo</span><Link className="erp-offline-online-link" href="/login">Online sign in</Link></div></header>
-      <section className="erp-offline-content"><header className="erp-offline-page-head"><div><p className="eyebrow">LOCAL BUSINESS DATA</p><h1>{moduleMeta[module].title}</h1><p>Transactions saved here are encrypted and queued until this browser reconnects.</p></div><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : `Sync now · ${workspace.pending.length}`}</button></header>
-        {module === 'overview' && <><div className="erp-offline-summary"><article><span>Products available</span><b>{workspace.products.length}</b><small>{isPendingProduct ? 'New catalogue items are queued for sync' : 'Cached from your last sync'}</small></article><article><span>Customers available</span><b>{workspace.customers.length}</b><small>Local directory records</small></article><article><span>Pending changes</span><b>{workspace.pending.length}</b><small>{online ? 'Will sync automatically' : 'Waiting for connection'}</small></article></div><section className="form-panel erp-offline-status"><div><p className="eyebrow">LAST CLOUD SYNC</p><b>{lastSyncText}</b></div><span className={online ? 'erp-entry-status-dot' : 'erp-entry-status-dot is-offline'}/></section><div className="erp-offline-shortcuts">{nav.filter(key => key !== 'overview' && key !== 'sync').map(key => { const { Icon, title } = moduleMeta[key]; return <button key={key} type="button" onClick={() => setModule(key)}><Icon size={16}/><span>{title}</span></button>; })}</div></>}
-        {module === 'sales' && <PosWorkspace products={[]} customers={[]} units={workspace.units} role={profile.role} cashSession={null} userId={profile.id} canDiscount={hasPermission(profile.role, 'sales.discount')} canCredit={hasPermission(profile.role, 'sales.credit')}/>}
-        {module === 'catalogue' && <>{productForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached catalogue</h3><p>Pending products are available to the offline point of sale.</p></div><span>{workspace.products.length} items</span></div><div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>PRICE</th><th>STOCK</th></tr></thead><tbody>{workspace.products.map(product => <tr key={product.id}><td><b>{product.name}</b>{product.pendingSync && <small>Pending synchronization</small>}</td><td>{product.sku}</td><td>{product.category}</td><td>LKR {product.retailPrice}</td><td>{product.trackStock ? product.available : 'Non-stock'}</td></tr>)}</tbody></table></div></section></>}
-        {module === 'customers' && <>{customerForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached customers</h3><p>Customer records are shared with the shop and service desk.</p></div><span>{workspace.customers.length} accounts</span></div><div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>PHONE</th><th>TYPE</th><th>CREDIT LIMIT</th></tr></thead><tbody>{workspace.customers.map(customer => <tr key={customer.id}><td>{customer.name}</td><td>{customer.phone || '—'}</td><td>{customer.type}</td><td>LKR {customer.creditLimit}</td></tr>)}</tbody></table></div></section></>}
-        {module === 'purchasing' && <PurchaseForm products={purchaseProducts} suppliers={workspace.suppliers} locations={workspace.locations} userId={profile.id}/>}
-        {module === 'inventory' && <>{hasPermission(profile.role, 'inventory.adjust') && <AdjustmentWorkspace products={adjustmentProducts} locations={workspace.locations} balances={workspace.balances} userId={profile.id} role={profile.role} serverRows={[]}/>}{hasPermission(profile.role, 'inventory.transfer') && <TransferWorkspace products={adjustmentProducts} locations={workspace.locations} availableStock={workspace.availableStock} userId={profile.id} role={profile.role} serverRows={[]}/>}</>}
-        {module === 'farm' && <FarmWorkspace initialTanks={workspace.tanks.map(row => ({ id: String(row.id || ''), name: String(row.name || ''), type: row.type === 'pond' ? 'pond' as const : 'tank' as const, capacityLitres: String(row.capacityLitres || '0'), currentFishCount: Number(row.currentFishCount || 0), status: row.status === 'maintenance' || row.status === 'inactive' ? row.status : 'active' as const, location: String(row.location || ''), notes: String(row.notes || ''), createdAt: String(row.createdAt || '') }))} initialBatches={workspace.batches.map(row => ({ id: String(row.id || ''), batchCode: String(row.batchCode || ''), species: String(row.species || ''), ...(row.tankId ? { tankId: String(row.tankId) } : {}), tankLabel: String(row.tankLabel || ''), producedQuantity: String(row.producedQuantity || '0'), remainingQuantity: String(row.remainingQuantity || '0'), costingStatus: String(row.costingStatus || 'unknown'), status: String(row.status || 'active'), occurredAt: String(row.occurredAt || '') }))} initialEvents={workspace.farmEvents.map(row => ({ id: String(row.id || ''), type: String(row.type || ''), batchId: String(row.batchId || ''), ...(row.tankId ? { tankId: String(row.tankId) } : {}), quantity: String(row.quantity || '0'), ...(row.reason ? { reason: String(row.reason) } : {}), notes: String(row.notes || ''), occurredAt: String(row.occurredAt || '') }))} initialTankEvents={workspace.tankEvents.map(row => ({ id: String(row.id || ''), tankId: String(row.tankId || ''), type: String(row.type || ''), ...(row.tankName ? { tankName: String(row.tankName) } : {}), ...(row.tankType ? { tankType: String(row.tankType) } : {}), ...(row.capacityLitres ? { capacityLitres: String(row.capacityLitres) } : {}), ...(row.status ? { status: String(row.status) } : {}), ...(row.location ? { location: String(row.location) } : {}), notes: String(row.notes || ''), occurredAt: String(row.occurredAt || '') }))} userId={profile.id}/>}
-        {module === 'service' && <ServiceWorkspace initialJobs={workspace.serviceJobs as never[]} initialEvents={workspace.serviceEvents as never[]} initialMaterials={workspace.serviceMaterials as never[]} materialProducts={serviceProducts as never[]} customers={workspace.customers.map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone })) as never[]} technicians={[]} locations={[]} userId={profile.id} userName={profile.name} role={profile.role} canViewCosts={hasPermission(profile.role, 'accounting.read')}/>}
-        {module === 'payments' && <>{hasPermission(profile.role, 'customers.payment') && <PaymentForm kind="customer" parties={paymentParties('customer')} userId={profile.id} canPay cashSession={null}/>}{hasPermission(profile.role, 'suppliers.payment') && <PaymentForm kind="supplier" parties={paymentParties('supplier')} userId={profile.id} canPay cashSession={null}/>}</>}
-        {module === 'sync' && <section className="form-panel erp-sync-queue"><div className="form-panel-head"><div><h3>Pending synchronization</h3><p>Every item stays on this device until the server acknowledges it.</p></div><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : 'Retry now'}</button></div>{error && <p className="form-error" role="alert">{error}</p>}{workspace.pending.length ? <div className="table-wrap"><table><thead><tr><th>RECORD</th><th>STATUS</th><th>CREATED</th><th>DETAIL</th></tr></thead><tbody>{workspace.pending.map(operation => <tr key={operation.operationId}><td>{operation.kind}</td><td><span className={`erp-sync-pill status-${operation.status}`}>{operation.status === 'pending' ? 'Pending synchronization' : operation.status}</span></td><td>{new Date(operation.createdAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td><td>{operation.lastError || (operation.status === 'pending' ? 'Waiting to sync' : 'Review required')}</td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Everything is synchronized</h3><p>New offline changes will appear here and upload automatically after the connection returns.</p></div>}</section>}
+  const moduleHref: Partial<Record<ModuleKey, string>> = { overview: '/dashboard', sales: '/dashboard/pos', catalogue: '/dashboard/products', customers: '/dashboard/customers', purchasing: '/dashboard/purchases', inventory: '/dashboard/inventory', farm: '/dashboard/farm', service: '/dashboard/service', payments: '/dashboard/payments', sync: '/dashboard/sync' };
+  return <DashboardFrame user={profile} offlineMode selectedHref={selectedHref} onOfflineNavigate={selectOfflineRoute}>
+      <section className="erp-offline-content"><header className="erp-offline-page-head"><div><p className="eyebrow">BUSINESS WORKSPACE</p><h1>{moduleMeta[activeModule].title}</h1><p>{online ? 'Changes sync automatically while connected.' : 'Transactions are encrypted on this device and sync when connection returns.'}</p></div><div className="erp-offline-page-actions"><button type="button" className="outline-button" onClick={() => selectOfflineRoute('/dashboard/sync')}><RefreshCw size={14}/>Queue · {workspace.pending.length}</button><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : 'Sync now'}</button></div></header>
+        {activeModule === 'overview' && <><div className="erp-offline-summary"><article><span>Products available</span><b>{workspace.products.length}</b><small>{isPendingProduct ? 'New catalogue items are queued for sync' : 'Cached from your last sync'}</small></article><article><span>Customers available</span><b>{workspace.customers.length}</b><small>Local directory records</small></article><article><span>Pending changes</span><b>{workspace.pending.length}</b><small>{online ? 'Will sync automatically' : 'Waiting for connection'}</small></article></div><section className="form-panel erp-offline-status"><div><p className="eyebrow">LAST CLOUD SYNC</p><b>{lastSyncText}</b></div><span className={online ? 'erp-entry-status-dot' : 'erp-entry-status-dot is-offline'}/></section><div className="erp-offline-shortcuts">{nav.filter(key => key !== 'overview' && key !== 'sync').map(key => { const { Icon, title } = moduleMeta[key]; return <button key={key} type="button" onClick={() => selectOfflineRoute(moduleHref[key] || '/dashboard/payments')}><Icon size={16}/><span>{title}</span></button>; })}</div></>}
+        {activeModule === 'sales' && <PosWorkspace products={[]} customers={[]} units={workspace.units} role={profile.role} cashSession={null} userId={profile.id} canDiscount={hasPermission(profile.role, 'sales.discount')} canCredit={hasPermission(profile.role, 'sales.credit')}/>}
+        {activeModule === 'catalogue' && <>{productForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached catalogue</h3><p>Pending products are available to the offline point of sale.</p></div><span>{workspace.products.length} items</span></div><div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>PRICE</th><th>STOCK</th></tr></thead><tbody>{workspace.products.map(product => <tr key={product.id}><td><b>{product.name}</b>{product.pendingSync && <small>Pending synchronization</small>}</td><td>{product.sku}</td><td>{product.category}</td><td>LKR {product.retailPrice}</td><td>{product.trackStock ? product.available : 'Non-stock'}</td></tr>)}</tbody></table></div></section></>}
+        {activeModule === 'customers' && <>{customerForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached customers</h3><p>Customer records are shared with the shop and service desk.</p></div><span>{workspace.customers.length} accounts</span></div><div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>PHONE</th><th>TYPE</th><th>CREDIT LIMIT</th></tr></thead><tbody>{workspace.customers.map(customer => <tr key={customer.id}><td>{customer.name}</td><td>{customer.phone || '—'}</td><td>{customer.type}</td><td>LKR {customer.creditLimit}</td></tr>)}</tbody></table></div></section></>}
+        {activeModule === 'purchasing' && <PurchaseForm products={purchaseProducts} suppliers={workspace.suppliers} locations={workspace.locations} userId={profile.id}/>}
+        {activeModule === 'inventory' && <>{hasPermission(profile.role, 'inventory.adjust') && <AdjustmentWorkspace products={adjustmentProducts} locations={workspace.locations} balances={workspace.balances} userId={profile.id} role={profile.role} serverRows={[]}/>}{hasPermission(profile.role, 'inventory.transfer') && <TransferWorkspace products={adjustmentProducts} locations={workspace.locations} availableStock={workspace.availableStock} userId={profile.id} role={profile.role} serverRows={[]}/>}</>}
+        {activeModule === 'farm' && <FarmWorkspace initialTanks={workspace.tanks.map(row => ({ id: String(row.id || ''), name: String(row.name || ''), type: row.type === 'pond' ? 'pond' as const : 'tank' as const, capacityLitres: String(row.capacityLitres || '0'), currentFishCount: Number(row.currentFishCount || 0), status: row.status === 'maintenance' || row.status === 'inactive' ? row.status : 'active' as const, location: String(row.location || ''), notes: String(row.notes || ''), createdAt: String(row.createdAt || '') }))} initialBatches={workspace.batches.map(row => ({ id: String(row.id || ''), batchCode: String(row.batchCode || ''), species: String(row.species || ''), ...(row.tankId ? { tankId: String(row.tankId) } : {}), tankLabel: String(row.tankLabel || ''), producedQuantity: String(row.producedQuantity || '0'), remainingQuantity: String(row.remainingQuantity || '0'), costingStatus: String(row.costingStatus || 'unknown'), status: String(row.status || 'active'), occurredAt: String(row.occurredAt || '') }))} initialEvents={workspace.farmEvents.map(row => ({ id: String(row.id || ''), type: String(row.type || ''), batchId: String(row.batchId || ''), ...(row.tankId ? { tankId: String(row.tankId) } : {}), quantity: String(row.quantity || '0'), ...(row.reason ? { reason: String(row.reason) } : {}), notes: String(row.notes || ''), occurredAt: String(row.occurredAt || '') }))} initialTankEvents={workspace.tankEvents.map(row => ({ id: String(row.id || ''), tankId: String(row.tankId || ''), type: String(row.type || ''), ...(row.tankName ? { tankName: String(row.tankName) } : {}), ...(row.tankType ? { tankType: String(row.tankType) } : {}), ...(row.capacityLitres ? { capacityLitres: String(row.capacityLitres) } : {}), ...(row.status ? { status: String(row.status) } : {}), ...(row.location ? { location: String(row.location) } : {}), notes: String(row.notes || ''), occurredAt: String(row.occurredAt || '') }))} userId={profile.id}/>}
+        {activeModule === 'service' && <ServiceWorkspace initialJobs={workspace.serviceJobs as never[]} initialEvents={workspace.serviceEvents as never[]} initialMaterials={workspace.serviceMaterials as never[]} materialProducts={serviceProducts as never[]} customers={workspace.customers.map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone })) as never[]} technicians={[]} locations={[]} userId={profile.id} userName={profile.name} role={profile.role} canViewCosts={hasPermission(profile.role, 'accounting.read')}/>}
+        {activeModule === 'payments' && <>{hasPermission(profile.role, 'customers.payment') && <PaymentForm kind="customer" parties={paymentParties('customer')} userId={profile.id} canPay cashSession={null}/>}{hasPermission(profile.role, 'suppliers.payment') && <PaymentForm kind="supplier" parties={paymentParties('supplier')} userId={profile.id} canPay cashSession={null}/>}</>}
+        {activeModule === 'sync' && <section className="form-panel erp-sync-queue"><div className="form-panel-head"><div><h3>Pending synchronization</h3><p>Every item stays on this device until the server acknowledges it.</p></div><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : 'Retry now'}</button></div>{error && <p className="form-error" role="alert">{error}</p>}{workspace.pending.length ? <div className="table-wrap"><table><thead><tr><th>RECORD</th><th>STATUS</th><th>CREATED</th><th>DETAIL</th></tr></thead><tbody>{workspace.pending.map(operation => <tr key={operation.operationId}><td>{operation.kind}</td><td><span className={`erp-sync-pill status-${operation.status}`}>{operation.status === 'pending' ? 'Pending synchronization' : operation.status}</span></td><td>{new Date(operation.createdAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td><td>{operation.lastError || (operation.status === 'pending' ? 'Waiting to sync' : 'Review required')}</td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Everything is synchronized</h3><p>New offline changes will appear here and upload automatically after the connection returns.</p></div>}</section>}
+        {activeModule === 'unavailable' && <section className="form-panel erp-offline-unavailable"><h2>This module needs a live connection</h2><p>Its records are not available in this device’s offline cache. Your saved offline sales, inventory, customer, purchasing, farm, and service changes remain queued and will sync automatically when the connection returns.</p></section>}
       </section>
-      <footer className="erp-offline-footer"><span>Offline mode stores changes on this device.</span><span>Server permissions, stock and accounting rules apply when synchronization completes.</span></footer>
-    </section>
-    <OutboxSync userId={profile.id} role={profile.role}/>
-  </main>;
+      <footer className="erp-offline-footer"><span>Local changes stay on this device until the server confirms them.</span><span>Server permissions, stock and accounting rules apply when synchronization completes.</span></footer>
+    </DashboardFrame>;
 }

@@ -1,4 +1,4 @@
-const CACHE = 'blue-water-shell-v2';
+const CACHE = 'blue-water-shell-v3';
 const SHELL = ['/', '/login', '/setup', '/offline', '/manifest.webmanifest'];
 
 async function cacheOfflinePage(cache) {
@@ -57,7 +57,11 @@ self.addEventListener('fetch', event => {
       const cache = await caches.open(CACHE);
       const cachedShell = safeShellRoute ? await cache.match(url.pathname) : undefined;
       if (cachedShell) return cachedShell;
-      if (url.pathname !== '/offline') return Response.redirect(new URL('/offline', self.location.origin), 302);
+      if (url.pathname !== '/offline') {
+        const localWorkspace = new URL('/offline', self.location.origin);
+        if (url.pathname.startsWith('/dashboard')) localWorkspace.searchParams.set('from', url.pathname);
+        return Response.redirect(localWorkspace, 302);
+      }
       return (await cache.match('/offline')) || Response.error();
     }));
   }
