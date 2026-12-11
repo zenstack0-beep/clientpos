@@ -16,10 +16,11 @@ type Props = {
 
 const quantity = (value: string) => new Decimal(value).toFixed().replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 const amount = (value: string) => new Decimal(value).toFixed(2).replace(/\B(?=(?:\d{3})+\.)/g, ',');
-const readable = (value: string) => value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
+const customerActivityLabel = (value: string) => value === 'unverified' ? 'Recorded' : value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
 
 export function BillDocument({ format, businessName, settings, division, invoiceNumber, date, customer, site, jobNumber, status, paymentUnverified, items, subtotal, invoiceDiscount, total, paidAtIssue, outstanding, payments, returns, notes, preview = false }: Props) {
   const receipt = format === 'receipt';
+  const customerStatus = paymentUnverified ? 'PAYMENT RECORDED' : status;
   const layout = billPaperLayout(format, settings);
   const money = (value: string) => `${settings.currencySymbol} ${amount(value)}`;
   const combinedDiscount = items.reduce((sum, item) => sum.plus(item.discountAmount), new Decimal(0));
@@ -52,7 +53,7 @@ export function BillDocument({ format, businessName, settings, division, invoice
         <div className={styles.identity}>
           <h2>{receipt ? 'Receipt' : 'Invoice'}</h2>
           <p>{invoiceNumber}</p>
-          <span className={styles.badge} data-paid={status === 'PAID'}>{status}</span>
+          <span className={styles.badge} data-paid={customerStatus === 'PAID'}>{customerStatus}</span>
         </div>
       </header>
 
@@ -62,9 +63,9 @@ export function BillDocument({ format, businessName, settings, division, invoice
         <div><dt>{jobNumber ? 'Service site' : 'Location'}</dt><dd>{site}</dd></div>
         {jobNumber && <div><dt>Service job</dt><dd>{jobNumber}</dd></div>}
       </dl>
-      {!preview && receipt && (status !== 'PAID' || paymentUnverified) && <p className={styles.notice}>{paymentUnverified
-        ? 'Payment was recorded but is not verified. This receipt is not proof of payment.'
-        : 'This receipt shows the sale. It is not proof of full payment while a balance is due.'}</p>}
+      {!preview && receipt && new Decimal(outstanding).gt(0) && <p className={styles.notice}>
+        This receipt shows the sale. It is not proof of full payment while a balance is due.
+      </p>}
 
       {receipt ? <section className={styles.receiptItems} aria-label="Receipt items">
         <h3>Items</h3>
@@ -85,8 +86,8 @@ export function BillDocument({ format, businessName, settings, division, invoice
 
       <div className={styles.summary}>
         <div className={styles.activity}>
-          {payments.length > 0 && <section><h3>Payment activity</h3><ul>{payments.map(row => <li key={row.id}><div>{row.label}{row.status && <small>{readable(row.status)}</small>}</div><b>{money(row.amount)}</b></li>)}</ul></section>}
-          {returns.length > 0 && <section><h3>Returns and credits</h3><ul>{returns.map(row => <li key={row.id}><div>{row.label}{row.status && <small>{readable(row.status)}</small>}</div><b>{money(row.amount)}</b></li>)}</ul></section>}
+          {payments.length > 0 && <section><h3>Payment activity</h3><ul>{payments.map(row => <li key={row.id}><div>{row.label}{row.status && <small>{customerActivityLabel(row.status)}</small>}</div><b>{money(row.amount)}</b></li>)}</ul></section>}
+          {returns.length > 0 && <section><h3>Returns and credits</h3><ul>{returns.map(row => <li key={row.id}><div>{row.label}{row.status && <small>{customerActivityLabel(row.status)}</small>}</div><b>{money(row.amount)}</b></li>)}</ul></section>}
         </div>
         <dl className={styles.totals}>
           <div><dt>Items subtotal</dt><dd>{money(itemsSubtotal)}</dd></div>

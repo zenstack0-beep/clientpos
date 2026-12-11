@@ -1,4 +1,5 @@
 .toolbar { display:flex; gap:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; margin:0 auto 16px; max-width:940px; }
+.staffNote { max-width:940px; margin:0 auto 12px; font-size:.85rem; }
 .bill { --bill-ink:#122735; --bill-muted:#49616e; --bill-line:#dce5e8; --bill-surface:#f6f9fa;
   box-sizing:border-box; width:100%; max-width:940px; min-width:0; margin:0 auto 20px; padding:clamp(16px, 4vw, 48px);
   background:#fff; color:var(--bill-ink); border:1px solid var(--bill-line); border-top:4px solid var(--bill-accent);

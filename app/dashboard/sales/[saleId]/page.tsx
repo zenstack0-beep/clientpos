@@ -77,6 +77,7 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
       <Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link>
       <PrintButton label={format === 'receipt' ? 'Print / save receipt' : 'Print / save invoice'}/>
     </div>
+    {hasUnverifiedPayment && <p className={`${styles.staffNote} no-print`}>Staff only: payment verification pending.</p>}
     <BillDocument format={format} businessName={business?.name || 'Blue Water Aquarium'} settings={settings}
       division={sale.serviceJobId ? 'Aquarium service' : 'Aquarium shop'} invoiceNumber={sale.invoiceNumber}
       date={new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}

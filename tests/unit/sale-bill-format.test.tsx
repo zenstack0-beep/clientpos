@@ -60,13 +60,30 @@ describe('professional bill formats', () => {
     expect(invoice).not.toContain('?format=receipt');
     expect(receipt).toContain('data-bill-format="receipt"');
     expect(receipt).toContain('2 × LKR 125.00');
-    expect(receipt).toContain('PAYMENT UNVERIFIED');
-    expect(receipt).toContain('not proof of payment');
+    for (const markup of [invoice, receipt]) {
+      const customerDocument = markup.match(/<article[\s\S]*?<\/article>/)?.[0];
+      expect(customerDocument).toContain('PAYMENT RECORDED');
+      expect(customerDocument).toContain('Bank transfer');
+      expect(customerDocument).toContain('Recorded');
+      expect(customerDocument).not.toMatch(/unverified|not verified|verification pending|>PAID</i);
+      expect(markup).toMatch(/no-print">Staff only: payment verification pending/);
+    }
     expect(receipt).toContain('CR-0001');
     expect(receipt).toContain('250.00');
     expect(receipt).toContain('Item discounts');
     expect(receipt).toContain('Invoice discount');
     expect(receipt).not.toContain('?format=invoice');
+  });
+
+  it('does not suppress unrelated paid or open-balance labels', () => {
+    const document = (status: string, outstanding: string, paymentUnverified: boolean) => renderToStaticMarkup(
+      <BillDocument format="receipt" businessName="Blue Water" settings={defaultBusinessSettings}
+        division="Shop" invoiceNumber="BW-002" date="Sample date" customer="Walk-in" site="Main"
+        status={status} paymentUnverified={paymentUnverified} items={[]} subtotal="120" invoiceDiscount="0"
+        total="120" paidAtIssue="120" outstanding={outstanding} payments={[]} returns={[]} notes="" />);
+    expect(document('PAID', '0.00', false)).toContain('>PAID<');
+    expect(document('PAYMENT UNVERIFIED', '0.00', true)).not.toMatch(/unverified|proof of payment|>PAID</i);
+    expect(document('PAYMENT UNVERIFIED', '25.00', true)).toContain('LKR 25.00');
   });
 
   it('explicitly marks a compact open-balance receipt as not proof of full payment', () => {
