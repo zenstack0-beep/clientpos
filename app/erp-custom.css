@@ -96,7 +96,7 @@
   .settings-span { grid-column: auto; }
   .settings-preview-head { flex-wrap: wrap; }
   .settings-preview-head small { width: 100%; margin: 0; }
-  .settings-save-bar { align-items: stretch; flex-direction: column; bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .settings-save-bar { align-items: stretch; flex-direction: column; }
   .settings-save { width: 100%; min-height: 50.5px; }
   .settings-save-bar p { line-height: 1.45; }
   .invoice-paper { max-width: 100%; overflow-wrap: anywhere; }
@@ -104,7 +104,6 @@
   .invoice-meta { gap: 10px; }
   .invoice-table { overflow-x: auto; }
   .invoice-detail-column { display: none; }
-  .erp-mobile-navigation a, .erp-mobile-navigation > button { min-height: 57px; }
   .erp-app-shell input:not([type="checkbox"]):not([type="radio"]), .erp-app-shell select, .erp-app-shell textarea { font-size: 18px; }
 
   .erp-sidebar { position: sticky; z-index: 40; top: 0; width: 100%; height: auto; min-height: 0; padding: 7.5px 13px 2px; overflow: visible; box-shadow: 0 1px 0 var(--erp-line); }
@@ -114,11 +113,11 @@
   .erp-brand small { font-size: 8.5px; }
   .erp-navigation { display: block; padding: 0; }
   .erp-nav-search, .erp-nav-groups, .erp-sidebar-footer { display: none; }
-  .erp-mobile-navigation { position: fixed; z-index: 70; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; gap: 4.5px; padding: 7.5px 7.5px calc(7.5px + env(safe-area-inset-bottom)); border-top: 1px solid #dce4eb; background: #fff; box-shadow: 0 -6px 24px #132a3b12; }
+  .erp-mobile-navigation { position: fixed; z-index: 70; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; gap: 4.5px; padding: 7.5px 7.5px calc(7.5px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #dce4eb; background: #fff; box-shadow: 0 -6px 24px #132a3b12; }
   .erp-mobile-navigation a, .erp-mobile-navigation > button { min-width: 61.5px; min-height: 54px; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3.5px; border: 0; border-radius: 8px; background: transparent; color: #718196; font: 600 11.5px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; text-decoration: none; }
   .erp-mobile-navigation a.active, .erp-mobile-navigation > button.active { background: color-mix(in srgb, var(--erp-accent), white 91%); color: var(--erp-accent); }
   .erp-mobile-navigation svg { flex: none; }
-  .erp-mobile-drawer { position: fixed; z-index: 69; right: 10px; bottom: calc(77px + env(safe-area-inset-bottom)); left: 10px; display: block; max-height: min(65dvh, 572px); overflow: auto; padding: 13px; border: 1px solid var(--erp-line); border-radius: 14px; background: var(--erp-panel); box-shadow: 0 16px 55px #132a3b30; }
+  .erp-mobile-drawer { position: fixed; z-index: 69; right: 10px; bottom: calc(var(--erp-mobile-nav-space) + 12px); left: 10px; display: block; max-height: min(65dvh, 572px); overflow: auto; padding: 13px; border: 1px solid var(--erp-line); border-radius: 14px; background: var(--erp-panel); box-shadow: 0 16px 55px #132a3b30; }
   .erp-mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 13px; padding: 2px 2px 11px; border-bottom: 1px solid var(--erp-line); color: var(--erp-ink); font-size: 14.5px; }
   .erp-mobile-drawer-head button { width: 39.5px; height: 39.5px; border: 0; border-radius: 8px; background: transparent; color: var(--erp-muted); font-size: 26px; }
   .erp-mobile-drawer nav { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 7.5px; padding-top: 11px; }
@@ -127,7 +126,7 @@
   .erp-toolbar { position: static; min-height: 46px; padding: 0 14.5px; }
   .erp-workspace-label b { font-size: 11.5px; }
   .erp-workspace-label span, .erp-timezone, .erp-toolbar-divider { display: none; }
-  .erp-page-slot .dashboard-main { min-height: calc(100dvh - 154px); padding: 16.5px 13px calc(97px + env(safe-area-inset-bottom)); }
+  .erp-page-slot .dashboard-main { min-height: calc(100dvh - 154px); padding: 16.5px 13px 28px; }
 }
 
 @media print {
@@ -446,8 +445,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media screen and (max-width: 680px) {
   .erp-nav-groups, .erp-nav-search { display: none !important; }
   .erp-sidebar { position: static; padding-bottom: 6.5px; }
-  html { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
-  .erp-page-slot .dashboard-main { padding-bottom: calc(143px + env(safe-area-inset-bottom)); }
-  .erp-mobile-drawer { bottom: calc(83.5px + env(safe-area-inset-bottom)); max-height: min(60dvh, 528px); }
+  /* 54px controls + 15px vertical padding + 1px border. */
+  :root { --erp-mobile-nav-space: calc(70px + env(safe-area-inset-bottom, 0px)); }
+  html:has(.erp-mobile-navigation) { scroll-padding-bottom: calc(var(--erp-mobile-nav-space) + 12px); }
+  .erp-app-shell:has(.erp-mobile-navigation) .erp-page-slot { padding-bottom: calc(var(--erp-mobile-nav-space) + 12px); }
+  .settings-save-bar, .erp-app-shell .sync-device-access-notice { bottom: calc(var(--erp-mobile-nav-space) + 12px); }
+  .erp-mobile-drawer { max-height: min(60dvh, 528px); }
   .cash-session-messages { scroll-margin-top: 80px; }
 }
