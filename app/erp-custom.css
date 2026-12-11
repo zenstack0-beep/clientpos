@@ -441,3 +441,13 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .service-job-head p, .service-job-meta span, .service-job-address, .service-job-description { font-size: 12px; }
   .erp-mobile-navigation a, .erp-mobile-navigation > button { font-size: 11px; }
 }
+
+/* Phone: remove the top module strip (the bottom bar + "More" replaces it) and keep content clear of the bottom bar */
+@media screen and (max-width: 680px) {
+  .erp-nav-groups, .erp-nav-search { display: none !important; }
+  .erp-sidebar { position: static; padding-bottom: 6px; }
+  html { scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+  .erp-page-slot .dashboard-main { padding-bottom: calc(130px + env(safe-area-inset-bottom)); }
+  .erp-mobile-drawer { bottom: calc(76px + env(safe-area-inset-bottom)); max-height: min(60dvh, 480px); }
+  .cash-session-messages { scroll-margin-top: 80px; }
+}
