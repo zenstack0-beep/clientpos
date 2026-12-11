@@ -185,11 +185,11 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
         <label>Activity<select name="kind" value={kind} onChange={event => setKind(event.target.value as typeof kind)}><option value="farm.production">Register production batch</option><option value="farm.mortality">Record mortality</option></select></label>
         {kind === 'farm.production' ? <>
           <label>Batch code<input name="batchCode" required minLength={2} maxLength={40}/></label>
-          <label>Species<input name="species" required minLength={2} maxLength={100}/></label>
+          <label key="production-species">Species<input name="species" required minLength={2} maxLength={100}/></label>
           <label>Tank / pond<select name="tankId" required defaultValue=""><option value="" disabled>Choose an active tank</option>{activeTanks.map(tank => <option value={tank.id} key={tank.id}>{tank.name} · {tank.currentFishCount} tracked fish</option>)}</select></label>
         </> : <>
           <label>Batch<select name="batchId" required defaultValue=""><option value="" disabled>Choose a batch</option>{selectableBatches.filter(row => row.status === 'active' && Number(row.remainingQuantity) > 0).map(row => <option value={row.id} key={row.id}>{row.batchCode} · {row.species} · {row.remainingQuantity} available</option>)}</select></label>
-          <label>Mortality reason<input name="reason" required minLength={2} maxLength={200}/></label>
+          <label key="mortality-reason">Mortality reason<input name="reason" required minLength={2} maxLength={200}/></label>
         </>}
         <label>Fish count<input name="quantity" type="number" min="1" max="9999999999" required inputMode="numeric" pattern="[0-9]+"/></label>
         <label>Notes<textarea name="notes" maxLength={500}/></label>
