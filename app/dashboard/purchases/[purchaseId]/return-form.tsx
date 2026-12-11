@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { availablePurchaseRefundTenders } from '@/modules/purchasing/refund-method';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase } from '@/lib/offline/database';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
@@ -13,7 +14,10 @@ export function PurchaseReturnForm({ purchaseId, divisionId, userId, lines, tend
   tenders: Array<{ method: 'cash' | 'bank_transfer'; available: string }>;
   activeCashSession?: { id: string; divisionId: string };
 }) {
-  const [open, setOpen] = useState(false), [method, setMethod] = useState<RefundMethod>(tenders[0]?.method || 'supplier_credit');
+  const availableTenders = availablePurchaseRefundTenders(tenders);
+  const [open, setOpen] = useState(false), [selectedMethod, setMethod] = useState<RefundMethod>(availableTenders[0]?.method || 'supplier_credit');
+  const method = selectedMethod === 'supplier_credit' || availableTenders.some(row => row.method === selectedMethod)
+    ? selectedMethod : 'supplier_credit';
   const [quantities, setQuantities] = useState<Record<number, string>>({}), [reason, setReason] = useState(''), [notes, setNotes] = useState('');
   const [returned, setReturned] = useState<Record<number, number>>(() => Object.fromEntries(lines.map(line => [line.lineIndex, Number(line.returnedQuantity)])));
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
@@ -51,7 +55,7 @@ export function PurchaseReturnForm({ purchaseId, divisionId, userId, lines, tend
   if (!lines.some(line => Number(line.receivedQuantity) > Number(returned[line.lineIndex] ?? line.returnedQuantity))) return <p className="setup-note">All quantities on this purchase have already been returned.</p>;
   return <section className="form-panel no-print"><div className="form-panel-head"><div><h2>Supplier purchase return</h2><p>Returned quantities are removed from available stock at current carrying value. Supplier credits reduce payable first, then increase supplier advance.</p></div><button type="button" className="outline-button" onClick={() => setOpen(value => !value)}>{open ? 'Close' : 'Start return'}</button></div>{open && <form className="entity-form" onSubmit={submit}>
     <div className="full-field"><table><thead><tr><th>Purchase line</th><th>Received</th><th>Returned</th><th>Return quantity</th></tr></thead><tbody>{lines.map(line => <tr key={line.lineIndex}><td>{line.name}<small>{line.sku} · LKR {line.totalCost}</small></td><td>{line.receivedQuantity}</td><td>{returned[line.lineIndex] ?? line.returnedQuantity}</td><td><input aria-label={`Return quantity for ${line.name}`} type="number" min="0" max={String(Math.max(0, Number(line.receivedQuantity) - (returned[line.lineIndex] ?? Number(line.returnedQuantity))))} step={String(10 ** -line.precision)} value={quantities[line.lineIndex] || ''} onChange={event => setQuantities(rows => ({ ...rows, [line.lineIndex]: event.target.value }))}/></td></tr>)}</tbody></table></div>
-    <label>Refund as<select value={method} onChange={event => setMethod(event.target.value as RefundMethod)}>{tenders.filter(row => Number(row.available) > 0).map(row => <option key={row.method} value={row.method}>{row.method.replaceAll('_', ' ')} · up to LKR {row.available}</option>)}<option value="supplier_credit">Supplier credit</option></select></label>
+    <label>Refund as<select value={method} onChange={event => setMethod(event.target.value as RefundMethod)}>{availableTenders.map(row => <option key={row.method} value={row.method}>{row.method.replaceAll('_', ' ')} · up to LKR {row.available}</option>)}<option value="supplier_credit">Supplier credit</option></select></label>
     {method === 'cash' && <p className={!activeCashSession || activeCashSession.divisionId !== divisionId ? 'form-error full-field' : 'purchase-hint full-field'} role={!activeCashSession || activeCashSession.divisionId !== divisionId ? 'alert' : undefined}>{!activeCashSession || activeCashSession.divisionId !== divisionId ? 'Open a cash register session in this division before receiving a cash refund.' : 'The cash refund will be added to this drawer session and must be recorded while online.'}</p>}
     <label>Reason<input value={reason} onChange={event => setReason(event.target.value)} required minLength={2} maxLength={240}/></label><label className="full-field">Notes<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={500}/></label>
     <button className="primary-link form-submit full-field" disabled={busy}>{busy ? 'Recording return…' : 'Record return'}</button>{message && <p role="status" className="sync-notice full-field">{message}</p>}

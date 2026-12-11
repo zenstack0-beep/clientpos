@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { availablePurchaseRefundTenders } from '@/modules/purchasing/refund-method';
 import { purchaseReturnSchema } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from '@/modules/purchasing/return-math';
 
@@ -19,6 +20,12 @@ describe('purchase return validation and amount allocation', () => {
     expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_advance' }).success).toBe(false);
     expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_credit', cashSessionId: undefined }).success).toBe(true);
     expect(purchaseReturnSchema.safeParse({ ...base, lines: [{ lineIndex: 0, quantity: '1' }, { lineIndex: 0, quantity: '1' }] }).success).toBe(false);
+  });
+
+  it('ignores exhausted and zero-value tenders when choosing the purchase-return payment method', () => {
+    expect(availablePurchaseRefundTenders([{ method: 'cash', available: '0.00' }])).toEqual([]);
+    expect(availablePurchaseRefundTenders([{ method: 'cash', available: '0.00' }, { method: 'bank_transfer', available: '500.00' }]))
+      .toEqual([{ method: 'bank_transfer', available: '500.00' }]);
   });
 
   it('allocates rounding residue to the last partial return at the received landed cost', () => {
