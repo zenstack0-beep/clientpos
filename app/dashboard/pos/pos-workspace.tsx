@@ -12,6 +12,7 @@ import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { money, quantity } from '@/lib/financial/decimal';
 import { amountForPosDiscount, allocateMarginSafeBillDiscount, noPosDiscount, POS_MARGIN_ERROR, posMarginHeadroom, validatePosDiscountLimit, type DiscountInput } from '@/modules/shop/pos-discounts';
 import { settlePosTender } from '@/modules/shop/pos-tender';
+import { CounterResume, COUNTER_BROWSER_CHECK } from '@/app/dashboard/cash-registers/counter-resume';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
 
 type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; discountCost?: string; syncState?: 'pending' };
@@ -302,6 +303,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       const result = await response.json() as { sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string; changeAmount?: string }; error?: string };
       if (!response.ok) {
         if (response.status >= 500) { await saveOffline(sale); return; }
+        if (response.status === 409 && cashSession) window.dispatchEvent(new Event(COUNTER_BROWSER_CHECK));
         throw new Error(result.error || 'Sale could not be completed.');
       }
       setPostedInvoiceId(saleId);
@@ -329,6 +331,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     <section className="pos-checkout">
       <div className="pos-section-head"><div><p className="eyebrow">CURRENT BILL</p><h2>New sale</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
+      {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       <div className="pos-customer pos-customer-lookup">
         {selectedCustomer ? <div className="pos-customer-chip"><div><small>Billing for</small><b>{selectedCustomer.companyName ? `${selectedCustomer.companyName} · ` : ''}{selectedCustomer.name}</b><small>{selectedCustomer.phone || 'No phone'} · {selectedCustomer.type}{safeDecimal(selectedCustomer.advance).gt(0) ? ` · advance LKR ${selectedCustomer.advance}` : ''}</small></div><button type="button" className="outline-button" onClick={changeCustomer}>Change customer</button></div>
         : <>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientSession, Db } from 'mongodb';
-import { reassignCashSessionDevice } from '../../modules/accounting/cash-sessions';
+import { findOpenCashSession, reassignCashSessionDevice } from '../../modules/accounting/cash-sessions';
 
 type State = {
   sessions: Array<Record<string, unknown>>;
@@ -42,7 +42,7 @@ const request = { eventId: 'event-1', sessionId: 'session-1', deviceId: 'device-
 
 function state(): State {
   return {
-    sessions: [{ id: 'session-1', cashierUserId: 'cashier-1', status: 'open', deviceId: 'device-old', cashSales: '18.00', cashPayments: '0.00' }],
+    sessions: [{ id: 'session-1', cashierUserId: 'cashier-1', divisionId: 'aquarium-shop', status: 'open', deviceId: 'device-old', cashSales: '18.00', cashPayments: '0.00' }],
     devices: [
       { _id: 'device-old', userId: 'cashier-1', label: 'Old browser', active: false },
       { _id: 'device-new', userId: 'cashier-1', label: 'Replacement browser', active: true },
@@ -80,5 +80,47 @@ describe('cash-session browser recovery', () => {
     await expect(reassignCashSessionDevice(database, {} as ClientSession, actor, { ...request, deviceId: 'other-cashier-device' })).rejects.toThrow('CASH_SESSION_TARGET_DEVICE_UNAVAILABLE');
     data.sessions[0].status = 'closed';
     await expect(reassignCashSessionDevice(database, {} as ClientSession, actor, request)).rejects.toThrow('CASH_SESSION_UNAVAILABLE');
+  });
+});
+
+describe('cashier continuing their own counter', () => {
+  const cashier = { id: 'cashier-1', name: 'Cashier', role: 'cashier', deviceId: 'device-new' };
+  const resume = { ...request, reason: 'Cashier continued the open counter in this browser', resume: { expectedAssignment: null } };
+
+  it('retains the same open session and cash totals, audits the cashier and prevents old-browser cash writes', async () => {
+    const data = state();
+    const before = structuredClone(data.sessions[0]);
+    const database = fakeDatabase(data);
+    const result = await reassignCashSessionDevice(database, {} as ClientSession, cashier, resume);
+    expect(result).toMatchObject({ sessionId: 'session-1', deviceId: 'device-new', duplicate: false });
+    const { deviceId, updatedAt, browserAssignmentEventId, ...retained } = data.sessions[0];
+    expect({ ...retained, deviceId: before.deviceId }).toEqual(before);
+    expect(deviceId).toBe('device-new');
+    expect(updatedAt).toBeInstanceOf(Date);
+    expect(browserAssignmentEventId).toBe(request.eventId);
+    expect(data.events[0]).toMatchObject({ actorUserId: cashier.id, cashierUserId: cashier.id, previousDeviceId: 'device-old', newDeviceId: 'device-new' });
+    await expect(findOpenCashSession(database, {} as ClientSession, cashier.id, 'session-1', 'aquarium-shop', 'device-old')).rejects.toThrow('CASH_SESSION_DEVICE_MISMATCH');
+    await expect(findOpenCashSession(database, {} as ClientSession, cashier.id, 'session-1', 'aquarium-shop', 'device-new')).resolves.toMatchObject({ id: 'session-1', deviceId: 'device-new' });
+  });
+
+  it('does not allow another cashier or a different target browser to resume this drawer', async () => {
+    const data = state();
+    const database = fakeDatabase(data);
+    await expect(reassignCashSessionDevice(database, {} as ClientSession, { ...cashier, id: 'cashier-2' }, resume)).rejects.toThrow('CASH_SESSION_UNAVAILABLE');
+    await expect(reassignCashSessionDevice(database, {} as ClientSession, cashier, { ...resume, deviceId: 'other-cashier-device' })).rejects.toThrow('CASH_SESSION_TARGET_DEVICE_UNAVAILABLE');
+    expect(data.events).toHaveLength(0);
+    expect(data.sessions[0].deviceId).toBe('device-old');
+  });
+
+  it('rejects stale confirmation and does not duplicate successful moves or change an already-current drawer', async () => {
+    const data = state();
+    const database = fakeDatabase(data);
+    data.sessions[0].browserAssignmentEventId = 'newer-owner-action';
+    await expect(reassignCashSessionDevice(database, {} as ClientSession, cashier, resume)).rejects.toThrow('CASH_SESSION_ASSIGNMENT_CHANGED');
+    const fresh = { ...resume, resume: { expectedAssignment: 'newer-owner-action' } };
+    await reassignCashSessionDevice(database, {} as ClientSession, cashier, fresh);
+    await expect(reassignCashSessionDevice(database, {} as ClientSession, cashier, fresh)).resolves.toMatchObject({ duplicate: true });
+    await expect(reassignCashSessionDevice(database, {} as ClientSession, cashier, { ...fresh, eventId: 'retry-as-new-id' })).resolves.toMatchObject({ duplicate: true });
+    expect(data.events).toHaveLength(1);
   });
 });
