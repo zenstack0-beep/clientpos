@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { availablePurchaseRefundTenders } from '@/modules/purchasing/refund-method';
+import type { ClientSession, Db } from 'mongodb';
+import { ensurePurchaseReturnVarianceAccount } from '@/migrations/0010-purchase-returns';
 import { purchaseReturnSchema } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from '@/modules/purchasing/return-math';
 
@@ -26,6 +28,17 @@ describe('purchase return validation and amount allocation', () => {
     expect(availablePurchaseRefundTenders([{ method: 'cash', available: '0.00' }])).toEqual([]);
     expect(availablePurchaseRefundTenders([{ method: 'cash', available: '0.00' }, { method: 'bank_transfer', available: '500.00' }]))
       .toEqual([{ method: 'bank_transfer', available: '500.00' }]);
+  });
+
+  it('provisions the existing variance account idempotently without replacing configured accounts', async () => {
+    const updateOne = vi.fn().mockResolvedValue({});
+    const database = { collection: vi.fn().mockReturnValue({ updateOne }) } as unknown as Db;
+    const session = {} as ClientSession;
+    await ensurePurchaseReturnVarianceAccount(database, session);
+    expect(database.collection).toHaveBeenCalledWith('chart_of_accounts');
+    expect(updateOne).toHaveBeenCalledWith({ id: 'account-5200' }, {
+      $setOnInsert: expect.objectContaining({ _id: 'blue-water-system-account-5200', type: 'expense', active: true, code: '5200' })
+    }, { upsert: true, session });
   });
 
   it('allocates rounding residue to the last partial return at the received landed cost', () => {

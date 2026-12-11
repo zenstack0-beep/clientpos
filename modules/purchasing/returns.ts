@@ -4,6 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { ensurePurchaseReturnVarianceAccount } from '@/migrations/0010-purchase-returns';
 import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { purchaseReturnSchema, type PurchaseReturnDraft } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from './return-math';
@@ -158,6 +159,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     ...(variance.gt(0) ? [{ accountId: 'account-5200', debit: '0.00', credit: variance.toFixed(2), divisionId: purchase.divisionId, memo: 'Purchase return cost variance' }] : []),
     ...(variance.lt(0) ? [{ accountId: 'account-5200', debit: variance.abs().toFixed(2), credit: '0.00', divisionId: purchase.divisionId, memo: 'Purchase return cost variance' }] : [])
   ];
+  if (!variance.isZero()) await ensurePurchaseReturnVarianceAccount(database, session, now);
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: purchase.divisionId, occurredAt, description: `Purchase return ${returnNumber} · ${purchase.purchaseNumber}`, lines: journalLines });
   if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: purchase.divisionId, deviceId: actor.deviceId || '', field: 'cashPurchaseRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
