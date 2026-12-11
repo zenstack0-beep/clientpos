@@ -1,4 +1,4 @@
-const CACHE = 'blue-water-shell-v6';
+const CACHE = 'blue-water-shell-v7';
 const SHELL = ['/', '/login', '/setup', '/manifest.webmanifest'];
 let offlineRefresh;
 
@@ -70,18 +70,19 @@ self.addEventListener('fetch', event => {
     if (url.pathname === '/offline') event.waitUntil(refreshOfflinePage().catch(() => undefined));
     const safeShellRoute = ['/', '/login', '/setup', '/offline'].includes(url.pathname);
     event.respondWith(fetch(request).then(response => {
-      if (safeShellRoute && url.pathname !== '/offline' && response.ok) void caches.open(CACHE).then(cache => cache.put(url.pathname, response.clone()));
+      if (safeShellRoute && url.pathname !== '/offline' && response.ok && !response.redirected) void caches.open(CACHE).then(cache => cache.put(url.pathname, response.clone()));
       return response;
     }).catch(async () => {
       const cache = await caches.open(CACHE);
-      const cachedShell = safeShellRoute ? await cache.match(url.pathname) : undefined;
-      if (cachedShell) return cachedShell;
-      if (url.pathname !== '/offline') {
+      const offline = await cache.match('/offline');
+      if (url.pathname === '/offline') return offline || Response.error();
+      if (offline && url.pathname !== '/setup') {
         const localWorkspace = new URL('/offline', self.location.origin);
         if (url.pathname.startsWith('/dashboard')) localWorkspace.searchParams.set('from', url.pathname);
         return Response.redirect(localWorkspace, 302);
       }
-      return (await cache.match('/offline')) || Response.error();
+      // Setup itself must be online; retain the public shell only as a fallback.
+      return (safeShellRoute ? await cache.match(url.pathname) : undefined) || Response.error();
     }));
   }
 });

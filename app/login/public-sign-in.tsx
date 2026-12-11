@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { publicWorkspaceStyle } from '../public-workspace-theme';
 import { LoginForm } from './login-form';
 import styles from './public-sign-in.module.css';
@@ -12,7 +11,6 @@ export async function PublicSignIn() {
         <p className="auth-lede">Sign in to continue.</p>
       </header>
       <LoginForm />
-      <footer className={`auth-foot ${styles.footer}`}><Link href="/offline">Work offline</Link></footer>
     </section>
   </main>;
 }
