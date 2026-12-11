@@ -11,12 +11,12 @@ import { syncPendingOperations } from '@/lib/offline/sync-client';
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number; unitCost: string };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type AdjustmentRow = { id: string; adjustmentNumber: string; division: string; locationName: string; productName: string; sku: string; quantityDelta: string; unitName: string; totalCost: string; reason: string; occurredAt: string; status: string };
-type Props = { products: Product[]; locations: Location[]; balances: Record<string, { onHand: string; available: string; unitCost: string }>; userId: string; role: string; serverRows: AdjustmentRow[] };
+type Props = { products: Product[]; locations: Location[]; balances: Record<string, { onHand: string; available: string; unitCost: string }>; userId: string; role: string; serverRows: AdjustmentRow[]; includePending?: boolean };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
 const reasons = [{ id: 'stocktake', name: 'Count correction' }, { id: 'damage', name: 'Damage or loss' }, { id: 'found', name: 'Found stock' }, { id: 'opening-balance', name: 'Opening balance' }, { id: 'other', name: 'Other' }];
 const reasonName = (reason: string) => reasons.find(row => row.id === reason)?.name || reason;
 
-export function AdjustmentWorkspace({ products, locations, balances, userId, role, serverRows }: Props) {
+export function AdjustmentWorkspace({ products, locations, balances, userId, role, serverRows, includePending }: Props) {
   const router = useRouter();
   const [divisionId, setDivisionId] = useState('aquarium-shop');
   const [locationId, setLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop'))?.id || '');
@@ -36,10 +36,12 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, rol
 
   const refreshLocalRows = useCallback(async () => {
     try {
+      if (includePending === false) { setRows(serverRows); return; }
       await prepareUserSync(userId, role);
       const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'inventory_adjustments']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
+        if (includePending === true && entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
         const row = await decryptPayload<Partial<AdjustmentRow>>(entity.encryptedData);
         if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
           id: row.id, adjustmentNumber: row.adjustmentNumber || 'Pending synchronization',
@@ -51,7 +53,7 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, rol
       }
       setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows, userId, role]);
+  }, [serverRows, userId, role, includePending]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshLocalRows(), 0);

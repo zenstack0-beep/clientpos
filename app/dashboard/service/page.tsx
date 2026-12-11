@@ -1,4 +1,6 @@
-import { serviceDashboardFilter, serviceDashboardStatus } from '@/modules/dashboard/operation-filters';
+import { readServiceWorklist, serviceWorklistFilter, serviceWorklistPageSize, serviceWorklistStatuses } from '@/lib/service/worklist';
+import { pagination, type PageQuery } from '@/lib/pagination';
+import { ListPagination } from '@/app/dashboard/list-pagination';
 import Link from 'next/link';
 import { ChevronLeft, Wrench } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
@@ -30,19 +32,22 @@ function publicJob(row: Record<string, unknown>, canViewCosts: boolean): Service
   };
 }
 
-export default async function AquariumServicePage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AquariumServicePage({ searchParams }: { searchParams: Promise<PageQuery> }) {
   const { user, database } = await requireUser();
   const params = await searchParams;
   if (!hasPermission(user.role, 'service.manage')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot manage aquarium service jobs.</p><Link href="/dashboard">Back to overview</Link></section>;
   const technicianScope = user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {};
-  const status = serviceDashboardStatus(params.status);
-  const jobFilter = { divisionId: 'aquarium-service', ...technicianScope, ...(status ? serviceDashboardFilter(status, new Date()) : {}) };
+  const query = readServiceWorklist(params);
+  const collection = database.collection('service_jobs');
+  const jobFilter = { divisionId: 'aquarium-service', ...technicianScope, ...serviceWorklistFilter(query, new Date()) };
+  const paging = pagination(params.page, await collection.countDocuments(jobFilter), serviceWorklistPageSize);
+  const status = query.status;
   const canViewCosts = hasPermission(user.role, 'accounting.read');
   const [customers, technicians, jobs, locations] = await Promise.all([
-    hasPermission(user.role, 'customers.read') ? database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, phone: 1 }, sort: { name: 1 }, limit: 300 }).toArray() : Promise.resolve([]),
+    hasPermission(user.role, 'customers.read') ? database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, phone: 1 }, sort: { name: 1, id: 1 } }).toArray() : Promise.resolve([]),
     database.collection('users').find(user.role === 'service_technician' ? { id: user.id, active: true } : { active: true, role: { $in: ['owner', 'manager', 'service_technician'] } }, { projection: { _id: 0, id: 1, name: 1, role: 1 }, sort: { name: 1 }, limit: 100 }).toArray(),
-    database.collection('service_jobs').find(jobFilter, { projection: { _id: 0, id: 1, jobNumber: 1, customerId: 1, customerName: 1, customerPhone: 1, serviceLocationId: 1, serviceLocationName: 1, serviceAddress: 1, serviceType: 1, scheduledAt: 1, assignedTechnicianId: 1, assignedTechnicianName: 1, description: 1, checklist: 1, status: 1, latestNote: 1, customerAcknowledgement: 1, revision: 1, materialCostTotal: 1, createdAt: 1, updatedAt: 1 }, sort: params.status === 'overdue' ? { scheduledAt: -1, createdAt: -1 } : { scheduledAt: 1, createdAt: -1 }, limit: 200 }).toArray(),
-    ['owner', 'manager'].includes(user.role) ? database.collection('service_locations').find({ active: true }, { projection: { _id: 0, id: 1, customerId: 1, customerName: 1, name: 1, address: 1 }, sort: { customerName: 1, name: 1 }, limit: 500 }).toArray() : Promise.resolve([])
+    collection.find(jobFilter, { projection: { _id: 0, id: 1, jobNumber: 1, customerId: 1, customerName: 1, customerPhone: 1, serviceLocationId: 1, serviceLocationName: 1, serviceAddress: 1, serviceType: 1, scheduledAt: 1, assignedTechnicianId: 1, assignedTechnicianName: 1, description: 1, checklist: 1, status: 1, latestNote: 1, customerAcknowledgement: 1, revision: 1, materialCostTotal: 1, createdAt: 1, updatedAt: 1 }, sort: status === 'upcoming' ? { scheduledAt: 1, createdAt: -1, id: 1 } : status === 'overdue' ? { scheduledAt: -1, createdAt: -1, id: 1 } : { createdAt: -1, id: 1 }, skip: paging.offset, limit: paging.pageSize }).toArray(),
+    ['owner', 'manager'].includes(user.role) ? database.collection('service_locations').find({ active: true }, { projection: { _id: 0, id: 1, customerId: 1, customerName: 1, name: 1, address: 1 }, sort: { customerName: 1, name: 1, id: 1 } }).toArray() : Promise.resolve([])
   ]);
   const rows = jobs.map(row => publicJob(row as Record<string, unknown>, canViewCosts));
   const [events, materialRecords] = rows.length ? await Promise.all([
@@ -76,5 +81,13 @@ export default async function AquariumServicePage({ searchParams }: { searchPara
   const safeLocationRows = locations.map(row => ({ id: String(row.id), customerId: String(row.customerId), customerName: String(row.customerName), name: String(row.name), address: String(row.address) }));
   const activeCustomerIds = new Set(safeCustomers.map(customer => customer.id));
   const safeLocations = safeLocationRows.filter(location => activeCustomerIds.has(location.customerId));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Aquarium service</h1><span className="user-chip">{user.name}</span></header>{(user.role === 'owner' || user.role === 'manager') && <ServiceSectionTabs active="jobs"/>}<div className="module-intro"><div className="module-icon"><Wrench size={20}/></div><div><p className="eyebrow">SERVICE OPERATIONS</p><h2>Jobs and technician schedule</h2>{params.status === 'overdue' && <small>Showing overdue jobs only</small>}<p>Schedule work against shared customer records, track technician progress, and keep an append-only job history.</p></div>{user.role === 'service_technician' && <Link className="outline-button" href="/dashboard/service/calendar">My calendar</Link>}</div><ServiceWorkspace key={status || 'all'} initialJobs={rows} initialEvents={safeEvents} initialMaterials={safeMaterials} materialProducts={serviceMaterialProducts} customers={safeCustomers} technicians={safeTechnicians} locations={safeLocations} userId={user.id} userName={user.name} role={user.role} canViewCosts={canViewCosts}/></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Aquarium service</h1><span className="user-chip">{user.name}</span></header>{(user.role === 'owner' || user.role === 'manager') && <ServiceSectionTabs active="jobs"/>}<div className="module-intro"><div className="module-icon"><Wrench size={20}/></div><div><p className="eyebrow">SERVICE OPERATIONS</p><h2>Jobs and technician schedule</h2><p>Schedule work against shared customer records, track technician progress, and keep an append-only job history.</p></div>{user.role === 'service_technician' && <Link className="outline-button" href="/dashboard/service/calendar">My calendar</Link>}</div><section className="form-panel service-worklist-toolbar" aria-label="Filter service jobs">
+    <form action="/dashboard/service" method="get">
+      <label>Search service jobs<input type="search" name="q" defaultValue={query.search} maxLength={80} placeholder="Job number, customer, site or technician"/></label>
+      <label>Status<select name="status" defaultValue={status}>{serviceWorklistStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <button className="primary-button" type="submit">Apply filters</button>
+      {(query.search || status !== 'all' || query.jobId) && <Link className="outline-button" href="/dashboard/service">Clear filters</Link>}
+    </form>
+  </section>
+  <ServiceWorkspace key={`${status}:${query.search}:${query.jobId}:${paging.page}`} serverPaged jobCount={paging.total} focusedJobId={query.jobId} paginationControls={<ListPagination pathname="/dashboard/service" params={params} paging={paging} anchor="scheduled-work" label="Service jobs" />} initialJobs={rows} initialEvents={safeEvents} initialMaterials={safeMaterials} materialProducts={serviceMaterialProducts} customers={safeCustomers} technicians={safeTechnicians} locations={safeLocations} userId={user.id} userName={user.name} role={user.role} canViewCosts={canViewCosts}/></section></div>;
 }

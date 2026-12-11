@@ -58,9 +58,9 @@ function appendLaterPayment(entries: AccountActivityInput[], row: LedgerDocument
 
 export async function readCustomerStatement(database: Db, customerId: string) {
   const [sales, receipts, credits, summary] = await Promise.all([
-    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
-    database.collection<LedgerDocument>('customer_payments').find({ customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
-    database.collection<LedgerDocument>('sale_returns').find({ customerId, refundMethod: 'customer_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, refundMethod: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
+    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>('customer_payments').find({ customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>('sale_returns').find({ customerId, refundMethod: 'customer_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, refundMethod: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('customer_balances').findOne({ customerId }, { projection: { _id: 0, balance: 1, advance: 1 } })
   ]);
   const entries: AccountActivityInput[] = [];
@@ -74,9 +74,9 @@ export async function readCustomerStatement(database: Db, customerId: string) {
 
 export async function readSupplierStatement(database: Db, supplierId: string) {
   const [purchases, payments, credits, summary] = await Promise.all([
-    database.collection<LedgerDocument>('purchases').find({ supplierId }, { projection: { _id: 0, id: 1, purchaseNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
-    database.collection<LedgerDocument>('supplier_payments').find({ supplierId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
-    database.collection<LedgerDocument>('purchase_returns').find({ supplierId, refundMethod: 'supplier_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 250 }).toArray(),
+    database.collection<LedgerDocument>('purchases').find({ supplierId }, { projection: { _id: 0, id: 1, purchaseNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>('supplier_payments').find({ supplierId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>('purchase_returns').find({ supplierId, refundMethod: 'supplier_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('supplier_balances').findOne({ supplierId }, { projection: { _id: 0, balance: 1, advance: 1 } })
   ]);
   const entries: AccountActivityInput[] = [];

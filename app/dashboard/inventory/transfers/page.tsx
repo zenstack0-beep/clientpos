@@ -5,19 +5,25 @@ import { hasPermission } from '@/lib/auth/permissions';
 import Decimal from 'decimal.js';
 import { TransferWorkspace, type TransferRow } from '../transfer-workspace';
 
+import { pagination } from '@/lib/pagination';
+import { ListPagination } from '../../list-pagination';
+
 export const dynamic = 'force-dynamic';
 const divisionNames: Record<string, string> = { 'aquarium-shop': 'Aquarium Shop', 'fish-farm': 'Fish Farm', 'aquarium-service': 'Aquarium Service' };
 const text = (value: unknown) => value && typeof value === 'object' && 'toString' in value ? String(value) : String(value ?? '0.00');
 
-export default async function InventoryTransfersPage() {
+export default async function InventoryTransfersPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'inventory.transfer')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot transfer stock.</p><Link href="/dashboard">Back to overview</Link></section>;
+  const params = await searchParams;
+  const records = database.collection('inventory_transfers');
+  const paging = pagination(params.page, await records.countDocuments({}));
   const [products, locations, balances, config, transfers] = await Promise.all([
     database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection('stock_balances').find({}, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
-    database.collection('inventory_transfers').find({}, { projection: { _id: 0, id: 1, transferNumber: 1, divisionId: 1, sourceLocationName: 1, destinationLocationName: 1, productName: 1, sku: 1, quantity: 1, unitId: 1, totalCost: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 100 }).toArray()
+    records.find({}, { projection: { _id: 0, id: 1, transferNumber: 1, divisionId: 1, sourceLocationName: 1, destinationLocationName: 1, productName: 1, sku: 1, quantity: 1, unitId: 1, totalCost: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray()
   ]);
   const safeProducts = products.map(row => {
     const unit = config?.units.find(item => item.id === row.unitId);
@@ -32,5 +38,5 @@ export default async function InventoryTransfersPage() {
     productName: String(row.productName), sku: String(row.sku), quantity: text(row.quantity), unitName: config?.units.find(unit => unit.id === row.unitId)?.name || String(row.unitId),
     totalCost: text(row.totalCost), occurredAt: row.occurredAt ? new Date(String(row.occurredAt)).toISOString() : '', status: String(row.status || 'completed')
   }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/inventory"><ChevronLeft size={15}/> Inventory</Link></div><header className="dashboard-top"><div><p className="eyebrow">INVENTORY MOVEMENT</p><h1>Stock transfers</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ArrowLeftRight size={20}/></div><div><p className="eyebrow">SAME-DIVISION LOCATION TRANSFER</p><h2>Move inventory</h2><p>Transfers preserve total inventory value and use the source location&apos;s weighted-average cost.</p></div></div><TransferWorkspace products={safeProducts} locations={safeLocations} availableStock={availableStock} userId={user.id} role={user.role} serverRows={serverRows}/></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/inventory"><ChevronLeft size={15}/> Inventory</Link></div><header className="dashboard-top"><div><p className="eyebrow">INVENTORY MOVEMENT</p><h1>Stock transfers</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ArrowLeftRight size={20}/></div><div><p className="eyebrow">SAME-DIVISION LOCATION TRANSFER</p><h2>Move inventory</h2><p>Transfers preserve total inventory value and use the source location&apos;s weighted-average cost.</p></div></div><TransferWorkspace products={safeProducts} locations={safeLocations} availableStock={availableStock} userId={user.id} role={user.role} serverRows={serverRows} includePending={paging.page === 1}/><ListPagination pathname="/dashboard/inventory/transfers" params={params} paging={paging} label="Stock transfers"/></section></div>;
 }

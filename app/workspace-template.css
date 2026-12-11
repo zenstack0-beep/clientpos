@@ -201,3 +201,21 @@
 @media (prefers-reduced-motion: reduce) {
   .erp-app-shell *, .erp-app-shell *::before, .erp-app-shell *::after { transition: none !important; animation: none !important; }
 }
+
+@media screen {
+  .service-worklist-toolbar form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+  .service-worklist-toolbar label, .service-local-search { display: grid; gap: 5px; color: var(--erp-muted); font-size: 13px; font-weight: 650; }
+  .service-worklist-toolbar label:first-child { flex: 1 1 210px; }
+  .service-worklist-toolbar input, .service-worklist-toolbar select, .service-local-search input { min-height: 44px; width: 100%; min-width: 0; padding: 0 10px; border: 1px solid var(--erp-line); background: var(--erp-panel); color: var(--erp-ink); }
+  .service-worklist-toolbar :is(button,a), .service-local-pages :is(button,a) { min-height: 44px; align-items: center; }
+  .service-schedule > summary, .service-job-details > summary { cursor: pointer; min-height: 44px; padding: 11px 3px; color: var(--workspace-ink); font-weight: 700; }
+  .service-job-details > summary { border-top: 1px solid var(--erp-line); }
+  .service-job-details[open] > summary { margin-bottom: 8px; }
+  .service-job-card { scroll-margin-top: 80px; }
+  .service-local-search { margin-bottom: 10px; max-width: 520px; }
+  .service-local-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+}
+@media screen {
+  .cached-list-pages { margin-block: 9px 3px; }
+  .cached-list-pages > span { color: var(--erp-muted); font-size: 13px; }
+}

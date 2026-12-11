@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic';
 function publicJob(job: ServiceJobRecord, canViewCosts: boolean) {
   return {
     id: job.id, divisionId: job.divisionId, jobNumber: job.jobNumber, customerId: job.customerId, customerName: job.customerName, customerPhone: job.customerPhone,
+    ...(job.serviceLocationId ? { serviceLocationId: job.serviceLocationId } : {}),
     serviceLocationName: job.serviceLocationName, serviceAddress: job.serviceAddress, serviceType: job.serviceType,
     ...(job.scheduledAt ? { scheduledAt: job.scheduledAt.toISOString() } : {}),
     ...(job.assignedTechnicianId ? { assignedTechnicianId: job.assignedTechnicianId, assignedTechnicianName: job.assignedTechnicianName } : {}),

@@ -3,13 +3,15 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { serviceJobCreateSchema, serviceJobUpdateSchema, type ServiceJobStatus } from '@/lib/validation/service';
+import { serviceWorklistPageSize } from '@/lib/service/worklist';
 import { serviceMaterialIssueSchema } from '@/lib/validation/service-materials';
+import { VisitFishPanel } from './visit-fish-panel';
 
 export type ServiceJobRow = {
   id: string; divisionId: 'aquarium-service'; jobNumber: string; customerId: string; customerName: string; customerPhone: string; serviceLocationName: string; serviceAddress: string;
@@ -51,13 +53,26 @@ function localTime(value: string) {
 
 function jobNumber(id: string) { return `SJ-${id.replaceAll('-', '').slice(0, 16).toUpperCase()}`; }
 
-export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials, materialProducts, customers, technicians, locations, userId, userName, role, canViewCosts }: {
+export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials, materialProducts, customers, technicians, locations, userId, userName, role, canViewCosts, serverPaged = false, jobCount, focusedJobId, paginationControls }: {
   initialJobs: ServiceJobRow[]; initialEvents: ServiceEventRow[]; initialMaterials: ServiceMaterialRow[]; materialProducts: ServiceMaterialProduct[];
   customers: CustomerOption[]; technicians: TechnicianOption[]; locations: ServiceLocationOption[];
   userId: string; userName: string; role: string; canViewCosts: boolean;
+  serverPaged?: boolean; jobCount?: number; focusedJobId?: string; paginationControls?: ReactNode;
 }) {
   const router = useRouter();
   const [jobs, setJobs] = useState(initialJobs);
+  const [localPage, setLocalPage] = useState(1);
+  const [localSearch, setLocalSearch] = useState('');
+  const localResults = useMemo(() => {
+    if (serverPaged || !localSearch.trim()) return jobs;
+    const needle = localSearch.trim().toLowerCase();
+    return jobs.filter(job => [job.jobNumber, job.customerName, job.serviceLocationName, job.assignedTechnicianName, job.serviceType]
+      .some(value => value?.toLowerCase().includes(needle)));
+  }, [jobs, localSearch, serverPaged]);
+  const localPageCount = Math.max(1, Math.ceil(localResults.length / serviceWorklistPageSize));
+  const currentPage = Math.min(localPage, localPageCount);
+  const visibleJobs = serverPaged ? jobs : localResults.slice((currentPage - 1) * serviceWorklistPageSize, currentPage * serviceWorklistPageSize);
+  const totalJobs = jobCount ?? localResults.length;
   const [events, setEvents] = useState(initialEvents);
   const [materials, setMaterials] = useState(initialMaterials);
   const [availableProducts, setAvailableProducts] = useState(materialProducts);
@@ -328,8 +343,8 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
   return <>
     <div className="service-status-bar"><span className={online ? 'online-dot' : 'offline-dot'} />{online ? 'Online · updates sync automatically' : 'Offline · jobs and status changes queue on this device'}</div>
     {message && <p className="form-message" role="status">{message}</p>}
-    <section className="form-panel">
-      <div className="form-panel-head"><div><h3>Schedule a service job</h3><p>Choose a saved customer site or enter a one-time location snapshot.</p></div><Link className="outline-button" href="/dashboard/customers">Customer directory</Link></div>
+    <details className="form-panel service-schedule"><summary>Schedule a service job</summary>
+      <div className="form-panel-head"><p>Choose a saved customer site or enter a one-time location snapshot.</p><Link className="outline-button" href="/dashboard/customers">Customer directory</Link></div>
       <form className="service-create-form" onSubmit={saveCreate}>
         <label>Customer<select name="customerId" required value={selectedCustomerId} onChange={event => { const next = event.target.value; setSelectedCustomerId(next); if (selectedLocation && selectedLocation.customerId !== next) { setSelectedLocationId(''); setLocationName(''); setLocationAddress(''); } }}><option value="" disabled>Select a customer</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ''}</option>)}</select></label>
         {locations.length > 0 && <label>Saved customer site<select name="serviceLocationId" value={selectedLocationId} onChange={event => { const id = event.target.value; const site = locations.find(location => location.id === id); setSelectedLocationId(id); if (site) { setSelectedCustomerId(site.customerId); setLocationName(site.name); setLocationAddress(site.address); } else if (selectedLocation) { setLocationName(''); setLocationAddress(''); } }}><option value="">Enter site details manually</option>{locations.filter(location => !selectedCustomerId || location.customerId === selectedCustomerId).map(location => <option key={location.id} value={location.id}>{location.customerName} · {location.name}</option>)}</select></label>}
@@ -344,20 +359,25 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
         <button className="primary-button" disabled={busy || !customers.length}>{busy ? 'Saving…' : 'Create service job'}</button>
         {!customers.length && <p className="table-empty">Add a customer in the shared directory before creating a service job.</p>}
       </form>
-    </section>
+    </details>
 
-    <section className="service-job-list">
-      <header><div><h2>Scheduled work</h2><p>{jobs.length} recent service job{jobs.length === 1 ? '' : 's'}</p></div><span>Changes keep a local audit trail</span></header>
-      {!jobs.length && <p className="table-empty service-empty">No service jobs yet. Schedule the first visit above.</p>}
-      {jobs.map(job => {
+    <section className="service-job-list" id="scheduled-work">
+      <header><div><h2>Scheduled work</h2><p>{totalJobs} matching job{totalJobs === 1 ? '' : 's'}</p></div><span>Open a job card for visit details</span></header>
+      {!serverPaged && <label className="service-local-search">Find cached jobs<input type="search" value={localSearch} maxLength={80} onChange={event => { setLocalSearch(event.target.value); setLocalPage(1); }} placeholder="Job, customer, site or technician"/></label>}
+      {serverPaged ? paginationControls : localPageCount > 1 && <nav className="service-local-pages" aria-label="Cached service jobs pages"><button type="button" className="outline-button" disabled={currentPage <= 1} onClick={() => setLocalPage(currentPage - 1)}>Previous</button><span>Page {currentPage} of {localPageCount}</span><button type="button" className="outline-button" disabled={currentPage >= localPageCount} onClick={() => setLocalPage(currentPage + 1)}>Next</button></nav>}
+      {!visibleJobs.length && <p className="table-empty service-empty">No matching service jobs. Clear filters or schedule a visit.</p>}
+      {visibleJobs.map(job => {
         const jobEvents = eventsByJob.get(job.id) || [];
         const terminal = job.status === 'completed' || job.status === 'cancelled';
         const canChangeAssignment = canAssign && technicians.length > 0;
         return <article className="service-job-card" id={job.id} key={job.id}>
           <header className="service-job-head"><div><span className="service-job-number">{job.jobNumber}</span><h3>{job.customerName}</h3><p>{job.serviceLocationName} · {job.serviceType}</p></div><span className={`service-job-status status-${job.status}`}>{titles[job.status]}</span></header>
           <div className="service-job-meta"><span><b>When</b>{job.scheduledAt ? localTime(job.scheduledAt) : 'Not scheduled'}</span><span><b>Technician</b>{job.assignedTechnicianName || 'Unassigned'}</span><span><b>Contact</b>{job.customerPhone || '—'}</span></div>
+          <details className="service-job-details" open={focusedJobId === job.id ? true : undefined}>
+          <summary>Visit details and updates</summary>
           <p className="service-job-address">{job.serviceAddress}</p>
           {job.description && <p className="service-job-description">{job.description}</p>}
+          <VisitFishPanel jobId={job.id} linkedSite={!!job.serviceLocationId} online={online} inProgress={job.status === 'in_progress'}/>
           <section className="service-job-materials" aria-label={`Products used on ${job.jobNumber}`}>
             <header><div><h4>Products used</h4><p>Issues reduce stock at the Aquarium Service inventory location.</p></div>{canViewCosts && <strong>Job materials cost · LKR {job.materialCostTotal || '0.00'}</strong>}</header>
             {(materialsByJob.get(job.id) || []).length ? <ul>{(materialsByJob.get(job.id) || []).map(issue => <li key={issue.id}>
@@ -388,6 +408,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
             <button className="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save job update'}</button>
           </form> : <p className="service-job-terminal">{job.customerAcknowledgementName ? `Acknowledged by ${job.customerAcknowledgementName}` : 'This job is closed.'}</p>}
           <details className="service-history"><summary>Job history · {jobEvents.length} event{jobEvents.length === 1 ? '' : 's'}</summary>{jobEvents.length ? <ol>{jobEvents.map(item => <li key={item.id}><b>{item.summary}</b><small>{localTime(item.occurredAt)} · {item.actorName}</small>{item.note && <p>{item.note}</p>}</li>)}</ol> : <p>No additional history events.</p>}</details>
+          </details>
         </article>;
       })}
     </section>

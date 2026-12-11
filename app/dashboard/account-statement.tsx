@@ -1,7 +1,7 @@
 import type { AccountStatementRow } from '@/modules/accounting/statements';
 
 export function AccountStatement({
-  kind, name, openingBalance, closingBalance, increases, decreases, rows
+  kind, name, openingBalance, closingBalance, increases, decreases, rows, tableOpeningBalance = openingBalance, tableClosingBalance = closingBalance
 }: {
   kind: 'customer' | 'supplier';
   name: string;
@@ -10,6 +10,8 @@ export function AccountStatement({
   increases: string;
   decreases: string;
   rows: AccountStatementRow[];
+  tableOpeningBalance?: string;
+  tableClosingBalance?: string;
 }) {
   const balanceLabel = kind === 'customer' ? 'Receivable' : 'Payable';
   const increaseLabel = kind === 'customer' ? 'Charges' : 'Purchases';
@@ -29,7 +31,7 @@ export function AccountStatement({
       <table>
         <thead><tr><th>Date</th><th>Reference</th><th>Activity</th><th>{kind === 'customer' ? 'Charge' : 'Paid'}</th><th>{kind === 'customer' ? 'Payment' : 'Purchase'}</th><th>Running balance</th></tr></thead>
         <tbody>
-          <tr><td>—</td><td>Opening</td><td>Balance before recent activity</td><td>—</td><td>—</td><td>LKR {openingBalance}</td></tr>
+          <tr><td>—</td><td>Opening</td><td>Balance before the rows shown</td><td>—</td><td>—</td><td>LKR {tableOpeningBalance}</td></tr>
           {rows.map(row => <tr key={row.id}>
             <td>{new Date(row.occurredAt).toLocaleDateString('en-LK', { timeZone: 'Asia/Colombo' })}</td>
             <td><b>{row.reference}</b></td>
@@ -38,11 +40,11 @@ export function AccountStatement({
             <td>{kind === 'customer' ? `LKR ${row.decreaseAmount}` : `LKR ${row.increaseAmount}`}</td>
             <td>LKR {row.balance}</td>
           </tr>)}
-          <tr className="statement-closing"><td>—</td><td>Closing</td><td>{name}</td><td>—</td><td>—</td><td>LKR {closingBalance}</td></tr>
+          <tr className="statement-closing"><td>—</td><td>Closing</td><td>{name}</td><td>—</td><td>—</td><td>LKR {tableClosingBalance}</td></tr>
         </tbody>
       </table>
       {rows.length === 0 && <p className="table-empty">No account activity recorded yet.</p>}
     </div>
-    <p className="statement-footnote">Showing up to 250 recent invoices and 250 receipts or payments. The opening balance carries forward older activity from the account balance summary.</p>
+    <p className="statement-footnote">The totals above reflect the complete statement. Opening and closing rows show the balance around the records on this page.</p>
   </>;
 }

@@ -5,19 +5,25 @@ import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { AdjustmentWorkspace, type AdjustmentRow } from '../adjustment-workspace';
 
+import { pagination } from '@/lib/pagination';
+import { ListPagination } from '../../list-pagination';
+
 export const dynamic = 'force-dynamic';
 const divisionNames: Record<string, string> = { 'aquarium-shop': 'Aquarium Shop', 'fish-farm': 'Fish Farm', 'aquarium-service': 'Aquarium Service' };
 const text = (value: unknown) => value && typeof value === 'object' && 'toString' in value ? String(value) : String(value ?? '0');
 
-export default async function InventoryAdjustmentsPage() {
+export default async function InventoryAdjustmentsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'inventory.adjust')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot adjust inventory.</p><Link href="/dashboard">Back to overview</Link></section>;
+  const params = await searchParams;
+  const records = database.collection('inventory_adjustments');
+  const paging = pagination(params.page, await records.countDocuments({}));
   const [products, locations, balances, config, adjustments] = await Promise.all([
     database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection('stock_balances').find({}, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
-    database.collection('inventory_adjustments').find({}, { projection: { _id: 0, id: 1, adjustmentNumber: 1, divisionId: 1, locationName: 1, productName: 1, sku: 1, quantityDelta: 1, unitId: 1, totalCost: 1, reason: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1, createdAt: -1 }, limit: 100 }).toArray()
+    records.find({}, { projection: { _id: 0, id: 1, adjustmentNumber: 1, divisionId: 1, locationName: 1, productName: 1, sku: 1, quantityDelta: 1, unitId: 1, totalCost: 1, reason: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray()
   ]);
   const safeProducts = products.map(row => {
     const unit = config?.units.find(item => item.id === row.unitId);
@@ -39,5 +45,5 @@ export default async function InventoryAdjustmentsPage() {
     quantityDelta: text(row.quantityDelta), unitName: config?.units.find(unit => unit.id === row.unitId)?.name || String(row.unitId),
     totalCost: text(row.totalCost), reason: String(row.reason), occurredAt: row.occurredAt ? new Date(String(row.occurredAt)).toISOString() : '', status: String(row.status || 'completed')
   }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/inventory"><ChevronLeft size={15}/> Inventory</Link></div><header className="dashboard-top"><div><p className="eyebrow">INVENTORY CONTROL</p><h1>Stock adjustments</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ClipboardCheck size={20}/></div><div><p className="eyebrow">COUNT CORRECTION AND LOSS</p><h2>Reconcile stock</h2><p>Changes are recorded with a reason, stock movement, and accounting entry. Decreases cannot consume reserved or offline-allocated stock.</p></div></div><AdjustmentWorkspace products={safeProducts} locations={safeLocations} balances={stockByProductLocation} userId={user.id} role={user.role} serverRows={serverRows}/></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/inventory"><ChevronLeft size={15}/> Inventory</Link></div><header className="dashboard-top"><div><p className="eyebrow">INVENTORY CONTROL</p><h1>Stock adjustments</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ClipboardCheck size={20}/></div><div><p className="eyebrow">COUNT CORRECTION AND LOSS</p><h2>Reconcile stock</h2><p>Changes are recorded with a reason, stock movement, and accounting entry. Decreases cannot consume reserved or offline-allocated stock.</p></div></div><AdjustmentWorkspace products={safeProducts} locations={safeLocations} balances={stockByProductLocation} userId={user.id} role={user.role} serverRows={serverRows} includePending={paging.page === 1}/><ListPagination pathname="/dashboard/inventory/adjustments" params={params} paging={paging} label="Stock adjustments"/></section></div>;
 }

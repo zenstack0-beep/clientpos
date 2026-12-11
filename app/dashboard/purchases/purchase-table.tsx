@@ -18,14 +18,16 @@ function businessDate(value: string) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-export function PurchaseTable({ serverRows, userId, role, filters }: { serverRows: PurchaseRow[]; userId: string; role: string; filters: Filters }) {
+export function PurchaseTable({ serverRows, userId, role, filters, includePending = true }: { serverRows: PurchaseRow[]; userId: string; role: string; filters: Filters; includePending?: boolean }) {
   const [rows, setRows] = useState(serverRows);
   const refresh = useCallback(async () => {
     try {
+      if (!includePending) { setRows(serverRows); return; }
       await prepareUserSync(userId, role);
       const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'purchases']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
+        if (entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
         const row = await decryptPayload<Partial<PurchaseRow>>(entity.encryptedData);
         if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
           id: row.id, purchaseNumber: row.purchaseNumber || 'Pending sync', supplierInvoiceNumber: row.supplierInvoiceNumber || '',
@@ -39,7 +41,7 @@ export function PurchaseTable({ serverRows, userId, role, filters }: { serverRow
       });
       setRows(filtered.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [filters, serverRows, userId, role]);
+  }, [filters, includePending, serverRows, userId, role]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
     window.addEventListener('bw-local-data-updated', refresh);

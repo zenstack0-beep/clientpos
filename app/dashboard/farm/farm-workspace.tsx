@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { CachedRecordPagination } from '@/app/dashboard/cached-record-pagination';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 
 type Tank = { id: string; name: string; type: 'tank' | 'pond'; capacityLitres: string; currentFishCount: number; status: 'active' | 'maintenance' | 'inactive'; location: string; notes: string; createdAt: string };
@@ -13,9 +14,11 @@ function localEventTime(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' });
 }
 
-export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; activity?: 'production' | 'mortality' }) {
+export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity, activeBatchOptions, eventBatchLabels, batchPagination, tankHistoryPagination, farmEventsPagination }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; activity?: 'production' | 'mortality'; activeBatchOptions?: Batch[]; eventBatchLabels?: Record<string, string>; batchPagination?: ReactNode; tankHistoryPagination?: ReactNode; farmEventsPagination?: ReactNode }) {
   const [tanks, setTanks] = useState(initialTanks);
   const [batches, setBatches] = useState(initialBatches);
+  const [batchOptions, setBatchOptions] = useState(activeBatchOptions || []);
+  const selectableBatches = [...new Map([...batchOptions, ...batches].map(row => [row.id, row])).values()];
   const [events, setEvents] = useState(initialEvents);
   const visibleEvents = activity ? events.filter(event => event.type === activity) : events;
   const [tankEvents, setTankEvents] = useState(initialTankEvents);
@@ -99,7 +102,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
     try {
       const now = new Date().toISOString();
       const activity = String(form.get('kind')) as 'farm.production' | 'farm.mortality';
-      const batchForMortality = activity === 'farm.mortality' ? batches.find(row => row.id === String(form.get('batchId') || '')) : undefined;
+      const batchForMortality = activity === 'farm.mortality' ? selectableBatches.find(row => row.id === String(form.get('batchId') || '')) : undefined;
       const record = activity === 'farm.production' ? {
         batchId: crypto.randomUUID(), divisionId: 'fish-farm', batchCode: String(form.get('batchCode') || '').trim(), species: String(form.get('species') || '').trim(), tankId: String(form.get('tankId') || ''), tankLabel: '', quantity: String(form.get('quantity') || ''), notes: String(form.get('notes') || '').trim(), occurredAt: now, originMode: online ? 'online' as const : 'offline' as const
       } : {
@@ -142,8 +145,9 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           if (selectedTank) setTanks(rows => rows.map(tank => tank.id === selectedTank.id ? { ...tank, currentFishCount: tank.currentFishCount + Number(production.quantity) } : tank));
         } else {
           const mortality = record as { batchId: string; quantity: string };
-          const batch = batches.find(row => row.id === mortality.batchId);
+          const batch = batchForMortality;
           setBatches(rows => rows.map(row => row.id === mortality.batchId ? { ...row, remainingQuantity: String(Number(row.remainingQuantity) - Number(mortality.quantity)) } : row));
+          setBatchOptions(rows => rows.map(row => row.id === mortality.batchId ? { ...row, remainingQuantity: String(Number(row.remainingQuantity) - Number(mortality.quantity)) } : row));
           if (batch?.tankId) setTanks(rows => rows.map(tank => tank.id === batch.tankId ? { ...tank, currentFishCount: Math.max(0, tank.currentFishCount - Number(mortality.quantity)) } : tank));
         }
         setEvents(rows => [{ id, type: activity === 'farm.production' ? 'production' : 'mortality', batchId: activity === 'farm.production' ? id : (record as { batchId: string }).batchId, ...(typeof (record as { tankId?: string }).tankId === 'string' ? { tankId: (record as { tankId: string }).tankId } : {}), quantity: String((record as { quantity: string }).quantity), reason: (record as { reason?: string }).reason, notes: String((record as { notes: string }).notes), occurredAt: now }, ...rows]);
@@ -155,7 +159,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
   }
 
   const activeTanks = tanks.filter(tank => tank.status === 'active');
-  const batchLabel = (batchId: string) => batches.find(batch => batch.id === batchId)?.batchCode || batchId.slice(0, 8);
+  const batchLabel = (batchId: string) => batches.find(batch => batch.id === batchId)?.batchCode || eventBatchLabels?.[batchId] || batchId.slice(0, 8);
 
   return <>
     <div className="module-intro"><div className="module-icon">🐠</div><div><p className="eyebrow">FISH FARM · INFRASTRUCTURE & PRODUCTION</p><h2>Farm operations</h2><p>Manage tanks and ponds, track fish counts by assigned tank, and record immutable production and mortality events. Fish valuation remains pending an approved biological asset policy.</p></div></div>
@@ -173,7 +177,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       </form>
     </section>
 
-    <section className="table-wrap"><h2>Tanks and ponds</h2><table><thead><tr><th>Name</th><th>Type</th><th>Capacity</th><th>Tracked fish</th><th>Location</th><th>Status</th></tr></thead><tbody>{tanks.map(tank => <tr key={tank.id}><td>{tank.name}</td><td>{tank.type}</td><td>{tank.capacityLitres} L</td><td>{tank.currentFishCount}</td><td>{tank.location || '—'}</td><td><select aria-label={`Status for ${tank.name}`} value={tank.status} disabled={busy || !online} onChange={event => void updateTankStatus(tank, event.target.value as Tank['status'])}><option value="active">Active</option><option value="maintenance">Maintenance</option><option value="inactive" disabled={tank.currentFishCount > 0}>Inactive</option></select></td></tr>)}</tbody></table>{!tanks.length && <p className="table-empty">No tanks or ponds recorded yet. Add one before registering a new batch.</p>}</section>
+    <CachedRecordPagination rows={tanks} label="Tanks and ponds">{pageRows => <section className="table-wrap"><h2>Tanks and ponds</h2><table><thead><tr><th>Name</th><th>Type</th><th>Capacity</th><th>Tracked fish</th><th>Location</th><th>Status</th></tr></thead><tbody>{pageRows.map(tank => <tr key={tank.id}><td>{tank.name}</td><td>{tank.type}</td><td>{tank.capacityLitres} L</td><td>{tank.currentFishCount}</td><td>{tank.location || '—'}</td><td><select aria-label={`Status for ${tank.name}`} value={tank.status} disabled={busy || !online} onChange={event => void updateTankStatus(tank, event.target.value as Tank['status'])}><option value="active">Active</option><option value="maintenance">Maintenance</option><option value="inactive" disabled={tank.currentFishCount > 0}>Inactive</option></select></td></tr>)}</tbody></table>{!tanks.length && <p className="table-empty">No tanks or ponds recorded yet. Add one before registering a new batch.</p>}</section>}</CachedRecordPagination>
 
     <section className="form-panel">
       <div className="form-panel-head"><div><h3>Production and mortality</h3><p>Each new production batch is assigned to an active tank. Mortality reduces its batch and tank counts together.</p></div></div>
@@ -184,7 +188,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           <label>Species<input name="species" required minLength={2} maxLength={100}/></label>
           <label>Tank / pond<select name="tankId" required defaultValue=""><option value="" disabled>Choose an active tank</option>{activeTanks.map(tank => <option value={tank.id} key={tank.id}>{tank.name} · {tank.currentFishCount} tracked fish</option>)}</select></label>
         </> : <>
-          <label>Batch<select name="batchId" required defaultValue=""><option value="" disabled>Choose a batch</option>{batches.filter(row => row.status === 'active' && Number(row.remainingQuantity) > 0).map(row => <option value={row.id} key={row.id}>{row.batchCode} · {row.species} · {row.remainingQuantity} available</option>)}</select></label>
+          <label>Batch<select name="batchId" required defaultValue=""><option value="" disabled>Choose a batch</option>{selectableBatches.filter(row => row.status === 'active' && Number(row.remainingQuantity) > 0).map(row => <option value={row.id} key={row.id}>{row.batchCode} · {row.species} · {row.remainingQuantity} available</option>)}</select></label>
           <label>Mortality reason<input name="reason" required minLength={2} maxLength={200}/></label>
         </>}
         <label>Fish count<input name="quantity" type="number" min="1" max="9999999999" required inputMode="numeric" pattern="[0-9]+"/></label>
@@ -194,10 +198,10 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       </form>
     </section>
 
-    <section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>
+    {batchPagination !== undefined ? <><section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>{batchPagination}</> : <CachedRecordPagination rows={batches} label="Fish batches">{pageRows => <section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>}</CachedRecordPagination>}
 
-    <section className="table-wrap"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{tankEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>
+    {tankHistoryPagination !== undefined ? <><section className="table-wrap" id="tank-history"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{tankEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>{tankHistoryPagination}</> : <CachedRecordPagination rows={tankEvents} label="Tank history">{pageRows => <section className="table-wrap" id="tank-history"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>}</CachedRecordPagination>}
 
-    <section className="table-wrap" id="farm-events"><h2>Recent farm events</h2><table><thead><tr><th>When</th><th>Event</th><th>Batch</th><th>Tank</th><th>Count</th><th>Reason</th></tr></thead><tbody>{visibleEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.type}</td><td>{batchLabel(row.batchId)}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || '—' : '—'}</td><td>{row.quantity}</td><td>{row.reason || '—'}</td></tr>)}</tbody></table>{!visibleEvents.length && <p className="table-empty">No farm events recorded yet.</p>}</section>
+    {farmEventsPagination !== undefined ? <><section className="table-wrap" id="farm-events"><h2>Recent farm events</h2><table><thead><tr><th>When</th><th>Event</th><th>Batch</th><th>Tank</th><th>Count</th><th>Reason</th></tr></thead><tbody>{visibleEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.type}</td><td>{batchLabel(row.batchId)}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || '—' : '—'}</td><td>{row.quantity}</td><td>{row.reason || '—'}</td></tr>)}</tbody></table>{!visibleEvents.length && <p className="table-empty">No farm events recorded yet.</p>}</section>{farmEventsPagination}</> : <CachedRecordPagination rows={visibleEvents} label="Farm events">{pageRows => <section className="table-wrap" id="farm-events"><h2>Recent farm events</h2><table><thead><tr><th>When</th><th>Event</th><th>Batch</th><th>Tank</th><th>Count</th><th>Reason</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.type}</td><td>{batchLabel(row.batchId)}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || '—' : '—'}</td><td>{row.quantity}</td><td>{row.reason || '—'}</td></tr>)}</tbody></table>{!visibleEvents.length && <p className="table-empty">No farm events recorded yet.</p>}</section>}</CachedRecordPagination>}
   </>;
 }

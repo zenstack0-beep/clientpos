@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { decryptPayload } from '@/lib/offline/crypto';
@@ -25,12 +27,13 @@ const draftFrom = (row: ProductRow): ProductDraft => ({
   supplierId: row.supplierId || '', retailPrice: row.retailPrice, wholesalePrice: row.wholesalePrice || '', minimumStock: row.minimumStock, active: row.active
 });
 
-export function ProductTable({ serverRows, showCost, units, categories, suppliers, userId, role, canManage }: {
+export function ProductTable({ serverRows, showCost, units, categories, suppliers, userId, role, canManage, includePending = true, serverShowInactive }: {
   serverRows: ProductRow[]; showCost: boolean; units: Array<{ id: string; name: string; precision: number }>;
-  categories: string[]; suppliers: SupplierOption[]; userId: string; role: string; canManage: boolean;
+  categories: string[]; suppliers: SupplierOption[]; userId: string; role: string; canManage: boolean; includePending?: boolean; serverShowInactive?: boolean;
 }) {
   const router = useRouter();
-  const [rows, setRows] = useState(serverRows), [showInactive, setShowInactive] = useState(false);
+  const [rows, setRows] = useState(serverRows), [localShowInactive, setShowInactive] = useState(false);
+  const showInactive = serverShowInactive ?? localShowInactive;
   const [selected, setSelected] = useState<ProductRow | null>(null), [draft, setDraft] = useState<ProductDraft | null>(null);
   const [duplicateSource, setDuplicateSource] = useState<ProductRow | null>(null), [duplicateDraft, setDuplicateDraft] = useState<DuplicateDraft | null>(null);
   const [priceHistory, setPriceHistory] = useState<PriceHistory[]>([]);
@@ -44,8 +47,10 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
       const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'products']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
+        if (serverShowInactive !== undefined && entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
         const row = await decryptPayload<Partial<ProductRow>>(entity.encryptedData);
-        if (typeof row.id === 'string' && typeof row.name === 'string' && (canManage || row.active !== false) && !combined.has(row.id)) {
+        if (!includePending && (!row.id || !combined.has(row.id))) continue;
+        if (typeof row.id === 'string' && typeof row.name === 'string' && (canManage || row.active !== false) && (!combined.has(row.id) || entity.updatedAt === 0)) {
           const localRow: ProductRow = {
             id: row.id, name: row.name, type: row.type || 'equipment', sku: row.sku || '', barcode: row.barcode || '', category: row.category || '',
             description: row.description || '', brand: row.brand || '', ...(row.supplierId ? { supplierId: row.supplierId, supplierName: row.supplierName || '' } : {}), retailPrice: row.retailPrice || '0.00', ...(showCost && row.wholesalePrice ? { wholesalePrice: row.wholesalePrice } : {}),
@@ -57,7 +62,7 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
       }
       setRows([...combined.values()].sort((a, b) => a.name.localeCompare(b.name)));
     } catch { setRows(serverRows); }
-  }, [serverRows, showCost, userId, role, canManage]);
+  }, [serverRows, showCost, userId, role, canManage, includePending, serverShowInactive]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void refresh(), 0);
@@ -193,7 +198,9 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <>
-    <div className="product-table-tools">{canManage && <label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label>}<span>{visibleRows.length} products</span><button type="button" className="outline-button" onClick={exportVisibleProducts}>Export visible CSV</button>
+    <div className="product-table-tools">{canManage && (serverShowInactive === undefined
+      ? <label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label>
+      : <Link className="outline-button" href={showInactive ? '/dashboard/products' : '/dashboard/products?inactive=1'}>{showInactive ? 'Show active products only' : 'Show inactive products'}</Link>)}<span>{visibleRows.length} products</span><button type="button" className="outline-button" onClick={exportVisibleProducts}>Export visible CSV</button>
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native anchors are required to download route-handler CSV responses. */}
       <a className="outline-button" href="/api/products/export">Export all cloud products</a>
     </div>

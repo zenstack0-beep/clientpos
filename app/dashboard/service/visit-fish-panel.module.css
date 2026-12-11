@@ -1,0 +1,16 @@
+.panel { margin-block: 12px; border: 1px solid var(--erp-line); border-radius: 14px; padding: 10px 14px; background: var(--erp-panel); }
+.panel summary { min-height: 36px; cursor: pointer; font-weight: 700; }
+.panel summary svg { vertical-align: middle; margin-inline-end: 8px; color: var(--erp-accent); }
+.panel p { color: var(--erp-muted); font-size: .88rem; overflow-wrap: anywhere; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+.columns > section { min-width: 0; padding: 12px; border: 1px solid var(--erp-line); border-radius: 10px; }
+.columns h4 { margin: 0 0 7px; }
+.columns ul { list-style: none; display: grid; gap: 6px; margin: 8px 0; padding: 0; }
+.columns li { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 72px min-content; gap: 6px; align-items: end; margin-bottom: 8px; }
+.row label { min-width: 0; display: grid; gap: 4px; color: var(--erp-muted); font-size: .82rem; }
+.row input { width: 100%; min-width: 0; padding-inline: 8px; }
+.row > button { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 10px; }
+.actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+@media (max-width: 900px) { .columns { grid-template-columns: minmax(0, 1fr); } }

@@ -11,10 +11,10 @@ import { syncPendingOperations } from '@/lib/offline/sync-client';
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type TransferRow = { id: string; transferNumber: string; division: string; sourceLocationName: string; destinationLocationName: string; productName: string; sku: string; quantity: string; unitName: string; totalCost: string; occurredAt: string; status: string };
-type Props = { products: Product[]; locations: Location[]; availableStock: Record<string, string>; userId: string; role: string; serverRows: TransferRow[] };
+type Props = { products: Product[]; locations: Location[]; availableStock: Record<string, string>; userId: string; role: string; serverRows: TransferRow[]; includePending?: boolean };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
 
-export function TransferWorkspace({ products, locations, availableStock, userId, role, serverRows }: Props) {
+export function TransferWorkspace({ products, locations, availableStock, userId, role, serverRows, includePending }: Props) {
   const router = useRouter();
   const [divisionId, setDivisionId] = useState('aquarium-shop');
   const [sourceLocationId, setSourceLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop'))?.id || '');
@@ -31,10 +31,12 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
 
   const refreshLocalRows = useCallback(async () => {
     try {
+      if (includePending === false) { setRows(serverRows); return; }
       await prepareUserSync(userId, role);
       const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'inventory_transfers']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
+        if (includePending === true && entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
         const row = await decryptPayload<Partial<TransferRow>>(entity.encryptedData);
         if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
           id: row.id, transferNumber: row.transferNumber || 'Pending synchronization', division: row.division || entity.divisionId,
@@ -45,7 +47,7 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
       }
       setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows, userId, role]);
+  }, [serverRows, userId, role, includePending]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshLocalRows(), 0);

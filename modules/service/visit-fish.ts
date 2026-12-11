@@ -1,0 +1,40 @@
+import { z } from 'zod';
+
+export const visitFishEntry = z.object({
+  species: z.string().max(160).transform(name => name.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(2).max(80).regex(/\p{L}/u)),
+  quantity: z.number().int().min(1).max(100000)
+}).strict();
+
+export const visitFishUpdate = z.object({
+  expectedRevision: z.number().int().min(0),
+  entries: z.array(visitFishEntry).max(50)
+}).strict();
+
+export type VisitFishEntry = z.infer<typeof visitFishEntry>;
+export type VisitFishRecord = {
+  revision: number;
+  entries: VisitFishEntry[];
+  recordedByUserId: string;
+  recordedAt: Date;
+};
+export type VisitFishSummary = { jobNumber: string; visitedAt: string; entries: VisitFishEntry[] };
+export type VisitFishView = { previous: VisitFishSummary | null; entries: VisitFishEntry[]; revision: number; canEdit: boolean };
+
+export function speciesKey(name: string): string {
+  return name.normalize('NFKC').replace(/\p{Cf}/gu, '').toLocaleLowerCase('en-US').match(/[\p{L}\p{N}]+/gu)?.join(' ') || '';
+}
+
+export function validateVisitSpecies(entries: VisitFishEntry[], previous: VisitFishEntry[], next: VisitFishEntry[]) {
+  const previousNames = new Set(previous.map(entry => speciesKey(entry.species)));
+  const nextNames = new Set(next.map(entry => speciesKey(entry.species)));
+  const current = new Set<string>();
+  for (const entry of entries) {
+    const key = speciesKey(entry.species);
+    if (current.has(key)) return `${entry.species} is already on this visit. Enter its total quantity on one line.`;
+    if (previousNames.has(key)) return `${entry.species} was recorded on the last visit with fish. Choose another species.`;
+    if (nextNames.has(key)) return `${entry.species} is already recorded on the next visit with fish. Choose another species.`;
+    current.add(key);
+  }
+  return null;
+}
