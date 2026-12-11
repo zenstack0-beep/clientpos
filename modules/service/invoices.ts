@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ClientSession, Db } from 'mongodb';
+import { storedFarmSellingUnitPrice } from '@/lib/validation/farm-price';
 import { hasPermission } from '@/lib/auth/permissions';
 import { createSaleInTransaction } from '@/modules/shop/sales';
 
@@ -20,6 +21,13 @@ const division = 'aquarium-service';
 export const canIssueServiceInvoice = (role: string) => hasPermission(role, 'service.manage') && hasPermission(role, 'accounting.post') && hasPermission(role, 'sales.create');
 export class ServiceInvoiceConflict extends Error {}
 
+export function fishPlacementInvoiceRate(atPlacement: unknown, currentBatch: unknown) {
+  const snapshot = storedFarmSellingUnitPrice(atPlacement);
+  if (snapshot !== undefined) return { defaultUnitPrice: snapshot, rateSource: 'placement' as const };
+  const fallback = storedFarmSellingUnitPrice(currentBatch);
+  return fallback === undefined ? {} : { defaultUnitPrice: fallback, rateSource: 'batch' as const };
+}
+
 export async function serviceInvoiceData(db: Db, jobId: string, session?: ClientSession) {
   const job = await db.collection<Job>('service_jobs').findOne({ id: jobId, divisionId: division }, { session });
   if (!job) throw new ServiceInvoiceConflict('Service job not found.');
@@ -31,11 +39,15 @@ export async function serviceInvoiceData(db: Db, jobId: string, session?: Client
   }
   const posted = await db.collection<{ id: string; productName: string; unitName?: string; quantity: unknown; usageKind?: string }>('service_material_issues')
     .find({ jobId, divisionId: division, status: 'posted' }, { session }).sort({ createdAt: 1, id: 1 }).limit(101).toArray();
-  const fish = job.serviceLocationId ? await db.collection<{ _id: string; species: string; quantity: number }>('service_site_fish_movements')
+  const fish = job.serviceLocationId ? await db.collection<{ _id: string; species: string; quantity: number; sourceBatchId?: string; unitSellingPriceAtPlacement?: string }>('service_site_fish_movements')
     .find({ jobId, action: 'placed', customerId: job.customerId, serviceLocationId: job.serviceLocationId }, { session }).sort({ occurredAt: 1, _id: 1 }).limit(101).toArray() : [];
   if (posted.length + fish.length > 100) throw new ServiceInvoiceConflict('This visit exceeds the supported invoice line count (100 recorded items).');
+  const legacyBatchIds = [...new Set(fish.flatMap(row => row.sourceBatchId && storedFarmSellingUnitPrice(row.unitSellingPriceAtPlacement) === undefined ? [row.sourceBatchId] : []))];
+  const legacyBatchPrices = legacyBatchIds.length ? await db.collection<{ id: string; divisionId: string; sellingUnitPrice?: string }>('fish_batches')
+    .find({ divisionId: 'fish-farm', id: { $in: legacyBatchIds } }, { session, projection: { _id: 0, id: 1, sellingUnitPrice: 1 } }).toArray() : [];
+  const priceByBatch = new Map(legacyBatchPrices.map(row => [row.id, row.sellingUnitPrice]));
   const materials = posted.map(x => ({ id: 'material:' + x.id, description: (x.usageKind === 'feed' ? 'Feed: ' : x.usageKind === 'replaced_part' ? 'Replacement part: ' : 'Material: ') + x.productName + (x.unitName ? ' (' + x.unitName + ')' : ''), quantity: String(x.quantity) }));
-  return { job, invoice: null, recorded: [...fish.map(x => ({ id: 'fish:' + x._id, description: 'Fish: ' + x.species, quantity: String(x.quantity) })), ...materials] };
+  return { job, invoice: null, recorded: [...fish.map(x => ({ id: 'fish:' + x._id, description: 'Fish: ' + x.species, quantity: String(x.quantity), ...fishPlacementInvoiceRate(x.unitSellingPriceAtPlacement, priceByBatch.get(x.sourceBatchId || '')) })), ...materials] };
 }
 
 export async function issueServiceInvoice(db: Db, session: ClientSession, actor: Actor, jobId: string, input: Request) {

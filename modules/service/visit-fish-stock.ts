@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { ClientSession, Db } from 'mongodb';
+import { storedFarmSellingUnitPrice } from '@/lib/validation/farm-price';
 import { speciesKey, type FarmFishOption, type VisitFishAudit, type VisitFishEntry, type VisitFishMovement, type VisitFishPlacementPurpose, type VisitFishRemovalKind } from './visit-fish';
 
 const farm = 'fish-farm';
 type SiteScope = { serviceLocationId: string; customerId: string };
-type Batch = { id: string; divisionId: string; batchCode: string; species: string; tankId?: string; status: string; remainingQuantity: string };
+type Batch = { id: string; divisionId: string; batchCode: string; species: string; tankId?: string; status: string; remainingQuantity: string; sellingUnitPrice?: string };
 type Tank = { id: string; divisionId: string; name: string; status: string; currentFishCount: number };
 type Holding = SiteScope & { _id: string; sourceBatchId: string; sourceBatchCode: string; species: string; quantity: number; updatedAt: Date };
 type Movement = SiteScope & {
   _id: string; jobId: string; operationId: string; action: 'placed' | 'removed'; holdingId: string; sourceBatchId: string; sourceBatchCode: string;
-  sourceTankId?: string; species: string; quantity: number; purpose?: VisitFishPlacementPurpose; kind?: VisitFishRemovalKind; note?: string; reason?: string; actorId: string; occurredAt: Date;
+  sourceTankId?: string; species: string; quantity: number; unitSellingPriceAtPlacement?: string; purpose?: VisitFishPlacementPurpose; kind?: VisitFishRemovalKind; note?: string; reason?: string; actorId: string; occurredAt: Date;
 };
 type Operation = SiteScope & { _id: string; jobId: string; actorId: string; hash: string; occurredAt: Date };
 
@@ -118,8 +119,10 @@ export async function saveVisitFishMovement(db: Db, session: ClientSession, scop
       { $setOnInsert: { ...scope, sourceBatchId: batch.id, sourceBatchCode: batch.batchCode, species: batch.species },
         $inc: { quantity: row.quantity }, $set: { updatedAt: now } }, { session, upsert: true });
     const eventId = `${command.operationId}:placed:${index}`;
+    const unitSellingPriceAtPlacement = storedFarmSellingUnitPrice(batch.sellingUnitPrice);
     await movements(db).insertOne({ ...scope, _id: eventId, jobId, operationId: command.operationId, action: 'placed',
       holdingId, sourceBatchId: batch.id, sourceBatchCode: batch.batchCode, sourceTankId: tank.id, species: batch.species, quantity: row.quantity,
+      ...(unitSellingPriceAtPlacement !== undefined ? { unitSellingPriceAtPlacement } : {}),
       purpose, ...(row.note ? { note: row.note } : {}), actorId, occurredAt: now }, { session });
     await db.collection('farm_events').insertOne({
       id: eventId, type: 'service-placement', divisionId: farm, batchId: batch.id, tankId: tank.id, quantity: String(row.quantity),

@@ -8,13 +8,14 @@ import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
 import { allocateInvoiceDiscount } from './invoice-math';
+import { allocateMarginSafeBillDiscount, amountForPosDiscount, posMarginHeadroom, validatePosDiscountLimit } from './pos-discounts';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 type SaleActor = { id: string; role: string; deviceId?: string };
 type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
 type SaleProduct = {
   id: string; name: string; sku: string; barcode?: string; type: string; unitId: string; active: boolean;
-  trackStock: boolean; retailPrice: Decimal128; wholesalePrice?: Decimal128;
+  trackStock: boolean; retailPrice: Decimal128; wholesalePrice?: Decimal128; cost?: Decimal128;
 };
 
 const paymentAccount: Record<SaleDraft['payments'][number]['method'], string> = {
@@ -35,6 +36,7 @@ export type ServiceSaleSource = {
 
 // This metadata is derived by the service invoice handler, never accepted by the POS API.
 export async function createSaleInTransaction(database: Db, session: ClientSession, actor: SaleActor, draft: SaleDraft, service?: ServiceSaleSource) {
+  const guardShopMargin = !service && draft.divisionId === 'aquarium-shop';
   const saleHash = service ? createHash('sha256').update(JSON.stringify([draft, service])).digest('hex') : payloadHash(draft);
   const sales = database.collection<ExistingSale & Record<string, unknown>>('sales');
   const duplicate = await sales.findOne({ id: draft.saleId }, { session });
@@ -62,7 +64,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const products = database.collection<SaleProduct>('products');
   const balances = database.collection<Record<string, unknown> & { _id: string }>('stock_balances');
   const movements = database.collection('inventory_movements');
-  const lines: Array<Record<string, unknown> & { afterItemDiscount: Decimal; quantity: Decimal; stockCost: Decimal }> = [];
+  const lines: Array<Record<string, unknown> & { afterItemDiscount: Decimal; quantity: Decimal; stockCost: Decimal; marginCost: Decimal | null }> = [];
   let totalCost = new Decimal(0);
 
   if (service) for (const line of service.lines) {
@@ -72,11 +74,11 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     if (!amount.gt(0) || price.lt(0)) throw new Error('SERVICE_INVOICE_LINE_INVALID');
     lines.push({ productId: line.id, name: line.description, sku: '', type: 'service', unitId: '', trackStock: false,
       quantity: amount, unitPrice: price.toFixed(2), grossAmount: gross.toFixed(2), itemDiscountAmount: '0.00',
-      stockUnitCost: '0.00000000', costOfGoodsSold: '0.00', afterItemDiscount: gross, stockCost: new Decimal(0) });
+      stockUnitCost: '0.00000000', costOfGoodsSold: '0.00', afterItemDiscount: gross, stockCost: new Decimal(0), marginCost: null });
   }
   for (let index = 0; !service && index < draft.items.length; index++) {
     const requested = draft.items[index];
-    const product = await products.findOne({ id: requested.productId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, type: 1, unitId: 1, active: 1, trackStock: 1, retailPrice: 1, wholesalePrice: 1 } });
+    const product = await products.findOne({ id: requested.productId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, type: 1, unitId: 1, active: 1, trackStock: 1, retailPrice: 1, wholesalePrice: 1, cost: 1 } });
     if (!product) throw new Error('PRODUCT_UNAVAILABLE');
     const unit = config?.units.find(row => row.id === product.unitId);
     if (!unit) throw new Error('PRODUCT_UNIT_UNAVAILABLE');
@@ -85,11 +87,12 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     const chosenPrice = customer?.type === 'wholesale' && product.wholesalePrice ? product.wholesalePrice.toString() : product.retailPrice.toString();
     const unitPrice = money(chosenPrice);
     const gross = money(itemQuantity.times(unitPrice));
-    const itemDiscount = money(requested.discountAmount);
+    const itemDiscount = requested.discount ? amountForPosDiscount(requested.discount, gross) : money(requested.discountAmount);
     if (itemDiscount.isNegative() || itemDiscount.gt(gross)) throw new Error('INVALID_DISCOUNT');
     if (itemDiscount.gt(0) && !hasPermission(actor.role, 'sales.discount')) throw new Error('DISCOUNT_NOT_AUTHORIZED');
 
     let issueCost = new Decimal(0), unitCost = new Decimal(0);
+    let marginCost = product.cost == null ? null : money(itemQuantity.times(product.cost.toString()));
     if (product.trackStock) {
       const balanceId = `${product.id}|${draft.locationId}`;
       const balance = await balances.findOne({ _id: balanceId }, { session });
@@ -102,6 +105,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
       unitCost = decimal(decimalText(balance.weightedAverageCost));
       const issued = issueAtAverageCost({ quantity: onHandText, averageUnitCost: unitCost.toFixed(8) }, itemQuantity.toFixed(unit.precision));
       issueCost = decimal(issued.costOfIssue);
+      marginCost = balance.weightedAverageCost == null ? null : money(issueCost);
       const remainingQuantity = decimal(issued.remaining.quantity);
       const stockValue = money(remainingQuantity.times(unitCost));
       await balances.replaceOne({ _id: balanceId }, {
@@ -121,23 +125,26 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
       }, { session });
       totalCost = totalCost.plus(issueCost);
     }
+    if (guardShopMargin && itemDiscount.gt(posMarginHeadroom(gross, marginCost))) throw new Error('DISCOUNT_EXCEEDS_MARGIN');
     lines.push({
       productId: product.id, name: product.name, sku: product.sku, type: product.type, unitId: product.unitId,
       trackStock: product.trackStock,
       quantity: itemQuantity, unitPrice: chosenPrice, grossAmount: moneyString(gross),
       itemDiscountAmount: moneyString(itemDiscount), stockUnitCost: unitCost.toFixed(8), costOfGoodsSold: moneyString(issueCost),
-      afterItemDiscount: gross.minus(itemDiscount), stockCost: issueCost
+      afterItemDiscount: gross.minus(itemDiscount), stockCost: issueCost, marginCost
     });
   }
 
   const subtotal = lines.reduce((sum, line) => sum.plus(line.afterItemDiscount), new Decimal(0));
-  const invoiceDiscount = money(draft.invoiceDiscount);
+  const invoiceDiscount = draft.invoiceDiscountSelection ? amountForPosDiscount(draft.invoiceDiscountSelection, subtotal) : money(draft.invoiceDiscount);
   if (invoiceDiscount.isNegative() || invoiceDiscount.gt(subtotal)) throw new Error('INVALID_DISCOUNT');
   if (invoiceDiscount.gt(0) && !hasPermission(actor.role, 'sales.discount')) throw new Error('DISCOUNT_NOT_AUTHORIZED');
   const grossTotal = lines.reduce((sum, line) => sum.plus(String(line.grossAmount)), new Decimal(0));
   const discountTotal = invoiceDiscount.plus(lines.reduce((sum, line) => sum.plus(String(line.itemDiscountAmount)), new Decimal(0)));
-  if (grossTotal.gt(0) && discountTotal.div(grossTotal).times(100).gt(businessSettings.maxCashierDiscountPercent)) throw new Error('DISCOUNT_LIMIT_EXCEEDED');
-  const shares = allocateInvoiceDiscount(lines.map(line => line.afterItemDiscount), invoiceDiscount);
+  validatePosDiscountLimit(discountTotal, grossTotal, businessSettings.maxCashierDiscountPercent);
+  const shares = guardShopMargin
+    ? allocateMarginSafeBillDiscount(lines.map(line => posMarginHeadroom(line.afterItemDiscount, line.marginCost)), invoiceDiscount)
+    : allocateInvoiceDiscount(lines.map(line => line.afterItemDiscount), invoiceDiscount);
   const finalLines = lines.map((line, index) => {
     const share = shares[index];
     const netAmount = money(line.afterItemDiscount.minus(share));

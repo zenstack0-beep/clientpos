@@ -3,6 +3,7 @@ import { ChevronLeft, ShoppingCart } from 'lucide-react';
 import Decimal from 'decimal.js';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
+import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 import { PosWorkspace } from './pos-workspace';
 
 export const dynamic = 'force-dynamic';
@@ -10,13 +11,15 @@ export const dynamic = 'force-dynamic';
 export default async function PosPage() {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'sales.create')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot create sales.</p><Link href="/dashboard">Back to overview</Link></section>;
-  const [products, stock, customers, config, customerBalances, cashSession] = await Promise.all([
-    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, category: 1, type: 1, unitId: 1, retailPrice: 1, wholesalePrice: 1, trackStock: 1 }, sort: { name: 1 }, limit: 400 }).toArray(),
-    database.collection('stock_balances').find({ locationId: 'aquarium-shop' }, { projection: { _id: 0, productId: 1, onHand: 1, reserved: 1, offlineAllocated: 1 } }).toArray(),
+  const canDiscount = hasPermission(user.role, 'sales.discount');
+  const [products, stock, customers, config, customerBalances, cashSession, businessConfig] = await Promise.all([
+    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, category: 1, type: 1, unitId: 1, retailPrice: 1, wholesalePrice: 1, trackStock: 1, ...(canDiscount ? { cost: 1 } : {}) }, sort: { name: 1 }, limit: 400 }).toArray(),
+    database.collection('stock_balances').find({ locationId: 'aquarium-shop' }, { projection: { _id: 0, productId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, ...(canDiscount ? { weightedAverageCost: 1 } : {}) } }).toArray(),
     database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, phone: 1, companyName: 1, type: 1, creditLimit: 1 }, sort: { name: 1 }, limit: 5000 }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
     database.collection('customer_balances').find({}, { projection: { _id: 0, customerId: 1, advance: 1 } }).toArray(),
-    database.collection<{ id: string; registerName: string; status: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: 'aquarium-shop', locationId: 'aquarium-shop', status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, status: 1 } })
+    database.collection<{ id: string; registerName: string; status: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: 'aquarium-shop', locationId: 'aquarium-shop', status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, status: 1 } }),
+    canDiscount ? database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { settings: 1 } }) : null
   ]);
   const stockByProduct = new Map(stock.map(row => [String(row.productId), row]));
   const advanceByCustomer = new Map(customerBalances.map(row => [String(row.customerId), String(row.advance || '0.00')]));
@@ -24,7 +27,9 @@ export default async function PosPage() {
   const safeProducts = products.map(product => {
     const balance = stockByProduct.get(String(product.id));
     const onHand = new Decimal(String(balance?.onHand || '0')), reserved = new Decimal(String(balance?.reserved || '0')), allocated = new Decimal(String(balance?.offlineAllocated || '0'));
+    const priceFloor = product.trackStock ? balance?.weightedAverageCost : product.cost;
     return {
+      ...(canDiscount && priceFloor != null ? { discountCost: String(priceFloor) } : {}),
       id: String(product.id), name: String(product.name), sku: String(product.sku), ...(product.barcode ? { barcode: String(product.barcode) } : {}),
       category: String(product.category || 'Uncategorized'), type: String(product.type), unitId: String(product.unitId),
       unitName: units.find(unit => unit.id === product.unitId)?.name || String(product.unitId),
@@ -33,5 +38,5 @@ export default async function PosPage() {
     };
   });
   const safeCustomers = customers.map(customer => ({ id: String(customer.id), name: String(customer.name), phone: String(customer.phone || ''), companyName: String(customer.companyName || ''), type: String(customer.type), creditLimit: String(customer.creditLimit || '0.00'), advance: advanceByCustomer.get(String(customer.id)) || '0.00' }));
-  return <div className="dashboard-shell"><section className="dashboard-main dashboard-main-wide"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><p className="eyebrow">SHOP TRANSACTIONS</p><h1>Point of sale</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ShoppingCart size={20}/></div><div><h2>New shop sale</h2><p>Prices, stock, credit limits and accounting are checked by the server when online. Cached items stay available when the connection drops.</p></div></div><PosWorkspace products={safeProducts} customers={safeCustomers} units={units} role={user.role} cashSession={cashSession ? { id: cashSession.id, registerName: cashSession.registerName } : null} userId={user.id} canDiscount={hasPermission(user.role, 'sales.discount')} canCredit={hasPermission(user.role, 'sales.credit')}/></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main dashboard-main-wide"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><p className="eyebrow">SHOP TRANSACTIONS</p><h1>Point of sale</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ShoppingCart size={20}/></div><div><h2>New shop sale</h2><p>Prices, stock, credit limits and accounting are checked by the server when online. Cached items stay available when the connection drops.</p></div></div><PosWorkspace products={safeProducts} customers={safeCustomers} units={units} role={user.role} cashSession={cashSession ? { id: cashSession.id, registerName: cashSession.registerName } : null} userId={user.id} canDiscount={canDiscount} discountLimit={businessConfig?.settings ? readBusinessSettings(businessConfig.settings).maxCashierDiscountPercent : defaultBusinessSettings.maxCashierDiscountPercent} canCredit={hasPermission(user.role, 'sales.credit')}/></section></div>;
 }

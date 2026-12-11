@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { farmSellingUnitPrice } from './farm-price';
 
 const count = z.string().regex(/^\d{1,10}$/).refine(value => Number(value) > 0);
 const uuid = z.string().uuid();
@@ -34,6 +35,7 @@ export const farmProductionSchema = z.object({
   species: z.string().trim().min(2).max(100),
   tankId: uuid.optional(),
   tankLabel: z.string().trim().max(80).default(''),
+  sellingUnitPrice: farmSellingUnitPrice.optional(),
   quantity: count,
   occurredAt: z.string().datetime().optional(),
   notes: z.string().trim().max(500).default(''),

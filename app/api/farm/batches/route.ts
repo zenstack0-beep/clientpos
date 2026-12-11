@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { farmProductionSchema, farmMortalitySchema } from '@/lib/validation/farm';
-import { recordFarmMortality, recordFarmProduction } from '@/modules/farm/batches';
+import { canSetFarmSellingPrice, recordFarmMortality, recordFarmProduction } from '@/modules/farm/batches';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ export async function GET() {
   if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
   if (!hasPermission(context.user.role, 'farm.manage')) return NextResponse.json({ error: 'You do not have permission to view farm records.' }, { status: 403 });
   const [batches, events] = await Promise.all([
-    context.database.collection('fish_batches').find({ divisionId: 'fish-farm' }, { projection: { _id: 0, id: 1, batchCode: 1, species: 1, tankLabel: 1, producedQuantity: 1, remainingQuantity: 1, costingStatus: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 200 }).toArray(),
+    context.database.collection('fish_batches').find({ divisionId: 'fish-farm' }, { projection: { _id: 0, id: 1, batchCode: 1, species: 1, ...(canSetFarmSellingPrice(context.user.role) ? { sellingUnitPrice: 1 } : {}), tankLabel: 1, producedQuantity: 1, remainingQuantity: 1, costingStatus: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 200 }).toArray(),
     context.database.collection('farm_events').find({ divisionId: 'fish-farm' }, { projection: { _id: 0, id: 1, type: 1, batchId: 1, quantity: 1, reason: 1, notes: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 100 }).toArray()
   ]);
   return NextResponse.json({ batches, events }, { headers: { 'Cache-Control': 'no-store' } });
@@ -48,6 +48,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = (error as Error).message;
     const errors: Record<string, [string, number]> = {
+      FARM_PRICE_NOT_AUTHORIZED: ['Only an owner or manager can set batch selling prices.', 403],
       FARM_NOT_AUTHORIZED: ['You are not authorized for farm records.', 403],
       FARM_RECORD_CONFLICT: ['This record ID conflicts with an earlier operation.', 409],
       FARM_BATCH_UNAVAILABLE: ['The fish batch is unavailable.', 404],

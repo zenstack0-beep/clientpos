@@ -5,7 +5,8 @@ import Decimal from 'decimal.js';
 import { useState, type FormEvent } from 'react';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
-type Panel = { jobNumber: string; invoice: { id: string; invoiceNumber: string } | null; recorded: Array<{ id: string; description: string; quantity: string }>; cashSessionId?: string; error?: string };
+type RecordedCharge = { id: string; description: string; quantity: string; defaultUnitPrice?: string; rateSource?: 'placement' | 'batch' };
+type Panel = { jobNumber: string; invoice: { id: string; invoiceNumber: string } | null; recorded: RecordedCharge[]; cashSessionId?: string; error?: string };
 type Charge = { description: string; price: string };
 
 const charge = (quantity: string, rate: string) => {
@@ -25,7 +26,8 @@ export function ServiceInvoicePanel({ jobId, userId, online, pendingMaterials }:
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const endpoint = '/api/service/jobs/' + encodeURIComponent(jobId) + '/invoice';
-  const subtotal = (panel?.recorded || []).reduce((sum, item) => sum.plus(charge(item.quantity, rates[item.id])), new Decimal(0))
+  const unitRate = (item: RecordedCharge) => rates[item.id] ?? item.defaultUnitPrice ?? '';
+  const subtotal = (panel?.recorded || []).reduce((sum, item) => sum.plus(charge(item.quantity, unitRate(item))), new Decimal(0))
     .plus(labor.reduce((sum, line) => sum.plus(charge('1', line.price)), new Decimal(0)));
   const total = subtotal.minus(charge('1', discount));
   const due = total.minus(method ? charge('1', paid) : 0);
@@ -47,6 +49,9 @@ export function ServiceInvoicePanel({ jobId, userId, online, pendingMaterials }:
     event.preventDefault();
     if (!panel || !online || busy || pendingMaterials || !navigator.onLine) return;
     setMessage('');
+    if (panel.recorded.some(item => item.id.startsWith('fish:') && unitRate(item) === '')) {
+      setMessage('Enter a unit price for every fish line. Enter 0 explicitly for fish included at no extra charge.'); return;
+    }
     const charges = labor.filter(line => line.description.trim() || line.price);
     if (charges.some(line => line.description.trim().length < 2 || line.price === '') || !total.gt(0) || due.lt(0) || (method && !charge('1', paid).gt(0))) {
       setMessage('Check each charge and amount received before issuing the invoice.'); return;
@@ -57,7 +62,7 @@ export function ServiceInvoicePanel({ jobId, userId, online, pendingMaterials }:
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(method === 'cash' ? cashSessionDeviceHeaders(userId) : {}) },
         body: JSON.stringify({
-          recorded: panel.recorded.map(item => ({ id: item.id, price: rates[item.id] || '0' })),
+          recorded: panel.recorded.map(item => ({ id: item.id, price: unitRate(item) || '0' })),
           labor: charges, notes, ...(discount ? { discount } : {}), ...(method ? { payment: { method, amount: paid } } : {}),
           ...(method === 'cash' ? { cashSessionId: panel.cashSessionId } : {})
         })
@@ -78,8 +83,11 @@ export function ServiceInvoicePanel({ jobId, userId, online, pendingMaterials }:
     {panel && !panel.invoice && <form className="service-update-form" onSubmit={event => void submit(event)}>
       <fieldset disabled={busy || review} className="service-note-field">
         <legend>Recorded fish and materials</legend>
-        <p>Enter the selling rate for each item. Leave it blank to show it as included at no extra charge.</p>
-        {panel.recorded.map(item => <label key={item.id}>{item.description} · Qty {item.quantity}<input aria-label={'Unit price for ' + item.description} type="number" min="0" max="999999999.99" step="0.01" placeholder="Included (0.00)" value={rates[item.id] || ''} onChange={event => setRates({ ...rates, [item.id]: event.target.value })}/></label>)}
+        <p>Farm selling prices fill fish lines automatically. Confirm or edit the unit prices before billing. For an unpriced fish line, enter the unit price or 0 explicitly if included.</p>
+        {panel.recorded.map(item => <label key={item.id}>{item.description} · Qty {item.quantity}
+          <input aria-label={'Unit price for ' + item.description} type="number" min="0" max="999999999.99" step="0.01" required={item.id.startsWith('fish:')} placeholder={item.id.startsWith('fish:') ? 'Enter a unit price' : 'Included (0.00)'} value={unitRate(item)} onChange={event => setRates({ ...rates, [item.id]: event.target.value })}/>
+          <small>{item.rateSource === 'placement' ? 'Farm price at placement · ' : item.rateSource === 'batch' ? 'Current Farm batch price · ' : ''}Line total LKR {charge(item.quantity, unitRate(item)).toFixed(2)}</small>
+        </label>)}
         {!panel.recorded.length && <p>No synced fish or material movements on this visit.</p>}
       </fieldset>
       <fieldset disabled={busy || review} className="service-note-field"><legend>Cleaning, repairs and other fees</legend>

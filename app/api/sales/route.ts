@@ -69,6 +69,7 @@ export async function POST(request: Request) {
       PRODUCT_UNAVAILABLE: 'A product is unavailable or inactive.', PRODUCT_UNIT_UNAVAILABLE: 'A product unit is not configured.',
       INVALID_QUANTITY: 'A product quantity is invalid.', INVALID_DISCOUNT: 'A discount is invalid for this invoice.',
       DISCOUNT_NOT_AUTHORIZED: 'Your role cannot apply discounts.', BELOW_COST_NOT_AUTHORIZED: 'Your role cannot approve a below-cost sale.',
+      DISCOUNT_EXCEEDS_MARGIN: 'Discount is higher than the available profit. Lower the discount and try again.',
       DISCOUNT_LIMIT_EXCEEDED: 'This sale exceeds the maximum discount set for the workspace.', BELOW_COST_BLOCKED: 'Workspace settings strictly block sales below acquisition cost.',
       INSUFFICIENT_STOCK: 'Available stock is not sufficient for this sale.', PAYMENT_EXCEEDS_TOTAL: 'Payment amounts exceed the invoice total.',
       CUSTOMER_REQUIRED_FOR_CREDIT: 'Select a customer before leaving an invoice balance.', CREDIT_NOT_AUTHORIZED: 'Your role cannot create a credit sale.',

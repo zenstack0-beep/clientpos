@@ -5,7 +5,7 @@ import { CachedRecordPagination } from '@/app/dashboard/cached-record-pagination
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 
 type Tank = { id: string; name: string; type: 'tank' | 'pond'; capacityLitres: string; currentFishCount: number; status: 'active' | 'maintenance' | 'inactive'; location: string; notes: string; createdAt: string };
-type Batch = { id: string; batchCode: string; species: string; tankId?: string; tankLabel: string; producedQuantity: string; remainingQuantity: string; costingStatus: string; status: string; occurredAt: string };
+type Batch = { id: string; batchCode: string; species: string; sellingUnitPrice?: string; tankId?: string; tankLabel: string; producedQuantity: string; remainingQuantity: string; costingStatus: string; status: string; occurredAt: string };
 type Event = { id: string; type: string; batchId: string; tankId?: string; quantity: string; reason?: string; notes: string; occurredAt: string };
 type TankEvent = { id: string; tankId: string; type: string; tankName?: string; tankType?: string; capacityLitres?: string; previousStatus?: string; status?: string; location?: string; notes: string; occurredAt: string };
 
@@ -14,7 +14,7 @@ function localEventTime(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' });
 }
 
-export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity, activeBatchOptions, eventBatchLabels, batchPagination, tankHistoryPagination, farmEventsPagination }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; activity?: 'production' | 'mortality'; activeBatchOptions?: Batch[]; eventBatchLabels?: Record<string, string>; batchPagination?: ReactNode; tankHistoryPagination?: ReactNode; farmEventsPagination?: ReactNode }) {
+export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity, canPrice = false, activeBatchOptions, eventBatchLabels, batchPagination, tankHistoryPagination, farmEventsPagination }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; canPrice?: boolean; activity?: 'production' | 'mortality'; activeBatchOptions?: Batch[]; eventBatchLabels?: Record<string, string>; batchPagination?: ReactNode; tankHistoryPagination?: ReactNode; farmEventsPagination?: ReactNode }) {
   const [tanks, setTanks] = useState(initialTanks);
   const [batches, setBatches] = useState(initialBatches);
   const [batchOptions, setBatchOptions] = useState(activeBatchOptions || []);
@@ -26,6 +26,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
   const [online, setOnline] = useState(true);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pricedBatchId, setPricedBatchId] = useState('');
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -103,7 +104,9 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       const now = new Date().toISOString();
       const activity = String(form.get('kind')) as 'farm.production' | 'farm.mortality';
       const batchForMortality = activity === 'farm.mortality' ? selectableBatches.find(row => row.id === String(form.get('batchId') || '')) : undefined;
+      const sellingUnitPrice = canPrice && online ? String(form.get('sellingUnitPrice') || '').trim() : '';
       const record = activity === 'farm.production' ? {
+        ...(sellingUnitPrice !== '' ? { sellingUnitPrice } : {}),
         batchId: crypto.randomUUID(), divisionId: 'fish-farm', batchCode: String(form.get('batchCode') || '').trim(), species: String(form.get('species') || '').trim(), tankId: String(form.get('tankId') || ''), tankLabel: '', quantity: String(form.get('quantity') || ''), notes: String(form.get('notes') || '').trim(), occurredAt: now, originMode: online ? 'online' as const : 'offline' as const
       } : {
         eventId: crypto.randomUUID(), divisionId: 'fish-farm', batchId: String(form.get('batchId') || ''), ...(batchForMortality?.tankId ? { tankId: batchForMortality.tankId } : {}), quantity: String(form.get('quantity') || ''), reason: String(form.get('reason') || '').trim(), notes: String(form.get('notes') || '').trim(), occurredAt: now, originMode: online ? 'online' as const : 'offline' as const
@@ -141,7 +144,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
         if (!response.ok) throw new Error(result.error || 'Could not save the farm record.');
         if (activity === 'farm.production') {
           const production = record as { batchId: string; batchCode: string; species: string; tankId: string; quantity: string };
-          setBatches(rows => [{ id: production.batchId, batchCode: production.batchCode, species: production.species, tankId: production.tankId, tankLabel: selectedTank?.name || '', producedQuantity: production.quantity, remainingQuantity: production.quantity, costingStatus: 'pending-accounting-policy', status: 'active', occurredAt: now }, ...rows]);
+          setBatches(rows => [{ id: production.batchId, batchCode: production.batchCode, species: production.species, ...(sellingUnitPrice !== '' ? { sellingUnitPrice } : {}), tankId: production.tankId, tankLabel: selectedTank?.name || '', producedQuantity: production.quantity, remainingQuantity: production.quantity, costingStatus: 'pending-accounting-policy', status: 'active', occurredAt: now }, ...rows]);
           if (selectedTank) setTanks(rows => rows.map(tank => tank.id === selectedTank.id ? { ...tank, currentFishCount: tank.currentFishCount + Number(production.quantity) } : tank));
         } else {
           const mortality = record as { batchId: string; quantity: string };
@@ -158,6 +161,27 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
     finally { setBusy(false); }
   }
 
+  async function saveBatchPrice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!pricedBatchId || !online || busy || !canPrice) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setMessage('');
+    try {
+      const response = await fetch('/api/farm/batches/' + encodeURIComponent(pricedBatchId) + '/price', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ sellingUnitPrice: String(form.get('nextSellingPrice') || '') })
+      });
+      const body = await response.json() as { sellingUnitPrice?: string; error?: string };
+      if (!response.ok || body.sellingUnitPrice === undefined) throw new Error(body.error || 'Could not save the selling price.');
+      const update = (row: Batch) => row.id === pricedBatchId ? { ...row, sellingUnitPrice: body.sellingUnitPrice } : row;
+      setBatches(rows => rows.map(update)); setBatchOptions(rows => rows.map(update));
+      setMessage('Batch selling price saved. Existing invoices and Farm stock are unchanged.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save the selling price.'); }
+    finally { setBusy(false); }
+  }
+
+  const priceBatches = [...new Map([...selectableBatches, ...batches].map(row => [row.id, row])).values()];
+  const selectedPriceBatch = priceBatches.find(row => row.id === pricedBatchId);
   const activeTanks = tanks.filter(tank => tank.status === 'active');
   const batchLabel = (batchId: string) => batches.find(batch => batch.id === batchId)?.batchCode || eventBatchLabels?.[batchId] || batchId.slice(0, 8);
 
@@ -186,6 +210,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
         {kind === 'farm.production' ? <>
           <label>Batch code<input name="batchCode" required minLength={2} maxLength={40}/></label>
           <label key="production-species">Species<input name="species" required minLength={2} maxLength={100}/></label>
+          {canPrice && <label key="production-price">Selling price per fish (LKR)<input name="sellingUnitPrice" type="number" min="0" max="999999999.99" step="0.01" disabled={!online} placeholder="Optional"/></label>}
           <label>Tank / pond<select name="tankId" required defaultValue=""><option value="" disabled>Choose an active tank</option>{activeTanks.map(tank => <option value={tank.id} key={tank.id}>{tank.name} · {tank.currentFishCount} tracked fish</option>)}</select></label>
         </> : <>
           <label>Batch<select name="batchId" required defaultValue=""><option value="" disabled>Choose a batch</option>{selectableBatches.filter(row => row.status === 'active' && Number(row.remainingQuantity) > 0).map(row => <option value={row.id} key={row.id}>{row.batchCode} · {row.species} · {row.remainingQuantity} available</option>)}</select></label>
@@ -198,7 +223,17 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       </form>
     </section>
 
-    {batchPagination !== undefined ? <><section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>{batchPagination}</> : <CachedRecordPagination rows={batches} label="Fish batches">{pageRows => <section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>}</CachedRecordPagination>}
+    {canPrice && <section className="form-panel">
+      <div className="form-panel-head"><div><h3>Set batch selling price</h3><p>Price per fish used for service billing. This is not the Farm inventory cost.</p></div></div>
+      <form className="record-form" onSubmit={event => void saveBatchPrice(event)}>
+        <label>Batch to price<select required value={pricedBatchId} onChange={event => setPricedBatchId(event.target.value)} disabled={!online || busy}>
+          <option value="">Choose a Farm batch</option>{priceBatches.map(row => <option key={row.id} value={row.id}>{row.batchCode} · {row.species}</option>)}
+        </select></label>
+        <label>Selling price for existing batch (LKR)<input key={pricedBatchId + ':' + (selectedPriceBatch?.sellingUnitPrice || '')} name="nextSellingPrice" type="number" min="0" max="999999999.99" step="0.01" defaultValue={selectedPriceBatch?.sellingUnitPrice || ''} required disabled={!selectedPriceBatch || !online || busy}/></label>
+        <button className="primary-button" disabled={!selectedPriceBatch || !online || busy}>Save batch selling price</button>
+      </form>
+    </section>}
+    {batchPagination !== undefined ? <><section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th>{canPrice && <th>Selling price / fish</th>}<th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td>{canPrice && <td>{row.sellingUnitPrice !== undefined ? 'LKR ' + row.sellingUnitPrice : 'Not set'}</td>}<td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>{batchPagination}</> : <CachedRecordPagination rows={batches} label="Fish batches">{pageRows => <section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th>{canPrice && <th>Selling price / fish</th>}<th>Status</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td>{canPrice && <td>{row.sellingUnitPrice !== undefined ? 'LKR ' + row.sellingUnitPrice : 'Not set'}</td>}<td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>}</CachedRecordPagination>}
 
     {tankHistoryPagination !== undefined ? <><section className="table-wrap" id="tank-history"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{tankEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>{tankHistoryPagination}</> : <CachedRecordPagination rows={tankEvents} label="Tank history">{pageRows => <section className="table-wrap" id="tank-history"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{pageRows.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>}</CachedRecordPagination>}
 

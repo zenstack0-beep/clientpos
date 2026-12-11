@@ -1,0 +1,73 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultBusinessSettings } from '@/lib/settings/business-settings';
+import { BillDocument } from '@/app/dashboard/sales/[saleId]/bill-document';
+import { billPaperLayout, resolveBillFormat } from '@/app/dashboard/sales/[saleId]/bill-format';
+import SaleInvoicePage from '@/app/dashboard/sales/[saleId]/page';
+
+const test = vi.hoisted(() => ({
+  invoiceType: 'business' as 'business' | 'thermal',
+  saleId: '7a4a0c42-a859-443f-9baa-c5fd58574d08',
+  sale: {
+    id: '7a4a0c42-a859-443f-9baa-c5fd58574d08', invoiceNumber: 'AQ-001', customerId: 'customer-1',
+    customerName: 'Harbor Aquarium', saleNotes: '', locationId: 'aquarium-service', divisionId: 'aquarium-service',
+    occurredAt: new Date('2026-12-01T00:00:00Z'), serviceJobId: 'service-1', serviceJobNumber: 'JOB-5', serviceSite: 'North tank',
+    subtotalAmount: '230', discountAmount: '10', totalAmount: '220', paidAmount: '120', dueAmount: '100',
+    items: [{ name: 'Guppy', sku: '', quantity: '2.000', unitPrice: '125', discountAmount: '30', netAmount: '220' }],
+    payments: [{ method: 'cash', status: 'recorded', amount: '120' }]
+  }
+}));
+
+vi.mock('@/lib/auth/current-user', () => ({
+  requireUser: async () => ({
+    user: { id: 'staff-1', role: 'manager' }, database: { collection: (name: string) => ({
+      findOne: async () => name === 'sales' ? test.sale : name === 'business_config' ? { settings: { ...defaultBusinessSettings, invoiceType: test.invoiceType } } : null,
+      find: () => ({ toArray: async () => name === 'payment_allocations' ? [{ paymentId: 'receipt-1', amount: '100' }] :
+        name === 'customer_payments' ? [{ id: 'receipt-1', receiptNumber: 'CR-0001', method: 'bank_transfer', status: 'unverified' }] : [] })
+    }) }
+  })
+}));
+
+describe('professional bill formats', () => {
+  it('uses the saved business bill type and preserves standard paper options', () => {
+    expect(resolveBillFormat('thermal')).toBe('receipt');
+    expect(resolveBillFormat('business')).toBe('invoice');
+    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: '58mm' })).toMatchObject({ width: '58mm', size: null });
+    expect(billPaperLayout('invoice', { ...defaultBusinessSettings, paperWidth: '58mm' })).toMatchObject({ width: '210mm', size: 'A4' });
+    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: 'letter' }).width).toBe('80mm');
+    expect(billPaperLayout('invoice', { ...defaultBusinessSettings, paperWidth: 'letter' }).size).toBe('A4');
+    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: 'custom', customRollWidth: 72 }).width).toBe('72mm');
+  });
+
+  it('picks only the saved settings at the actual sale route and keeps the existing return controls', async () => {
+    const params = Promise.resolve({ saleId: test.saleId });
+    const markup = async () => renderToStaticMarkup(await SaleInvoicePage({ params }));
+    test.invoiceType = 'business';
+    const invoice = await markup();
+    test.invoiceType = 'thermal';
+    const receipt = await markup();
+    expect(invoice).toContain('data-bill-format="invoice"');
+    expect(invoice).toContain('Unit price');
+    expect(invoice).toContain('125.00');
+    expect(invoice).toContain('Returns and refunds');
+    expect(invoice).not.toContain('?format=receipt');
+    expect(receipt).toContain('data-bill-format="receipt"');
+    expect(receipt).toContain('2 × LKR 125.00');
+    expect(receipt).toContain('PAYMENT UNVERIFIED');
+    expect(receipt).toContain('not proof of payment');
+    expect(receipt).toContain('CR-0001');
+    expect(receipt).toContain('250.00');
+    expect(receipt).toContain('Item discounts');
+    expect(receipt).toContain('Invoice discount');
+    expect(receipt).not.toContain('?format=invoice');
+  });
+
+  it('explicitly marks a compact open-balance receipt as not proof of full payment', () => {
+    const html = renderToStaticMarkup(<BillDocument format="receipt" businessName="Blue Water" settings={defaultBusinessSettings}
+      division="Aquarium service" invoiceNumber="BW-001" date="Dec 1, 2026" customer="North tank" site="Lobby"
+      status="BALANCE DUE" paymentUnverified={false} items={[]} subtotal="120" invoiceDiscount="0" total="120"
+      paidAtIssue="0" outstanding="120" payments={[]} returns={[]} notes="" />);
+    expect(html).toContain('not proof of full payment');
+    expect(html).toContain('Balance due');
+  });
+});

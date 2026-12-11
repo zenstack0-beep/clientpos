@@ -5,6 +5,8 @@ import Image from 'next/image';
 import { ImagePlus, Printer, Save, Settings2, Trash2 } from 'lucide-react';
 import { businessSettingsSchema, defaultBusinessSettings, type BusinessSettings } from '@/lib/settings/business-settings';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
+import { BillDocument } from '../sales/[saleId]/bill-document';
+import { billPaperLayout, resolveBillFormat } from '../sales/[saleId]/bill-format';
 
 type Props = { userId: string; businessName: string; revision: number; settings: BusinessSettings };
 const imageLimit = 300 * 1024;
@@ -28,7 +30,7 @@ async function readImage(event: ChangeEvent<HTMLInputElement>, setValue: (value:
 export function printTestReceipt(businessName: string, settings: BusinessSettings) {
   const popup = window.open('', '_blank', 'popup,width=440,height=720');
   if (!popup) return false;
-  const width = settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === '80mm' ? '80mm' : settings.paperWidth === 'custom' ? `${settings.customRollWidth}mm` : settings.paperWidth === 'a4' ? '210mm' : settings.paperWidth === 'letter' ? '216mm' : '100%';
+  const width = billPaperLayout(resolveBillFormat(settings.invoiceType), settings).width;
   const logo = settings.logoDataUrl ? `<img class="logo" src="${settings.logoDataUrl}" alt="">` : '';
   const company = escapeHtml(businessName);
   const footer = escapeHtml(settings.receiptFooter || 'Thank you for your business.');
@@ -105,11 +107,11 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
         <label>Theme colour<span className="settings-color-field"><input type="color" value={settings.themeColor} onChange={event => update('themeColor', event.target.value)}/><input value={settings.themeColor} onChange={event => update('themeColor', event.target.value)} aria-label="Theme colour hex value" pattern="^#[0-9a-fA-F]{6}$"/></span></label>
         <label className="settings-toggle"><input type="checkbox" checked={settings.darkMode} onChange={event => update('darkMode', event.target.checked)}/> Dark mode</label>
       </div></section>
-      <section className="form-panel settings-section"><div className="form-panel-head"><div><h3>Invoice template &amp; printer setup</h3><p>Settings apply to this invoice and the test print preview.</p></div><button type="button" className="outline-button" onClick={() => { if (!printTestReceipt(businessName, settings)) setError('Allow pop-ups for this app to open the test print.'); }}><Printer size={14}/>Test print</button></div>
+      <section className="form-panel settings-section"><div className="form-panel-head"><div><h3>Invoice template &amp; printer setup</h3><p>The saved invoice type controls every customer bill. The preview below updates before you save.</p></div><button type="button" className="outline-button" onClick={() => { if (!printTestReceipt(businessName, settings)) setError('Allow pop-ups for this app to open the test print.'); }}><Printer size={14}/>Test printer alignment</button></div>
         <div className="settings-grid">
           <label>Invoice type<select value={settings.invoiceType} onChange={event => update('invoiceType', event.target.value as BusinessSettings['invoiceType'])}><option value="business">Business invoice (A4)</option><option value="thermal">Compact thermal receipt</option></select></label>
-          <label>Paper / roll width<select value={settings.paperWidth} onChange={event => update('paperWidth', event.target.value as BusinessSettings['paperWidth'])}><option value="auto">Auto (printer paper)</option><option value="80mm">80 mm thermal</option><option value="58mm">58 mm thermal</option><option value="custom">Custom roll width</option><option value="a4">A4 sheet</option><option value="letter">Letter sheet</option></select></label>
-          {settings.paperWidth === 'custom' && <label>Custom roll width (mm)<input type="number" min={40} max={216} value={settings.customRollWidth} onChange={event => update('customRollWidth', Number(event.target.value))}/></label>}
+          {settings.invoiceType === 'thermal' ? <label>Thermal roll width<select value={settings.paperWidth === 'a4' || settings.paperWidth === 'letter' ? 'auto' : settings.paperWidth} onChange={event => update('paperWidth', event.target.value as BusinessSettings['paperWidth'])}><option value="auto">80 mm (default)</option><option value="80mm">80 mm thermal</option><option value="58mm">58 mm thermal</option><option value="custom">Custom roll width</option></select></label> : <label>Paper size<input value="A4" readOnly/></label>}
+          {settings.invoiceType === 'thermal' && settings.paperWidth === 'custom' && <label>Custom roll width (mm)<input type="number" min={40} max={112} value={settings.customRollWidth} onChange={event => update('customRollWidth', Number(event.target.value))}/></label>}
           <label>Print padding (mm)<input type="number" min={0} max={30} value={settings.printPadding} onChange={event => update('printPadding', Number(event.target.value))}/></label>
           <label>Text size (%)<input type="number" min={60} max={160} value={settings.textSize} onChange={event => update('textSize', Number(event.target.value))}/></label>
           <label>Shift right (mm)<input type="number" min={-30} max={30} value={settings.shiftRight} onChange={event => update('shiftRight', Number(event.target.value))}/></label>
@@ -121,7 +123,13 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
           <label>Return policy<textarea value={settings.returnPolicy} onChange={event => update('returnPolicy', event.target.value)} rows={2} maxLength={500}/></label>
           <label>Warranty text<textarea value={settings.warrantyText} onChange={event => update('warrantyText', event.target.value)} rows={2} maxLength={500}/></label>
         </div>
-        <div className="settings-preview"><div className="settings-preview-head"><ImagePlus size={16}/><span>Receipt preview</span><small>Print layout follows your settings</small></div><article style={{ width: settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === '80mm' ? '80mm' : settings.paperWidth === 'custom' ? `${Math.min(settings.customRollWidth, 160)}mm` : settings.paperWidth === 'a4' ? '210mm' : '340px', margin: settings.autoCenter ? '0 auto' : '0', padding: `${settings.printPadding}mm`, paddingTop: `${settings.printPadding + settings.extraTop}mm`, paddingBottom: `${settings.printPadding + settings.extraBottom}mm`, fontSize: `${settings.textSize}%`, transform: `translate(${settings.shiftRight}mm,${settings.shiftDown}mm)` }}><b>{businessName || 'Business name'}</b>{settings.tagline && <small>{settings.tagline}</small>}{settings.logoDataUrl && <Image src={settings.logoDataUrl} alt="" width={180} height={72} unoptimized/>}{settings.phone && <small>{settings.phone}{settings.additionalPhone ? ` · ${settings.additionalPhone}` : ''}</small>}{settings.email && <small>{settings.email}</small>}{settings.address && <small>{settings.address}</small>}<hr/><span>Invoice: TEST-000123</span><p><span>Sample product · 2 × {settings.currencySymbol} 1,250.00</span><b>{settings.currencySymbol} 2,500.00</b></p><strong>Total <span>{settings.currencySymbol} 2,500.00</span></strong>{settings.returnPolicy && <p>{settings.returnPolicy}</p>}{settings.warrantyText && <p>{settings.warrantyText}</p>}{settings.receiptFooter && <footer>{settings.receiptFooter}</footer>}</article></div>
+        <div>
+          <div className="settings-preview-head"><ImagePlus size={16}/><span>{settings.invoiceType === 'thermal' ? 'Compact thermal receipt' : 'Business invoice'} preview</span><small>Sample layout · Not an issued bill</small></div>
+          <BillDocument preview format={resolveBillFormat(settings.invoiceType)} businessName={businessName} settings={settings}
+            division="Shop" invoiceNumber="SAMPLE" date="Sample date" customer="Sample customer" site="Main counter"
+            status="PREVIEW" paymentUnverified={false} items={[{ name: 'Sample item', sku: '', quantity: '1', unitPrice: '0', discountAmount: '0', netAmount: '0' }]}
+            subtotal="0" invoiceDiscount="0" total="0" paidAtIssue="0" outstanding="0" payments={[]} returns={[]} notes=""/>
+        </div>
       </section>
       {(notice || error) && <p className={error ? 'form-error settings-notice' : 'sync-notice settings-notice'} role={error ? 'alert' : 'status'}>{error || notice}</p>}
       <div className="settings-save-bar"><p>Changes are saved locally first and sync automatically when connected.</p><button type="submit" className="primary-link settings-save" disabled={busy}><Save size={15}/>{busy ? 'Saving…' : 'Save business settings'}</button></div>

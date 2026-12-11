@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
@@ -8,8 +7,10 @@ import { PrintButton } from '../print-button';
 import Decimal from 'decimal.js';
 import { SaleReturnForm } from './return-form';
 import { invoicePaymentLabel } from '@/modules/shop/invoice-math';
-import { defaultBusinessSettings, invoicePaperWidth, readBusinessSettings } from '@/lib/settings/business-settings';
-import type { CSSProperties } from 'react';
+import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
+import { BillDocument } from './bill-document';
+import { resolveBillFormat } from './bill-format';
+import styles from './bill-document.module.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,8 +41,13 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
   const allocated = allocations.reduce((sum, row) => sum.plus(row.amount.toString()), new Decimal(0));
   const outstanding = Decimal.max(0, new Decimal(sale.dueAmount.toString()).minus(allocated)).toFixed(2);
   const receiptIds = [...new Set(allocations.flatMap(row => row.paymentId ? [row.paymentId] : []))];
-  const hasUnverifiedPayment = sale.payments.some(row => row.status === 'unverified') || (outstanding === '0.00' && receiptIds.length > 0 &&
-    Boolean(await database.collection('customer_payments').findOne({ id: { $in: receiptIds }, status: 'unverified' }, { projection: { _id: 1 } })));
+  const laterPayments = receiptIds.length ? await database.collection<{ id: string; receiptNumber?: string; method: string; status: string }>('customer_payments')
+    .find({ id: { $in: receiptIds }, customerId: sale.customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, method: 1, status: 1 } }).toArray() : [];
+  const hasUnverifiedPayment = sale.payments.some(row => row.status === 'unverified') || laterPayments.some(row => row.status === 'unverified');
+  const allocatedByPayment = new Map<string, Decimal>();
+  for (const row of allocations) {
+    if (row.paymentId) allocatedByPayment.set(row.paymentId, (allocatedByPayment.get(row.paymentId) || new Decimal(0)).plus(row.amount.toString()));
+  }
   const returnedByLine = new Map<number, Decimal>();
   for (const returned of returns) for (const line of (returned.lines as Array<{ lineIndex: number; quantity: { toString(): string } }>)) {
     returnedByLine.set(line.lineIndex, (returnedByLine.get(line.lineIndex) || new Decimal(0)).plus(line.quantity.toString()));
@@ -63,19 +69,25 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
     name: String(item.name), sku: String(item.sku || ''), quantity: String(item.quantity), unitPrice: String(item.unitPrice),
     discountAmount: String(item.discountAmount), netAmount: String(item.netAmount)
   }));
-  const invoiceStyle = {
-    '--invoice-paper-width': invoicePaperWidth(settings), '--invoice-padding': `${settings.printPadding}mm`, '--invoice-font-size': `${settings.textSize}%`,
-    '--invoice-shift-x': `${settings.shiftRight}mm`, '--invoice-shift-y': `${settings.shiftDown}mm`,
-    '--invoice-extra-top': `${settings.extraTop}mm`, '--invoice-extra-bottom': `${settings.extraBottom}mm`,
-    '--invoice-center': settings.autoCenter ? 'auto' : '0'
-  } as CSSProperties;
-  const currency = settings.currencySymbol;
-  return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page"><div className="invoice-actions no-print"><Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link><PrintButton/></div><article className="invoice-paper" data-invoice-type={settings.invoiceType} style={invoiceStyle}>
-    <header className="invoice-heading"><div className="invoice-brand-block">{settings.logoDataUrl && <Image className="invoice-logo" src={settings.logoDataUrl} alt="Business logo" width={260} height={140} unoptimized/>}<p className="eyebrow">{sale.serviceJobId ? 'AQUARIUM SERVICE' : 'AQUARIUM SHOP'}</p><h1>{business?.name || 'Blue Water Aquarium'}</h1>{settings.tagline && <p>{settings.tagline}</p>}{settings.description && <p>{settings.description}</p>}<div className="invoice-business-details">{settings.phone && <span>{settings.phone}</span>}{settings.additionalPhone && <span>{settings.additionalPhone}</span>}{settings.email && <span>{settings.email}</span>}{settings.address && <span>{settings.address}</span>}</div><p>{sale.serviceJobId ? 'Service invoice' : 'Sales invoice'} · {sale.invoiceNumber}</p></div><div className="invoice-status">{invoicePaymentLabel(outstanding, hasUnverifiedPayment)}</div></header>
-    <div className="invoice-meta"><div><span>Customer</span><b>{sale.customerName}</b></div><div><span>Invoice date</span><b>{new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</b></div><div><span>Location</span><b>{sale.serviceSite || sale.locationId.replaceAll('-', ' ')}</b></div><div><span>{sale.serviceJobId ? 'Service job' : 'Invoice'}</span><b>{sale.serviceJobNumber || sale.invoiceNumber}</b></div></div>
-    <div className="table-wrap invoice-table"><table><thead><tr><th>Item</th><th className="invoice-detail-column">SKU</th><th>Qty</th><th className="invoice-detail-column">Unit price</th><th className="invoice-detail-column">Discount</th><th>Amount</th></tr></thead><tbody>{items.map((item, index) => <tr key={`${sale.id}-${index}`}><td><b>{item.name}</b>{settings.invoiceType === 'thermal' && <small>{item.quantity} × {currency} {item.unitPrice}</small>}</td><td className="invoice-detail-column">{item.sku || '—'}</td><td>{item.quantity}</td><td className="invoice-detail-column">{currency} {item.unitPrice}</td><td className="invoice-detail-column">{currency} {item.discountAmount}</td><td>{currency} {item.netAmount}</td></tr>)}</tbody></table></div>
-    <div className="invoice-totals"><div><span>Subtotal</span><b>{currency} {sale.subtotalAmount.toString()}</b></div><div><span>Invoice discount</span><b>{currency} {sale.discountAmount.toString()}</b></div><div className="invoice-total"><span>Total</span><b>{currency} {sale.totalAmount.toString()}</b></div><div><span>Paid at sale</span><b>{currency} {sale.paidAmount.toString()}</b></div><div><span>Outstanding after receipts and credits</span><b>{currency} {outstanding}</b></div></div>
-    <section className="invoice-payment"><h2>Payments</h2>{sale.payments.map((payment, index) => <p key={`${payment.method}-${index}`}><span>{payment.method.replaceAll('_', ' ')} · {payment.status}</span><b>{currency} {payment.amount.toString()}</b></p>)}</section>{returns.length > 0 && <section className="invoice-payment"><h2>Returns</h2>{returns.map(row => <p key={String(row.id)}><span>{String(row.returnNumber)} · {String(row.refundMethod).replaceAll('_', ' ')} · {String(row.refundStatus)}</span><b>{currency} {String(row.refundAmount)}</b></p>)}</section>}{sale.notes && <p className="invoice-notes">{sale.notes}</p>}
-    {settings.signatureDataUrl && <div className="invoice-signature"><Image src={settings.signatureDataUrl} alt="Authorized signature" width={300} height={128} unoptimized/><span>Authorized signature</span></div>}
-    {settings.returnPolicy && <p className="invoice-policy">{settings.returnPolicy}</p>}{settings.warrantyText && <p className="invoice-policy">{settings.warrantyText}</p>}<footer className="invoice-footer">{settings.receiptFooter || 'Thank you for your business.'}</footer></article>{hasPermission(user.role, 'sales.refund') && <div className="no-print"><SaleReturnForm saleId={sale.id} divisionId={sale.divisionId} customerId={typeof sale.customerId === 'string' ? sale.customerId : undefined} userId={user.id} lines={returnLines} tenders={tenders} cashSession={safeCashSession}/></div>}</section></div>;
+  const format = resolveBillFormat(settings.invoiceType);
+  const status = invoicePaymentLabel(outstanding, hasUnverifiedPayment);
+  const titleCase = (value: string) => value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
+  return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page">
+    <div className={`${styles.toolbar} no-print`}>
+      <Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link>
+      <PrintButton label={format === 'receipt' ? 'Print / save receipt' : 'Print / save invoice'}/>
+    </div>
+    <BillDocument format={format} businessName={business?.name || 'Blue Water Aquarium'} settings={settings}
+      division={sale.serviceJobId ? 'Aquarium service' : 'Aquarium shop'} invoiceNumber={sale.invoiceNumber}
+      date={new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}
+      customer={sale.customerName} site={sale.serviceSite || sale.locationId.replaceAll('-', ' ')} jobNumber={sale.serviceJobNumber}
+      status={status} paymentUnverified={hasUnverifiedPayment} items={items} subtotal={sale.subtotalAmount.toString()}
+      invoiceDiscount={sale.discountAmount.toString()} total={sale.totalAmount.toString()} paidAtIssue={sale.paidAmount.toString()}
+      outstanding={outstanding} notes={sale.notes}
+      payments={[...sale.payments.map((row, index) => ({ id: `sale-${index}`, label: titleCase(row.method), status: row.status, amount: row.amount.toString() })),
+        ...laterPayments.map(row => ({ id: row.id, label: `${titleCase(row.method)}${row.receiptNumber ? ` · ${row.receiptNumber}` : ''}`, status: row.status, amount: allocatedByPayment.get(row.id)?.toFixed(2) || '0.00' }))]}
+      returns={returns.map(row => ({ id: String(row.id), label: `${String(row.returnNumber)} · ${titleCase(String(row.refundMethod))}`, status: String(row.refundStatus), amount: String(row.refundAmount) }))}/>
+    {hasPermission(user.role, 'sales.refund') && <div className="no-print"><SaleReturnForm saleId={sale.id} divisionId={sale.divisionId}
+      customerId={typeof sale.customerId === 'string' ? sale.customerId : undefined} userId={user.id} lines={returnLines} tenders={tenders} cashSession={safeCashSession}/></div>}
+  </section></div>;
 }
