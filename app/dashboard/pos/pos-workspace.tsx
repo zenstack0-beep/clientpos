@@ -28,28 +28,38 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const [payments, setPayments] = useState<PaymentLine[]>([{ method: cashSession ? 'cash' : 'bank_transfer', amount: '0.00' }]);
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const selectedCustomer = customers.find(customer => customer.id === customerId);
-  const [customerQuery, setCustomerQuery] = useState(''), [customerOpen, setCustomerOpen] = useState(false), [registering, setRegistering] = useState(false);
+  const [customerPhone, setCustomerPhone] = useState(''), [registering, setRegistering] = useState(false), [customerMessage, setCustomerMessage] = useState('');
   const [newName, setNewName] = useState(''), [newType, setNewType] = useState<'retail' | 'wholesale'>('retail'), [customerBusy, setCustomerBusy] = useState(false), [customerError, setCustomerError] = useState('');
-  const queryDigits = customerQuery.replace(/\D/g, '');
-  const customerMatches = useMemo(() => {
-    const text = customerQuery.trim().toLowerCase();
-    if (!text) return customers.slice(0, 8);
-    const digits = text.replace(/\D/g, '');
-    const phoneSearch = digits.length > 0 && /^[\d\s+()-]+$/.test(text);
-    return customers.filter(customer => phoneSearch ? String(customer.phone || '').replace(/\D/g, '').includes(digits) : `${customer.name} ${customer.companyName} ${customer.phone || ''}`.toLowerCase().includes(text)).slice(0, 8);
-  }, [customers, customerQuery]);
-  const exactPhoneMatch = queryDigits.length >= 7 ? customers.find(customer => String(customer.phone || '').replace(/\D/g, '') === queryDigits) : undefined;
-  function chooseCustomer(id: string) {
-    setCustomerId(id); setCustomerOpen(false); setRegistering(false); setCustomerQuery(''); setCustomerError('');
+  const normalizePhone = (value: string) => {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (digits.startsWith('94') && digits.length === 11) return digits.slice(2);
+    if (digits.startsWith('0') && digits.length === 10) return digits.slice(1);
+    return digits;
+  };
+  function selectCustomerById(id: string) {
+    setCustomerId(id); setRegistering(false); setCustomerPhone(''); setCustomerMessage(''); setCustomerError(''); setNewName('');
     const chosen = customers.find(customer => customer.id === id);
     if (!chosen?.advance || safeDecimal(chosen.advance).lte(0)) setPayments(current => current.map(payment => payment.method === 'customer_advance' ? { ...payment, method: 'cash' } : payment));
   }
+  function lookupCustomer() {
+    setCustomerError(''); setCustomerMessage('');
+    const digits = normalizePhone(customerPhone);
+    if (digits.length < 7) { setCustomerError('Enter a valid phone number (at least 7 digits).'); setRegistering(false); return; }
+    const match = customers.find(customer => normalizePhone(customer.phone || '') === digits);
+    if (match) { selectCustomerById(match.id); return; }
+    setRegistering(true); setNewName(''); setCustomerMessage(`No customer is registered with ${customerPhone.trim()}.`);
+  }
+  function changeCustomer() {
+    setCustomerId(''); setCustomerPhone(''); setRegistering(false); setCustomerMessage(''); setCustomerError(''); setNewName('');
+    window.setTimeout(() => customerRef.current?.focus(), 0);
+  }
   async function registerCustomer() {
     setCustomerError('');
-    const name = newName.trim(), phone = customerQuery.trim();
+    const name = newName.trim(), phone = customerPhone.trim(), digits = normalizePhone(phone);
+    if (digits.length < 7) { setCustomerError('Enter a valid phone number (at least 7 digits).'); return; }
     if (!name) { setCustomerError('Enter the customer name.'); return; }
-    if (queryDigits.length < 7) { setCustomerError('Enter a valid phone number (at least 7 digits).'); return; }
-    if (exactPhoneMatch) { chooseCustomer(exactPhoneMatch.id); setNewName(''); return; }
+    const existing = customers.find(customer => normalizePhone(customer.phone || '') === digits);
+    if (existing) { selectCustomerById(existing.id); return; }
     setCustomerBusy(true);
     const recordId = crypto.randomUUID(), operationId = crypto.randomUUID();
     const record = { name, phone, email: '', type: newType, creditLimit: '0.00', address: '' };
@@ -63,12 +73,13 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       if (navigator.onLine) await syncPendingOperations(userId);
       const pending = await getLocalDatabase().outbox.get(operationId);
       if (pending?.status === 'conflict' || pending?.status === 'rejected') throw new Error(`Saved on this device, but sync needs attention: ${pending.lastError || 'resolve this record before syncing.'}`);
-      setCustomers(current => [...current.filter(customer => customer.id !== recordId), { id: recordId, name, phone, companyName: '', type: newType, creditLimit: '0.00', advance: '0.00' }].sort((left, right) => left.name.localeCompare(right.name)));
-      setCustomerId(recordId); setRegistering(false); setCustomerOpen(false); setCustomerQuery(''); setNewName(''); setNewType('retail');
+      setCustomers(current => [...current.filter(customer => customer.id !== recordId), { id: recordId, name, phone, companyName: '', type: newType, creditLimit: '0.00', advance: '0.00' }]);
+      setCustomerId(recordId); setRegistering(false); setCustomerPhone(''); setCustomerMessage(''); setNewName(''); setNewType('retail');
       setNotice(`Customer ${name} registered and selected.`);
     } catch (cause) { setCustomerError(cause instanceof Error ? cause.message : 'Customer could not be registered.'); }
     finally { setCustomerBusy(false); }
   }
+
   const categories = useMemo(() => [...new Set(products.map(product => product.category || 'Uncategorized'))].sort((left, right) => left.localeCompare(right)), [products]);
   const filteredProducts = useMemo(() => filterPosProducts(products, search, category).slice(0, 40), [products, search, category]);
   const lineItems = useMemo(() => cart.map(line => {
@@ -184,7 +195,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
     if (navigator.onLine) await syncPendingOperations(userId);
     const queued = await getLocalDatabase().outbox.get(saleId);
-    setCart([]); setDiscount('0.00'); setPayments([{ method: 'cash', amount: '0.00' }]);
+    setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount('0.00'); setPayments([{ method: 'cash', amount: '0.00' }]);
     if (queued?.status === 'conflict' || queued?.status === 'rejected') {
       setNotice(`Saved on this device; review required before it can be posted: ${queued.lastError || 'the server needs more information.'}`);
     } else if (queued) {
@@ -223,7 +234,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         throw new Error(result.error || 'Sale could not be completed.');
       }
       setNotice(`Invoice ${result.sale?.invoiceNumber || ''} saved · ${displayMoney(safeDecimal(result.sale?.totalAmount || total.toFixed(2)))}${safeDecimal(result.sale?.dueAmount || '0').gt(0) ? ` · balance ${displayMoney(safeDecimal(result.sale?.dueAmount || '0'))}` : ''}`);
-      setCart([]); setDiscount('0.00'); setPayments([{ method: 'cash', amount: '0.00' }]);
+      setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount('0.00'); setPayments([{ method: 'cash', amount: '0.00' }]);
       router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Sale could not be saved.'); }
     finally { setBusy(false); }
@@ -245,25 +256,21 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     <section className="pos-checkout">
       <div className="pos-section-head"><div><p className="eyebrow">CURRENT BILL</p><h2>New sale</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
-      <div className="pos-customer pos-customer-lookup"><label htmlFor="pos-customer-phone">Customer <small>(search by phone number)</small></label>
-        {selectedCustomer ? <div className="pos-customer-chip"><div><b>{selectedCustomer.companyName ? `${selectedCustomer.companyName} · ` : ''}{selectedCustomer.name}</b><small>{selectedCustomer.phone || 'No phone'} · {selectedCustomer.type}{safeDecimal(selectedCustomer.advance).gt(0) ? ` · advance LKR ${selectedCustomer.advance}` : ''}</small></div><button type="button" className="text-button" onClick={() => { chooseCustomer(''); window.setTimeout(() => customerRef.current?.focus(), 0); }}>Change</button></div>
-        : <div className="pos-customer-search">
-          <input id="pos-customer-phone" ref={customerRef} type="search" inputMode="tel" autoComplete="off" value={customerQuery} placeholder="Walk-in customer · type phone no. or name" onFocus={() => setCustomerOpen(true)} onBlur={() => window.setTimeout(() => setCustomerOpen(false), 150)}
-            onChange={event => { setCustomerQuery(event.target.value); setCustomerOpen(true); setRegistering(false); setCustomerError(''); }}
-            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (customerMatches[0] && customerQuery.trim()) chooseCustomer(customerMatches[0].id); } if (event.key === 'Escape') setCustomerOpen(false); }} />
-          {customerOpen && !registering && <div className="pos-customer-results" role="listbox">
-            <button type="button" className="pos-customer-option" onMouseDown={event => event.preventDefault()} onClick={() => chooseCustomer('')}><b>Walk-in customer</b><small>No customer record</small></button>
-            {customerMatches.map(customer => <button type="button" key={customer.id} className="pos-customer-option" onMouseDown={event => event.preventDefault()} onClick={() => chooseCustomer(customer.id)}><b>{customer.companyName ? `${customer.companyName} · ` : ''}{customer.name}</b><small>{customer.phone || 'No phone'} · {customer.type}{safeDecimal(customer.advance).gt(0) ? ` · advance LKR ${customer.advance}` : ''}</small></button>)}
-            {customerQuery.trim() && customerMatches.length === 0 && <p className="pos-customer-none">No customer found{queryDigits.length >= 7 ? ` for ${customerQuery.trim()}` : ''}.</p>}
-            {queryDigits.length >= 7 && !exactPhoneMatch && <button type="button" className="pos-customer-option pos-customer-register" onMouseDown={event => event.preventDefault()} onClick={() => { setRegistering(true); setCustomerError(''); }}><b>+ Register new customer</b><small>Phone {customerQuery.trim()}</small></button>}
-          </div>}
-        </div>}
-        {registering && !selectedCustomer && <div className="pos-customer-register-form"><p className="eyebrow">NEW CUSTOMER</p>
-          <label>Phone number<input value={customerQuery} onChange={event => setCustomerQuery(event.target.value)} inputMode="tel" maxLength={40}/></label>
-          <label>Customer name<input value={newName} onChange={event => setNewName(event.target.value)} maxLength={120} autoFocus placeholder="Full name" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void registerCustomer(); } }}/></label>
-          <label>Account type<select value={newType} onChange={event => setNewType(event.target.value as 'retail' | 'wholesale')}><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></label>
-          {customerError && <p className="form-error" role="alert">{customerError}</p>}
-          <div className="pos-customer-register-actions"><button type="button" className="primary-link form-submit" disabled={customerBusy} onClick={() => void registerCustomer()}>{customerBusy ? 'Saving…' : 'Save & select'}</button><button type="button" className="outline-button" disabled={customerBusy} onClick={() => { setRegistering(false); setCustomerError(''); }}>Cancel</button></div></div>}
+      <div className="pos-customer pos-customer-lookup">
+        {selectedCustomer ? <div className="pos-customer-chip"><div><small>Billing for</small><b>{selectedCustomer.companyName ? `${selectedCustomer.companyName} · ` : ''}{selectedCustomer.name}</b><small>{selectedCustomer.phone || 'No phone'} · {selectedCustomer.type}{safeDecimal(selectedCustomer.advance).gt(0) ? ` · advance LKR ${selectedCustomer.advance}` : ''}</small></div><button type="button" className="outline-button" onClick={changeCustomer}>Change customer</button></div>
+        : <>
+          <label htmlFor="pos-customer-phone">Customer phone number <small>(optional — leave empty for a walk-in sale)</small></label>
+          <div className="pos-customer-search"><input id="pos-customer-phone" ref={customerRef} type="tel" inputMode="tel" autoComplete="off" value={customerPhone} placeholder="Enter customer phone number" maxLength={20}
+            onChange={event => { setCustomerPhone(event.target.value.replace(/[^\d+\s()-]/g, '')); setRegistering(false); setCustomerMessage(''); setCustomerError(''); }}
+            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); lookupCustomer(); } }} />
+            <button type="button" className="primary-link form-submit" onClick={lookupCustomer}>Find customer</button></div>
+          {customerError && !registering && <p className="form-error" role="alert">{customerError}</p>}
+          {registering && <div className="pos-customer-register-form"><p className="eyebrow">NEW CUSTOMER</p><p className="pos-hint">{customerMessage} Add their name to create a customer profile.</p>
+            <label>Customer name<input value={newName} onChange={event => setNewName(event.target.value)} maxLength={120} autoFocus autoComplete="off" placeholder="Customer name" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void registerCustomer(); } }}/></label>
+            <label>Account type<select value={newType} onChange={event => setNewType(event.target.value as 'retail' | 'wholesale')}><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></label>
+            {customerError && <p className="form-error" role="alert">{customerError}</p>}
+            <div className="pos-customer-register-actions"><button type="button" className="primary-link form-submit" disabled={customerBusy} onClick={() => void registerCustomer()}>{customerBusy ? 'Saving…' : 'Register customer'}</button><button type="button" className="outline-button" disabled={customerBusy} onClick={() => { setRegistering(false); setCustomerError(''); }}>Cancel</button></div></div>}
+        </>}
       </div>
       <div className="pos-cart">{lineItems.map(line => <article className="pos-cart-line" key={line.productId}><div className="pos-cart-heading"><div><b>{line.product.name}</b><small>{line.product.sku} · {displayMoney(safeDecimal(line.price))} / {line.product.unitName}</small></div><button type="button" className="text-button" aria-label={`Remove ${line.product.name}`} onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}>Remove</button></div><div className="pos-cart-controls"><label>Qty<input aria-label={`${line.product.name} quantity`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/></label><strong>{displayMoney(line.amount)}</strong></div></article>)}{!cart.length && <p className="pos-empty">Select products to start a bill.</p>}</div>
       {canDiscount && <label className="pos-discount">Invoice discount<input type="number" min="0" step="0.01" value={discount} onChange={event => setDiscount(event.target.value)} /></label>}

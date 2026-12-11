@@ -206,9 +206,11 @@ body {
 /* ---------- POS customer phone lookup ---------- */
 .pos-customer-lookup { display: grid; gap: 8px; position: relative; }
 .pos-customer-lookup > label { font-weight: 650; }
-.pos-customer-lookup > label small { font-weight: 400; color: var(--erp-muted, #6b7f90); }
-.pos-customer-search { position: relative; }
-.pos-customer-search input { width: 100%; }
+.pos-customer-lookup > label small, .pos-customer-chip > div > small:first-child { font-weight: 400; color: var(--erp-muted, #6b7f90); }
+.pos-customer-search { display: flex; gap: 8px; align-items: stretch; }
+.pos-customer-search input { flex: 1; min-width: 0; }
+.pos-customer-search .form-submit { flex: none; min-height: 42px; padding: 0 16px; cursor: pointer; white-space: nowrap; }
+.pos-customer-lookup > label { font-size: 13px; }
 .pos-customer-results {
   position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); display: grid; max-height: 320px; overflow: auto;
   padding: 6px; border: 1px solid var(--erp-line, #e1e8f0); border-radius: 14px; background: var(--erp-panel, #fff); box-shadow: var(--mt-shadow-lg);
