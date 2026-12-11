@@ -23,7 +23,7 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
   const { saleId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(saleId)) notFound();
   const { user, database } = await requireUser();
-  const canReadAll = hasPermission(user.role, 'sales.read.all');
+  const canReadAll = hasPermission(user.role, 'sales.read.all') || hasPermission(user.role, 'accounting.read');
   if (!canReadAll && !hasPermission(user.role, 'sales.read.own')) notFound();
   const filter = canReadAll ? { id: saleId } : { id: saleId, createdByUserId: user.id };
   const sale = await database.collection<SaleDocument>('sales').findOne(filter, { projection: { _id: 0 } });

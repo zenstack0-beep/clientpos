@@ -31,3 +31,8 @@ Unit coverage includes product CSV parser, validation, audit and offline batch-s
 - Production backup/restore rehearsal and production-domain acceptance.
 
 These local checks establish that the current source type-checks, lints, passes its unit suite, and builds. Migration 0024 remains unapplied; no MongoDB transaction, deployed API, live browser, or offline-network acceptance was run. These checks do not establish production-data safety or full plan acceptance.
+
+
+## Stakeholder overview dashboard
+
+Added `tests/unit/dashboard-date-range.test.ts` for Asia/Colombo inclusive date boundaries, previous-period calculation, and invalid/oversized ranges. On 2026-12-11, `npm test` passed all 40 files and 152 tests, `npm run typecheck` passed, `npm run lint` passed, `npm run build` completed successfully, and `git diff --check` was clean. Dashboard drill-down behavior is covered by server-rendered query filters; database integration, browser interaction, offline reconnection, and device-width acceptance still require the customer deployment/device environment.

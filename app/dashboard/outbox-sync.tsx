@@ -18,7 +18,9 @@ export function OutboxSync({ userId, role, offlineMode = false }: { userId: stri
       })();
     };
     const reconnect = () => { window.clearTimeout(reconnectTimer); reconnectTimer = window.setTimeout(() => sync(true), 250); };
+    const manualSync = () => sync(true);
     window.addEventListener('online', reconnect);
+    window.addEventListener('bw-sync-now', manualSync);
     const pending = () => sync();
     window.addEventListener('bw-outbox-pending', pending);
     const visibility = () => { if (document.visibilityState === 'visible') sync(true); };
@@ -40,7 +42,7 @@ export function OutboxSync({ userId, role, offlineMode = false }: { userId: stri
     };
     if (!offlineMode) document.addEventListener('click', offlineNavigation, true);
     sync(true);
-    return () => { window.clearTimeout(reconnectTimer); window.clearInterval(retry); window.removeEventListener('online', reconnect); window.removeEventListener('bw-outbox-pending', pending); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('click', offlineNavigation, true); window.removeEventListener('bw-sync-device-access', deviceAccess); };
+    return () => { window.clearTimeout(reconnectTimer); window.clearInterval(retry); window.removeEventListener('online', reconnect); window.removeEventListener('bw-sync-now', manualSync); window.removeEventListener('bw-outbox-pending', pending); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('click', offlineNavigation, true); window.removeEventListener('bw-sync-device-access', deviceAccess); };
   }, [userId, role, offlineMode]);
   return deviceAccessMessage ? <p className="sync-device-access-notice" role="alert">{deviceAccessMessage}</p> : null;
 }

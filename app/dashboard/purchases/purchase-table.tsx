@@ -5,9 +5,20 @@ import Link from 'next/link';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 
-export type PurchaseRow = { id: string; purchaseNumber: string; supplierInvoiceNumber: string; supplierName: string; division: string; totalAmount: string; paidAmount: string; dueAmount: string; occurredAt: string; status: string };
+export type PurchaseRow = { id: string; purchaseNumber: string; supplierInvoiceNumber: string; supplierName: string; division: string; divisionId: string; locationId: string; totalAmount: string; paidAmount: string; dueAmount: string; occurredAt: string; status: string };
 
-export function PurchaseTable({ serverRows, userId, role }: { serverRows: PurchaseRow[]; userId: string; role: string }) {
+type Filters = { from: string; to: string; divisionId: string; locationId: string };
+
+function businessDate(value: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function PurchaseTable({ serverRows, userId, role, filters }: { serverRows: PurchaseRow[]; userId: string; role: string; filters: Filters }) {
   const [rows, setRows] = useState(serverRows);
   const refresh = useCallback(async () => {
     try {
@@ -18,13 +29,17 @@ export function PurchaseTable({ serverRows, userId, role }: { serverRows: Purcha
         const row = await decryptPayload<Partial<PurchaseRow>>(entity.encryptedData);
         if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
           id: row.id, purchaseNumber: row.purchaseNumber || 'Pending sync', supplierInvoiceNumber: row.supplierInvoiceNumber || '',
-          supplierName: row.supplierName || '', division: row.division || '', totalAmount: row.totalAmount || '—', paidAmount: row.paidAmount || '—',
+          supplierName: row.supplierName || '', division: row.division || '', divisionId: row.divisionId || '', locationId: row.locationId || '', totalAmount: row.totalAmount || '—', paidAmount: row.paidAmount || '—',
           dueAmount: row.dueAmount || '—', occurredAt: row.occurredAt || '', status: row.status || 'pending-sync'
         });
       }
-      setRows([...combined.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      const filtered = [...combined.values()].filter(row => {
+        const date = businessDate(row.occurredAt);
+        return (!filters.from || (date && date >= filters.from)) && (!filters.to || (date && date <= filters.to)) && (!filters.divisionId || row.divisionId === filters.divisionId) && (!filters.locationId || row.locationId === filters.locationId);
+      });
+      setRows(filtered.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
     } catch { setRows(serverRows); }
-  }, [serverRows, userId, role]);
+  }, [filters, serverRows, userId, role]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
     window.addEventListener('bw-local-data-updated', refresh);

@@ -114,3 +114,12 @@ Before replacing the legacy source, a compressed source archive was created at `
 - Next.js/TypeScript/Vitest configuration: `eslint.config.mjs`, `next-env.d.ts`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, and `vitest.config.ts`.
 
 The exact per-path workspace inventory, including every tracked modification/removal and every added file, is maintained in [FILE-INVENTORY.md](FILE-INVENTORY.md). Ignored local configuration is intentionally excluded and must remain private.
+
+
+## Stakeholder overview dashboard
+
+The former welcome panel is replaced with an interactive, role-scoped business overview. It presents posted Aquarium Shop invoices and discounts, goods received, current customer/supplier balances, stock availability and authorized valuation, farm production/mortality and tank counts, service workload, top products, recent records, and open registers. Period presets/custom dates compare against the previous equal-length period. Division/location selectors, clickable KPI/chart/table rows, an action centre, CSV export, widget customization, and refresh after sync support daily stakeholder and operational use. Drill-down pages retain relevant date/division/location/status/product filters. Amounts follow the configured currency symbol.
+
+Online data comes from an authenticated GET summary route; permission and division/location scopes are enforced server-side and financial totals require reporting plus accounting access. The offline workbench reuses the same dashboard and reads a role-checked encrypted last-cloud snapshot from the existing IndexedDB metadata table. Locally queued transactions remain separately identified and are not added to cloud-confirmed totals. The dashboard does not claim profit/loss, cash flow, receivable aging, farm sales, or service billing because those reports are not represented by the current records.
+
+No MongoDB schema, indexes, migration, or business records changed. The added unit test covers Colombo business-date boundaries and range validation. See `FILE-INVENTORY.md`, `TESTING.md`, and `ROLLBACK-PLAN.md` for the exact file set, check results, and rollback instructions. Browser/device and production data acceptance require the deployed customer environment and were not performed locally.

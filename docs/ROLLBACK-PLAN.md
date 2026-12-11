@@ -67,3 +67,8 @@ This application release adds optional `settings` and `revision` fields to the e
 5. Preserve logs and the exact deployment IDs/configuration in a release record.
 
 Do not simply restore a legacy database snapshot and discard transactions created after cutover.
+
+
+## Stakeholder overview dashboard
+
+This is an application-only dashboard/API change. It adds no MongoDB collection, index, migration, or business-data write, so a database restore is not part of the rollback. The dashboard stores its last successful, role-tagged summary as encrypted metadata in the existing per-user IndexedDB database. A rollback to the previous application release ignores that metadata; do not clear IndexedDB or pending operations. If the deployed UI/API needs rollback, promote the prior ready Vercel deployment for `clientpos.vercel.app` or revert the dashboard commit on `main` and allow the connected project to rebuild. Keep customer Atlas data and pending offline operations intact. Before any later schema or business-data migration, follow [BACKUP-RECOVERY.md](BACKUP-RECOVERY.md), verify a restorable customer-owned Atlas backup, and record the restore procedure.

@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import Decimal from 'decimal.js';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Boxes, CloudUpload, Fish, LayoutDashboard, RefreshCw, Settings2, ShoppingCart, Users, Wallet, Waves, Wrench } from 'lucide-react';
 import { DashboardFrame } from '@/app/dashboard/dashboard-frame';
@@ -22,22 +23,24 @@ import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { BusinessSettingsWorkspace } from '@/app/dashboard/settings/settings-workspace';
 import { defaultBusinessSettings, readBusinessSettings, type BusinessSettings } from '@/lib/settings/business-settings';
 import { useRouter } from 'next/navigation';
+import { OverviewDashboard } from '@/app/dashboard/overview/overview-dashboard';
+import type { OverviewFactsOffline, OverviewSummary } from '@/modules/dashboard/types';
 
 type DataRow = Record<string, unknown>;
 type LocalEntity = CachedEntity & { data: DataRow };
-type ProductRow = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; latestCost: string; precision: number; pendingSync: boolean };
+type ProductRow = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; minimumStock: number; available: string; latestCost: string; precision: number; pendingSync: boolean };
 type CustomerRow = { id: string; name: string; companyName: string; type: string; creditLimit: string; balance: string; advance: string; phone: string };
 type CachedWorkspace = {
   products: ProductRow[]; customers: CustomerRow[]; suppliers: Array<{ id: string; name: string; balance: string; advance: string }>;
   units: Array<{ id: string; name: string; precision: number }>; categories: string[];
   locations: Array<{ id: string; name: string; divisionIds: string[] }>;
-  balances: Record<string, { onHand: string; available: string; unitCost: string }>;
+  balances: Record<string, { onHand: string; available: string; unitCost: string; value: string }>;
   availableStock: Record<string, string>;
   tanks: DataRow[]; batches: DataRow[]; farmEvents: DataRow[]; tankEvents: DataRow[];
   serviceJobs: DataRow[]; serviceEvents: DataRow[]; serviceMaterials: DataRow[];
   businessName: string; businessRevision: number; businessSettings: BusinessSettings;
   defaultLowStockLevel: number;
-  pending: PendingOperation[]; lastSyncAt?: number;
+  pending: PendingOperation[]; lastSyncAt?: number; overviewSummary: OverviewSummary | null;
 };
 
 function subscribeConnection(onChange: () => void) {
@@ -102,7 +105,7 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
     if (!productId || !locationId) continue;
     const onHand = String(row.data.onHand || '0'), reserved = String(row.data.reserved || '0'), allocated = String(row.data.offlineAllocated || '0');
     const available = Math.max(0, Number(onHand) - Number(reserved) - Number(allocated)).toFixed(3);
-    balances[`${productId}|${locationId}`] = { onHand, available, unitCost: String(row.data.weightedAverageCost || '0.00') };
+    balances[`${productId}|${locationId}`] = { onHand, available, unitCost: String(row.data.weightedAverageCost || '0.00'), value: String(row.data.stockValue || '0.00') };
     availableStock[`${productId}|${locationId}`] = available;
   }
   const products = (byCollection.get('products') || []).filter(row => row.data.active !== false).map(({ data, serverRevision }) => {
@@ -112,7 +115,7 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
       id: String(data.id || ''), name: String(data.name || ''), sku: String(data.sku || ''), ...(data.barcode ? { barcode: String(data.barcode) } : {}),
       category: String(data.category || 'Uncategorized'), type: String(data.type || 'equipment'), unitId, unitName: unit?.name || unitId || 'unit',
       retailPrice: String(data.retailPrice || '0.00'), ...(data.wholesalePrice ? { wholesalePrice: String(data.wholesalePrice) } : {}),
-      trackStock: data.trackStock !== false, available: shopBalance?.available || '0.000', latestCost: String(data.cost || '0.00'), precision: unit?.precision || 3, pendingSync: serverRevision === 0
+      trackStock: data.trackStock !== false, minimumStock: Number(data.minimumStock || 0), available: shopBalance?.available || '0.000', latestCost: String(data.cost || '0.00'), precision: unit?.precision || 3, pendingSync: serverRevision === 0
     };
   }).filter(product => product.id && product.name).sort((left, right) => left.name.localeCompare(right.name));
   const customerBalanceMap = new Map((byCollection.get('customer_balances') || []).map(row => [String(row.data.customerId || ''), { balance: String(row.data.balance || '0.00'), advance: String(row.data.advance || '0.00') }]));
@@ -128,6 +131,14 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
     database.outbox.where('createdByUserId').equals(profile.id).toArray(),
     database.metadata.get(`sync:${profile.id}:pull-cursor`)
   ]);
+  let overviewSummary: OverviewSummary | null = null;
+  const cachedOverview = await database.metadata.get(`dashboard-overview:${profile.id}`);
+  if (cachedOverview?.value && typeof cachedOverview.value === 'object' && 'iv' in cachedOverview.value && 'ciphertext' in cachedOverview.value) {
+    try {
+      const envelope = await decryptPayload<{ role: string; summary: OverviewSummary }>(cachedOverview.value as { iv: string; ciphertext: string });
+      if (envelope.role === profile.role && envelope.summary?.generatedAt) overviewSummary = envelope.summary;
+    } catch { /* ignore an unavailable or invalid encrypted summary */ }
+  }
   const isActive = (data: DataRow) => data.status !== 'inactive' && data.deleted !== true;
   return {
     products, customers, suppliers, units, categories,
@@ -142,7 +153,7 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
     businessName: String(business.name || 'Blue Water Aquarium'), businessRevision: Number(business.revision || 0),
     businessSettings: business.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings,
     defaultLowStockLevel: business.settings ? readBusinessSettings(business.settings).defaultLowStockLevel : defaultBusinessSettings.defaultLowStockLevel,
-    pending: pending.sort((left, right) => left.createdAt - right.createdAt), lastSyncAt: lastSync?.updatedAt
+    pending: pending.sort((left, right) => left.createdAt - right.createdAt), lastSyncAt: lastSync?.updatedAt, overviewSummary
   };
 }
 
@@ -196,39 +207,39 @@ export function OfflineWorkspace() {
     finally { setBusy(false); }
   }
 
-  const nav = useMemo(() => {
-    if (!profile) return [] as ModuleKey[];
-    return (['overview', 'sales', 'catalogue', 'customers', 'purchasing', 'inventory', 'farm', 'service', 'payments', 'sync', 'settings'] as ModuleKey[]).filter(key => {
-      if (key === 'overview' || key === 'sync') return true;
-      if (key === 'sales') return hasPermission(profile.role, 'sales.create');
-      if (key === 'catalogue') return hasPermission(profile.role, 'products.read');
-      if (key === 'customers') return hasPermission(profile.role, 'customers.read');
-      if (key === 'purchasing') return hasPermission(profile.role, 'purchases.manage');
-      if (key === 'inventory') return hasPermission(profile.role, 'inventory.read');
-      if (key === 'farm') return hasPermission(profile.role, 'farm.manage');
-      if (key === 'service') return hasPermission(profile.role, 'service.manage');
-      if (key === 'settings') return hasPermission(profile.role, 'settings.manage');
-      return hasPermission(profile.role, 'customers.payment') || hasPermission(profile.role, 'suppliers.payment');
-    });
-  }, [profile]);
-
   if (!profile) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>{error || 'Preparing your workspace…'}</p><section className="erp-offline-first-use"><b>Automatic offline access</b><span>Sign in once while connected. This browser will then open your encrypted workspace automatically during connection loss. There is no separate offline password.</span><Link href="/login">Go to sign in</Link></section></main>;
 
   if (!workspace) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>{error || 'Opening your encrypted workspace…'}</p>{error && <section className="erp-offline-first-use"><span>Your local cache could not be opened. Reconnect, then sign in normally to rebuild this device’s workspace.</span><Link href="/login">Go to sign in</Link></section>}</main>;
 
-  const isPendingProduct = workspace.products.filter(product => product.pendingSync).length;
   const productForm = hasPermission(profile.role, 'products.manage') ? <ProductForm categories={workspace.categories} units={workspace.units} suppliers={workspace.suppliers} userId={profile.id} defaultLowStockLevel={workspace.defaultLowStockLevel}/> : null;
   const customerForm = hasPermission(profile.role, 'customers.manage') ? <CustomerForm userId={profile.id}/> : null;
   const paymentParties = (kind: 'customer' | 'supplier') => kind === 'customer' ? workspace.customers.map(customer => ({ id: customer.id, name: customer.name, balance: customer.balance })) : workspace.suppliers.map(supplier => ({ id: supplier.id, name: supplier.name, balance: supplier.balance }));
   const purchaseProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, latestCost: product.latestCost }));
   const adjustmentProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, precision: product.precision }));
   const serviceProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, unitCost: product.latestCost, precision: product.precision }));
-  const lastSyncText = workspace.lastSyncAt ? new Date(workspace.lastSyncAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : 'No cloud sync recorded on this device';
-
-  const moduleHref: Partial<Record<ModuleKey, string>> = { overview: '/dashboard', sales: '/dashboard/pos', catalogue: '/dashboard/products', customers: '/dashboard/customers', purchasing: '/dashboard/purchases', inventory: '/dashboard/inventory', farm: '/dashboard/farm', service: '/dashboard/service', payments: '/dashboard/payments', sync: '/dashboard/sync', settings: '/dashboard/settings' };
+  const availableStockByProduct = new Map<string, Decimal>();
+  for (const [key, balance] of Object.entries(workspace.balances)) {
+    const productId = key.split('|')[0];
+    availableStockByProduct.set(productId, (availableStockByProduct.get(productId) || new Decimal(0)).plus(balance.available));
+  }
+  const trackedProducts = workspace.products.filter(product => product.trackStock);
+  const offlineReferenceTime = workspace.overviewSummary ? new Date(workspace.overviewSummary.generatedAt).getTime() : workspace.lastSyncAt || 0;
+  const offlineFacts: OverviewFactsOffline = {
+    products: workspace.products.length, customers: workspace.customers.length, suppliers: workspace.suppliers.length,
+    stockValue: hasPermission(profile.role, 'accounting.read') ? Object.values(workspace.balances).reduce((sum, balance) => sum.plus(balance.value), new Decimal(0)).toFixed(2) : null,
+    lowStock: trackedProducts.filter(product => product.minimumStock > 0 && (availableStockByProduct.get(product.id) || new Decimal(0)).lte(product.minimumStock)).length,
+    outOfStock: trackedProducts.filter(product => (availableStockByProduct.get(product.id) || new Decimal(0)).lte(0)).length,
+    activeTanks: workspace.tanks.filter(tank => tank.status === 'active').length,
+    liveFish: workspace.tanks.filter(tank => tank.status === 'active').reduce((sum, tank) => sum + Number(tank.currentFishCount || 0), 0),
+    openJobs: workspace.serviceJobs.filter(job => !['completed', 'cancelled'].includes(String(job.status))).length,
+    overdueJobs: workspace.serviceJobs.filter(job => !['completed', 'cancelled'].includes(String(job.status)) && job.scheduledAt && new Date(String(job.scheduledAt)).getTime() < offlineReferenceTime).length,
+    pendingOperations: workspace.pending.filter(operation => operation.status === 'pending' || operation.status === 'syncing').length,
+    conflictOperations: workspace.pending.filter(operation => operation.status === 'conflict' || operation.status === 'rejected').length,
+    lastSyncAt: workspace.lastSyncAt || null
+  };
   return <DashboardFrame user={profile} offlineMode selectedHref={selectedHref} onOfflineNavigate={selectOfflineRoute} business={{ name: workspace.businessName, settings: workspace.businessSettings }}>
-      <section className="erp-offline-content"><header className="erp-offline-page-head"><div><p className="eyebrow">BUSINESS WORKSPACE</p><h1>{moduleMeta[activeModule].title}</h1><p>{online ? 'Changes sync automatically while connected.' : 'Transactions are encrypted on this device and sync when connection returns.'}</p></div><div className="erp-offline-page-actions"><button type="button" className="outline-button" onClick={() => selectOfflineRoute('/dashboard/sync')}><RefreshCw size={14}/>Queue · {workspace.pending.length}</button><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : 'Sync now'}</button></div></header>
-        {activeModule === 'overview' && <><div className="erp-offline-summary"><article><span>Products available</span><b>{workspace.products.length}</b><small>{isPendingProduct ? 'New catalogue items are queued for sync' : 'Cached from your last sync'}</small></article><article><span>Customers available</span><b>{workspace.customers.length}</b><small>Local directory records</small></article><article><span>Pending changes</span><b>{workspace.pending.length}</b><small>{online ? 'Will sync automatically' : 'Waiting for connection'}</small></article></div><section className="form-panel erp-offline-status"><div><p className="eyebrow">LAST CLOUD SYNC</p><b>{lastSyncText}</b></div><span className={online ? 'erp-entry-status-dot' : 'erp-entry-status-dot is-offline'}/></section><div className="erp-offline-shortcuts">{nav.filter(key => key !== 'overview' && key !== 'sync').map(key => { const { Icon, title } = moduleMeta[key]; return <button key={key} type="button" onClick={() => selectOfflineRoute(moduleHref[key] || '/dashboard/payments')}><Icon size={16}/><span>{title}</span></button>; })}</div></>}
+      <section className="erp-offline-content">{activeModule !== 'overview' && <header className="erp-offline-page-head"><div><p className="eyebrow">BUSINESS WORKSPACE</p><h1>{moduleMeta[activeModule].title}</h1><p>{online ? 'Changes sync automatically while connected.' : 'Transactions are encrypted on this device and sync when connection returns.'}</p></div><div className="erp-offline-page-actions"><button type="button" className="outline-button" onClick={() => selectOfflineRoute('/dashboard/sync')}><RefreshCw size={14}/>Queue · {workspace.pending.length}</button><button type="button" className="outline-button" disabled={!online || busy} onClick={() => void syncNow()}><RefreshCw size={14}/>{busy ? 'Syncing…' : 'Sync now'}</button></div></header>}
+        {activeModule === 'overview' && <OverviewDashboard initialSummary={workspace.overviewSummary} userId={profile.id} role={profile.role} currency={workspace.businessSettings.currencySymbol} offline offlineFacts={offlineFacts} onOfflineNavigate={selectOfflineRoute}/>}
         {activeModule === 'sales' && <PosWorkspace products={[]} customers={[]} units={workspace.units} role={profile.role} cashSession={null} userId={profile.id} canDiscount={hasPermission(profile.role, 'sales.discount')} canCredit={hasPermission(profile.role, 'sales.credit')}/>}
         {activeModule === 'catalogue' && <>{productForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached catalogue</h3><p>Pending products are available to the offline point of sale.</p></div><span>{workspace.products.length} items</span></div><div className="table-wrap"><table><thead><tr><th>PRODUCT</th><th>SKU</th><th>CATEGORY</th><th>PRICE</th><th>STOCK</th></tr></thead><tbody>{workspace.products.map(product => <tr key={product.id}><td><b>{product.name}</b>{product.pendingSync && <small>Pending synchronization</small>}</td><td>{product.sku}</td><td>{product.category}</td><td>LKR {product.retailPrice}</td><td>{product.trackStock ? product.available : 'Non-stock'}</td></tr>)}</tbody></table></div></section></>}
         {activeModule === 'customers' && <>{customerForm}<section className="form-panel erp-offline-record-list"><div className="form-panel-head"><div><h3>Cached customers</h3><p>Customer records are shared with the shop and service desk.</p></div><span>{workspace.customers.length} accounts</span></div><div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>PHONE</th><th>TYPE</th><th>CREDIT LIMIT</th></tr></thead><tbody>{workspace.customers.map(customer => <tr key={customer.id}><td>{customer.name}</td><td>{customer.phone || '—'}</td><td>{customer.type}</td><td>LKR {customer.creditLimit}</td></tr>)}</tbody></table></div></section></>}

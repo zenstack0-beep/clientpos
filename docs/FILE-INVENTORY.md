@@ -930,3 +930,37 @@ The login and public entry pages use the shared ERP palette and layout, and the 
 - `package.json`
 
 The shared record forms now use aligned responsive grids, and narrow screens use the same ERP module set with a compact bottom bar and expandable navigation. Owner settings persist locally in the existing encrypted outbox and sync against the existing `business_config` singleton with revision checks; they configure business identity, uploaded logo/signature/favicon, theme, operational defaults, and printed sales/purchase documents. Invoice views include business details, line items, totals, tenders, signature, and policy text, with paper and feed adjustments applied in print CSS. This delivery adds no MongoDB collection or migration and writes no production data. It does not add license management, attendance, customer-facing display, or full database import/export/demo-data actions because those workflows do not exist in this application slice. The production build, typecheck, lint, and unit suite passed; browser/device and printer-specific acceptance remain for the target devices.
+
+
+## Stakeholder overview dashboard
+
+### Added
+
+- `app/api/dashboard/overview/route.ts`
+- `app/dashboard/overview/overview-dashboard.tsx`
+- `app/dashboard/overview/overview-trend-chart.tsx`
+- `modules/dashboard/date-range.ts`
+- `modules/dashboard/overview.ts`
+- `modules/dashboard/types.ts`
+- `tests/unit/dashboard-date-range.test.ts`
+
+### Updated
+
+- `app/dashboard/page.tsx`
+- `app/dashboard/outbox-sync.tsx`
+- `app/dashboard/farm/page.tsx`
+- `app/dashboard/inventory/page.tsx`
+- `app/dashboard/purchases/page.tsx`
+- `app/dashboard/purchases/purchase-table.tsx`
+- `app/dashboard/purchases/[purchaseId]/page.tsx`
+- `app/dashboard/sales/page.tsx`
+- `app/dashboard/sales/[saleId]/page.tsx`
+- `app/dashboard/service/page.tsx`
+- `app/offline/offline-workspace.tsx`
+- `app/erp-custom.css`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/TESTING.md`
+
+The dashboard aggregates authorized sales, goods received, balances, stock availability/value, farm counts, service workload, and recent activity. It supports date, division and location filters, prior-period comparison, chart and table drill-downs, CSV export, locally saved widget visibility, scheduled refresh, and an encrypted offline snapshot. Financial totals require both reporting and accounting permissions; operational tiles use the caller's module scope. Stock valuations include active tracked products only. Offline totals are explicitly marked as the last cloud snapshot and queued local work is shown separately. No MongoDB schema, index, migration, or business record changed.
