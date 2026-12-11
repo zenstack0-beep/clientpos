@@ -14,6 +14,7 @@ export type OverviewSummary = {
     salesAmount: string;
     shopSalesIncluded: boolean;
     salesCount: number;
+    serviceFinance?: { netInvoiced: string; netPayments: string; outstanding: string; count: number } | null;
     salesByDivision?: Record<string, { amount: string; count: number }>;
     salesDiscounts: string;
     averageInvoice: string;

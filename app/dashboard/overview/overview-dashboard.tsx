@@ -192,10 +192,14 @@ export function OverviewDashboard({
       ['Supplier payables (current)', summary.financial.supplierPayables], ['Supplier advances (current)', summary.financial.supplierAdvances],
       ...(summary.financial.inventoryValue === null ? [] : [['Inventory value (current)', summary.financial.inventoryValue] as [string, string]])
     );
+    if (summary.financial?.serviceFinance) {
+      const service = summary.financial.serviceFinance;
+      rows.push(['Aquarium Service income (net invoiced)', service.netInvoiced], ['Recorded payments net of refunds against those invoices', service.netPayments], ['Outstanding against those invoices', service.outstanding]);
+    }
     rows.push(['Products', summary.operations.productCount ?? 'Not available'], ['Customers', summary.operations.customerCount ?? 'Not available'], ['Suppliers', summary.operations.supplierCount ?? 'Not available'], ['Low stock products', summary.operations.lowStockCount ?? 'Not available'], ['Out of stock products', summary.operations.outOfStockCount ?? 'Not available'], ['Open cash sessions', summary.operations.openCashSessions ?? 'Not available']);
     if (summary.operations.farm) rows.push(['Active tanks / ponds', summary.operations.farm.activeTanks], ['Live fish', summary.operations.farm.liveFish], ['Production batches in period', summary.operations.farm.batches], ['Fish produced in period', summary.operations.farm.produced], ['Mortality events in period', summary.operations.farm.mortalities], ['Mortality count in period', summary.operations.farm.mortalityQuantity]);
     if (summary.operations.service) rows.push(['Open service jobs', summary.operations.service.openJobs], ['Overdue service jobs', summary.operations.service.overdueJobs], ['Upcoming service jobs', summary.operations.service.upcomingJobs]);
-    for (const trend of summary.trends) rows.push([`Shop invoices ${trend.date}`, trend.sales], [`Goods received ${trend.date}`, trend.purchases]);
+    for (const trend of summary.trends) rows.push([`Sales and service invoices ${trend.date}`, trend.sales], [`Goods received ${trend.date}`, trend.purchases]);
     for (const product of summary.topProducts) rows.push([`Top product: ${product.name} · quantity`, product.quantity], [`Top product: ${product.name} · sales`, product.sales]);
     for (const item of summary.activity) rows.push([`Activity: ${item.reference} · ${item.occurredAt}`, item.amount ?? item.summary]);
     const file = new Blob([rows.map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -264,6 +268,11 @@ export function OverviewDashboard({
         {financial ? <>
           <div className="bw-overview-kpis">
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Sales and service invoices</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
+            {financial.serviceFinance && <Drill href={drillUrl('/dashboard/sales', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
+              <span>Aquarium Service income</span><b>{moneyText(financial.serviceFinance.netInvoiced)}</b>
+              <small>{textNumber(financial.serviceFinance.count)} invoices in range · net of returns</small>
+              <em>Recorded payments {moneyText(financial.serviceFinance.netPayments)} · Due {moneyText(financial.serviceFinance.outstanding)}</em>
+            </Drill>}
             <Drill href={purchaseHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Goods received</span><b>{moneyText(financial.purchaseAmount)}</b><small>{textNumber(financial.purchaseCount)} supplier receipts · inventory additions</small><em>{percentLabel(percentage(financial.purchaseAmount, financial.previous.purchaseAmount))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Average invoice</span><b>{financial.shopSalesIncluded ? moneyText(financial.averageInvoice) : '—'}</b><small>Posted invoice value per transaction</small><em>{percentLabel(percentage(financial.salesCount ? Number(financial.salesAmount) / financial.salesCount : 0, financial.previous.salesCount ? Number(financial.previous.salesAmount) / financial.previous.salesCount : 0))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Invoice discounts</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesDiscounts) : '—'}</b><small>Invoice and line discounts recorded</small><em>{textNumber(financial.salesCount)} invoices in current period</em></Drill>
@@ -271,7 +280,7 @@ export function OverviewDashboard({
             <Drill href="/dashboard/suppliers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Supplier payables</span><b>{moneyText(financial.supplierPayables)}</b><small>Current shared supplier balance</small><em>Point-in-time · all divisions</em></Drill>
           </div>
           {financial.inventoryValue !== null && <div className="bw-overview-finance-strip"><span>Customer advances <b>{moneyText(financial.customerAdvances)}</b></span><span>Supplier advances <b>{moneyText(financial.supplierAdvances)}</b></span><span>Inventory value <b>{moneyText(financial.inventoryValue)}</b></span></div>}
-          <p className="bw-overview-disclosure">Figures use posted records. Shop invoice totals are before returns; purchases are goods received, not expenses. The current system does not provide a consolidated profit-and-loss, cash-flow, receivable aging, farm sales, or service billing report.</p>
+          <p className="bw-overview-disclosure">Combined invoice totals are before returns. Service income is net of returns, and recorded payments and balances are for the service invoices in the selected dates. Card and bank amounts are not independently verified. Purchase totals show goods received, not expenses.</p>
         </> : <div className="bw-overview-restricted"><Wallet size={18}/><div><b>Financial totals are restricted for this role</b><span>Open operational information is limited to your assigned business permissions.</span></div></div>}
       </>, 'span-12')}
 

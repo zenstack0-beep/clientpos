@@ -25,6 +25,31 @@ function zeroPeriod() {
   return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', purchaseAmount: '0.00', purchaseCount: 0, salesByDivision: {} as Record<string, { amount: string; count: number }>, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
 }
 
+async function readServiceFinancialSnapshot(database: Db, match: Document) {
+  const [totals] = await database.collection('sales').aggregate([
+    { $match: { ...match, divisionId: 'aquarium-service', serviceJobId: { $exists: true } } },
+    { $lookup: { from: 'payment_allocations', localField: 'id', foreignField: 'saleId', pipeline: [
+      { $group: { _id: null, received: { $sum: { $cond: [{ $eq: ['$sourceType', 'sale-return-credit'] }, 0, '$amount'] } }, applied: { $sum: '$amount' } } }
+    ], as: 'allocations' } },
+    { $lookup: { from: 'sale_returns', localField: 'id', foreignField: 'saleId', pipeline: [
+      { $group: { _id: null, creditsAndRefunds: { $sum: '$refundAmount' }, refunds: { $sum: { $cond: [{ $eq: ['$refundMethod', 'customer_credit'] }, 0, '$refundAmount'] } } } }
+    ], as: 'returns' } },
+    { $set: { allocation: { $first: '$allocations' }, returned: { $first: '$returns' } } },
+    { $group: {
+      _id: null, count: { $sum: 1 },
+      netInvoiced: { $sum: { $subtract: ['$totalAmount', { $ifNull: ['$returned.creditsAndRefunds', 0] }] } },
+      netPayments: { $sum: { $subtract: [
+        { $add: [{ $ifNull: ['$paidAmount', 0] }, { $ifNull: ['$allocation.received', 0] }] }, { $ifNull: ['$returned.refunds', 0] }
+      ] } },
+      outstanding: { $sum: { $max: [0, { $subtract: [{ $ifNull: ['$dueAmount', 0] }, { $ifNull: ['$allocation.applied', 0] }] }] } }
+    } }
+  ], { maxTimeMS: 7_000 }).toArray();
+  return {
+    netInvoiced: money(new Decimal(amount(totals?.netInvoiced))), netPayments: money(new Decimal(amount(totals?.netPayments))),
+    outstanding: money(new Decimal(amount(totals?.outstanding))), count: Number(totals?.count || 0)
+  };
+}
+
 async function readPeriod(database: Db, period: { start: Date; endExclusive: Date }, divisionIds: string[], locationId: string, user: OverviewUser, financial: boolean, ownSales: boolean, includeDetails = true) {
   const result = zeroPeriod();
   if (!financial) return result;
@@ -180,11 +205,15 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     ...serviceActivity.map(row => ({ id: `service:${String(row.id)}`, kind: 'service' as const, reference: String(row.jobNumber || 'Service job'), summary: `${String(row.serviceType || 'Service')} · ${String(row.status || 'pending').replaceAll('_', ' ')}`, divisionId: 'aquarium-service', employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: null, occurredAt: iso(row.createdAt), href: '/dashboard/service' }))
   ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 12);
 
+  const serviceFinance = financial && selectedSalesDivisions.includes('aquarium-service')
+    ? await readServiceFinancialSnapshot(database, { occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive },
+        ...(locationFilter ? { locationId: locationFilter } : {}), ...(ownSales ? { createdByUserId: user.id } : {}) }) : null;
   const financialSummary = financial ? {
     salesAmount: current.salesAmount,
     shopSalesIncluded: selectedSalesDivisions.length > 0,
     salesCount: current.salesCount,
     salesByDivision: current.salesByDivision,
+    serviceFinance,
     salesDiscounts: current.salesDiscounts,
     averageInvoice: current.averageInvoice,
     purchaseAmount: current.purchaseAmount,
