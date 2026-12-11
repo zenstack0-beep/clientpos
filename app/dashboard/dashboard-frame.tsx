@@ -24,7 +24,7 @@ export function DashboardFrame({ user, children }: { user: WorkspaceUser; childr
     <div className="erp-main-column">
       <header className="erp-toolbar">
         <div className="erp-workspace-label"><b>Blue Water Aquarium</b><span>Business workspace</span></div>
-        <div className="erp-toolbar-tools"><ConnectionStatus /><span className="erp-toolbar-divider" aria-hidden="true" /><span className="erp-timezone">LKR <i /> Asia/Colombo</span><span className="erp-mobile-user">{user.name}</span><span className="erp-mobile-logout"><LogoutButton /></span></div>
+        <div className="erp-toolbar-tools"><ConnectionStatus /><Link className="erp-offline-link" href="/offline">Offline workspace</Link><span className="erp-toolbar-divider" aria-hidden="true" /><span className="erp-timezone">LKR <i /> Asia/Colombo</span><span className="erp-mobile-user">{user.name}</span><span className="erp-mobile-logout"><LogoutButton /></span></div>
       </header>
       <main className="erp-page-slot">{children}</main>
     </div>

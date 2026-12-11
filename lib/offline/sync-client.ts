@@ -8,6 +8,7 @@ import { selectSyncBatch } from './sync-batch';
 type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
 const volatileDeviceIds = new Map<string, string>();
+const registeredDevices = new Map<string, string>();
 
 export function syncDeviceStorageKey(userId: string): string {
   if (!userId) throw new Error('An authenticated user is required for a sync device ID.');
@@ -65,9 +66,12 @@ async function syncBatch(userId: string) {
       body: JSON.stringify({ deviceId, operations: operations.map(({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload }) => ({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload })) })
     });
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) registeredDevices.delete(userId);
       if (response.status === 403) {
         const body = await response.json().catch(() => ({})) as { error?: string };
         signalDeviceAccess(body.error || 'This device is not authorized to sync. Ask an owner to review device access.');
+      } else if (response.status === 401) {
+        signalDeviceAccess('Sign in online again to synchronize saved changes.');
       }
       throw new Error(response.status === 401 ? 'Sign in again to sync saved changes.' : 'Saved changes could not sync yet.');
     }
@@ -166,7 +170,15 @@ async function pullCloudData(userId: string, role: string): Promise<number> {
     await clearRemoteSyncCache(userId);
     return bootstrapCloudData(userId);
   }
-  if (!response.ok) return 0;
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) registeredDevices.delete(userId);
+    if (response.status === 401) signalDeviceAccess('Sign in online again to synchronize saved changes.');
+    else if (response.status === 403) {
+      const body = await response.json().catch(() => ({})) as { error?: string };
+      signalDeviceAccess(body.error || 'This device is not authorized to sync. Ask an owner to review device access.');
+    }
+    return 0;
+  }
   const page = await response.json() as PullPage;
   if (!page.cursor) throw new Error('Invalid cloud pull cursor.');
   return savePullPage(userId, page);
@@ -174,33 +186,24 @@ async function pullCloudData(userId: string, role: string): Promise<number> {
 
 async function runSync(userId: string, role?: string): Promise<SyncResult> {
   const deviceId = getSyncDeviceId(userId);
-  try {
-    const registration = await fetch('/api/sync/devices/register', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ deviceId, label: getSyncDeviceLabel() })
-    });
-    if (!registration.ok) {
-      if (registration.status === 403 || registration.status === 409) {
-        const body = await registration.json().catch(() => ({})) as { error?: string };
-        signalDeviceAccess(body.error || 'This device cannot sync. Ask an owner to review device access.');
+  if (registeredDevices.get(userId) !== deviceId) {
+    try {
+      const registration = await fetch('/api/sync/devices/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ deviceId, label: getSyncDeviceLabel() })
+      });
+      if (!registration.ok) {
+        if (registration.status === 401) signalDeviceAccess('Sign in online again to synchronize saved changes.');
+        else if (registration.status === 403 || registration.status === 409) {
+          const body = await registration.json().catch(() => ({})) as { error?: string };
+          signalDeviceAccess(body.error || 'This device cannot sync. Ask an owner to review device access.');
+        }
+        return emptyResult();
       }
-      return emptyResult();
-    }
-    signalDeviceAccess(null);
-  } catch { return emptyResult(); }
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 3_000);
-  try {
-    const health = await fetch('/api/sync/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal, body: JSON.stringify({ deviceId }) });
-    if (!health.ok) {
-      if (health.status === 403) {
-        const body = await health.json().catch(() => ({})) as { error?: string };
-        signalDeviceAccess(body.error || 'This device is not authorized to sync. Ask an owner to review device access.');
-      }
-      return emptyResult();
-    }
-  } catch { return emptyResult(); }
-  finally { window.clearTimeout(timeout); }
+      registeredDevices.set(userId, deviceId);
+      signalDeviceAccess(null);
+    } catch { return emptyResult(); }
+  }
   if (role) await prepareUserSync(userId, role);
   const pushed = await syncBatch(userId);
   let pulled = 0;
@@ -213,6 +216,7 @@ async function runSync(userId: string, role?: string): Promise<SyncResult> {
 
 export function syncPendingOperations(userId: string, role?: string): Promise<SyncResult> {
   if (!userId) return Promise.resolve(emptyResult());
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return Promise.resolve(emptyResult());
   const key = userId;
   const existing = currentSync.get(key);
   if (existing) return existing;

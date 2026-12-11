@@ -4,6 +4,10 @@
 
 No Blue Water Vercel deployment or production database write has occurred. The existing Vercel production deployment and legacy database settings have not been changed. The old application files were removed from the working tree after source backups were verified.
 
+## ERP/offline workspace refresh
+
+This application-only change adds an offline profile verifier and continues using the existing IndexedDB tables; it does not change MongoDB schema or business records. Rolling the web code back leaves encrypted pending operations and cached business entities untouched. The service worker may replace its public shell and static-asset cache on activation, but does not clear IndexedDB. Do not clear browser storage to roll back. No Atlas backup was taken for this source-only change because no database was connected or written. Before any production release, follow [BACKUP-RECOVERY.md](BACKUP-RECOVERY.md) and verify a restorable customer-owned Atlas backup; no deployment was made here.
+
 ## Purchase cash-session linkage
 
 The current purchasing cash-session change is additive and has no database migration. It writes optional `cashSessionId` metadata to new purchases/returns and increments existing session aggregates in the same transaction as each receipt/refund. Rolling back application code does not remove those records or reverse the aggregates; keep the records and expected-cash history intact. Before any production release, verify a restorable database backup and reconcile session totals against immutable purchase and return records. Do not manually decrement a session aggregate as a rollback step.

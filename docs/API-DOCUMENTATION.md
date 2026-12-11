@@ -53,7 +53,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 | POST | `/api/sync/devices/register` | Signed-in session | Register or refresh the current user-bound browser device before sync |
 | POST | `/api/sync/bootstrap` | Authenticated, per-collection read permission | Read authorized initial data in 50-record pages and receive signed bootstrap/pull cursors |
 | POST | `/api/sync/pull` | Authenticated, current role/device-bound cursor | Resume authorized insert/update/replace changes from a MongoDB change stream |
-| POST | `/api/sync/status` | Authenticated active device | Read the current user's acknowledgement/conflict counts and readable collection list |
+| POST | `/api/sync/status` | Authenticated active device | Read the current user's acknowledgement/conflict counts and readable collection list for diagnostics; the foreground sync client does not poll this endpoint |
 | POST | `/api/sync/conflicts` | Authenticated active device | Read only the current user's saved rejection/conflict summaries |
 
 Product CSV uploads are parsed in the browser from a downloadable template. An accepted subset of valid rows is queued as one encrypted `product.import` command; the server revalidates the entire batch and inserts all accepted products plus the completed audit record in one transaction. A code collision at synchronization rejects the whole batch. Invalid rows can be skipped only after their line-level reasons are shown to the user. Files are limited to 1 MB and 100 product rows.

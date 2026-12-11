@@ -38,6 +38,31 @@ export async function pendingOperations(userId: string, limit = 100): Promise<Hy
   return Promise.all(rows.map(async ({ encryptedPayload, ...operation }) => ({ ...operation, payload: await decryptPayload(encryptedPayload) })));
 }
 
+export async function retryPendingOperationsNow(userId: string): Promise<number> {
+  if (!userId) return 0;
+  await prepareLocalData(userId);
+  const database = getLocalDatabase();
+  const [pending, syncing] = await Promise.all([
+    database.outbox.where('[createdByUserId+status]').equals([userId, 'pending']).toArray(),
+    database.outbox.where('[createdByUserId+status]').equals([userId, 'syncing']).toArray()
+  ]);
+  const now = Date.now();
+  const staleSyncing = syncing.filter(operation => !operation.syncStartedAt || now - operation.syncStartedAt > 120_000);
+  const staleIds = new Set(staleSyncing.map(operation => operation.operationId));
+  await database.transaction('rw', database.outbox, async () => {
+    for (const operation of [...pending, ...staleSyncing]) {
+      const current = await database.outbox.get(operation.operationId);
+      if (!current || current.createdByUserId !== userId) continue;
+      if (current.status === 'pending') {
+        await database.outbox.update(operation.operationId, { nextAttemptAt: undefined, lastError: undefined });
+      } else if (current.status === 'syncing' && staleIds.has(current.operationId)) {
+        await database.outbox.update(operation.operationId, { status: 'pending', syncStartedAt: undefined, nextAttemptAt: undefined, lastError: undefined });
+      }
+    }
+  });
+  return pending.length + staleSyncing.length;
+}
+
 export async function unresolvedCashSessionOperations(userId: string, sessionId: string): Promise<Array<{ operationId: string; kind: PendingOperation['kind']; status: PendingOperation['status'] }>> {
   await prepareLocalData(userId);
   const database = getLocalDatabase();

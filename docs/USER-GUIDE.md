@@ -8,6 +8,8 @@ The signed-in workspace uses a shared module menu grouped by sales, inventory an
 
 For a clean database, an administrator can configure `BW_INITIAL_ADMIN_USERNAME` and `BW_INITIAL_ADMIN_PASSWORD` in the server environment, then sign in with those credentials at `/login`; the first matching login creates the owner and workspace once. Alternatively, complete `/setup` with the temporary setup token and owner-selected password. Existing workspace data and account passwords are never changed by either setup path. Staff sign in at `/login`. There is no public default password or password reset flow.
 
+After a successful online sign-in, this browser saves an encrypted offline workspace and a salted password verifier in IndexedDB; it never saves the account password. If the device has been signed in before, use **Offline workspace** from the toolbar or open `/offline`, then enter the same username and password. Browsers that have not signed in since offline access was introduced need one online sign-in first.
+
 Owners can create staff accounts at **Staff access**, assign a built-in role, and disable or re-enable accounts. Changing a role or status revokes the account's current sessions. At least one active owner must remain; another owner must change the current owner's account.
 
 ## Product catalogue maintenance
@@ -40,4 +42,6 @@ Owners and managers can open **Locations** to save multiple service sites under 
 
 ## Offline behavior
 
-If a business form was already opened while online, selected commands can be saved encrypted on that device while connectivity is lost. This includes product edits, non-cash sale returns, farm tank creation, fish-farm batch/mortality events, service job create/update commands, and service material issues; they remain pending server validation. Farm tank status changes and cash refunds need a live connection. The system does not reserve shared stock or customer credit for an offline device. Reloading or reopening the dashboard offline is not supported yet. See the [offline capability matrix](OFFLINE-CAPABILITY-MATRIX.md) for each operation's current behavior.
+The offline workspace reopens after a lost connection and offers cached POS/catalogue/customer data plus supported product/customer creation, purchasing, inventory adjustments/transfers, payments, farm and service workflows. Newly created products are merged into the POS immediately and show **Pending sync** until the server accepts them. Changes are encrypted on the device and appear in **Synchronization**; on reconnect, retries resume automatically and the **Sync now** button is available while online.
+
+Offline transactions still need server validation. The cloud rechecks the user's current permissions, prices, stock, credit, cash-session state and accounting rules. Offline sales do not reserve stock or credit across devices, so a sale can remain in review if another device changed the stock before it syncs. Cash transactions need a valid open register session; card/bank declarations are unverified. Reports, statements, cash-session administration, staff/device administration, setup and saved service-site/contract administration still require a connection. See the [offline capability matrix](OFFLINE-CAPABILITY-MATRIX.md) for limits by operation.

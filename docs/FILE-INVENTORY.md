@@ -850,3 +850,39 @@ The Products table retains its visible-row export for offline and pending local 
 - `tests/unit/offline.test.ts`
 
 Product managers can download a template and preview UTF-8 CSV imports up to 1 MB and 100 products. The preview shows field/configuration errors, in-file repeated SKU/barcode values, cached duplicates, and server duplicates while online. Valid unique rows are saved locally as one encrypted operation; invalid row numbers and reasons are retained. Sync revalidates the full accepted subset and inserts every product plus a completed audit record in a MongoDB transaction. A server conflict writes none of the products. Audit rows retain the source filename/hash, actor/time, accepted row-to-product IDs, and skipped-line reasons; the UI shows the latest 10 completed imports. Migration 0024 adds only lookup indexes and version history, and existing databases require a verified backup before running `npm run migrate:catalog-imports -- --backup-verified`. No database migration, business-data write, or deployment was run for this slice. MongoDB integration, API, browser, and offline-network acceptance remain open.
+
+## ERP access and offline workbench performance slice
+
+### Updated
+
+- `app/dashboard/dashboard-frame.tsx`
+- `app/dashboard/outbox-sync.tsx`
+- `app/dashboard/pos/page.tsx`
+- `app/dashboard/pos/pos-workspace.tsx`
+- `app/erp.css`
+- `app/login/login-form.tsx`
+- `app/login/page.tsx`
+- `app/offline/page.tsx`
+- `app/page.tsx`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `modules/synchronization/bootstrap.ts`
+- `public/sw.js`
+
+### Added
+
+- `app/offline/offline-workspace.tsx`
+- `lib/offline/offline-auth.ts`
+
+### Documentation updated
+
+- `docs/API-DOCUMENTATION.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/USER-GUIDE.md`
+
+The login and public entry pages now use the shared ERP palette and layout, and the payment form has aligned responsive fields. The static offline shell opens a local-password-unlocked, encrypted workspace and exposes role-filtered cached data and supported command forms. POS merges pending local products and customers. Reconnect clears pending retry delays, and the sync client skips a redundant status call. Bootstrap cursor advancement uses the pre-fetch page limit. This slice changes no MongoDB schema or business data. No Atlas connection or production deployment was made; local browser/offline acceptance remains required.

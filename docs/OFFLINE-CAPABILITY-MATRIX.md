@@ -1,6 +1,6 @@
 # Offline capability matrix
 
-This matrix describes the current implementation, not the full offline scope in the production plan. Offline recording is available only after a user signed in and opened the relevant workspace while online. Reconnection triggers server validation and synchronization. **Pending server validation does not mean a manager approved the operation.** No listed flow reserves stock or customer credit for a disconnected device.
+This matrix describes the current implementation, not the full offline scope in the production plan. After one successful online sign-in per browser, the static `/offline` workspace can reopen and unlock with that account's locally verified password. It offers role-filtered cached POS/catalog/customer records and supported offline transaction forms. Reconnection triggers server validation and synchronization. **Pending server validation does not mean a manager approved the operation.** No listed flow reserves shared stock or customer credit across disconnected devices.
 
 | Operation | Current classification | What is stored locally | Reconnection behavior and limits |
 |---|---|---|---|
@@ -23,14 +23,15 @@ This matrix describes the current implementation, not the full offline scope in 
 | Service month calendar | Online-only | Nothing is queued; scheduled jobs are read from the server | Owners/managers see the service schedule; technicians see only their assigned jobs. Month/day links navigate the read-only view; job edits remain in the service workspace |
 | Supplier creation and directory edits | Online-only in current sync implementation | Nothing is queued | Supplier commands are not accepted by the sync endpoint |
 | Cash refunds, tank status changes, staff/device administration, setup and authentication changes | Online-only | Nothing is queued | These require live authorization and authoritative state |
-| Dashboard reload/login, server-rendered statements and reports | Online-only | Public shell only; private page data is not cached | A previously open workspace can queue supported forms, but reopening the authenticated app offline is unsupported |
+| Offline workspace reopen and local unlock | Available after an online sign-in on that browser | Static public shell, non-extractable local encryption key, encrypted role-filtered projections, encrypted outbox, and a salted password verifier (no password) | Local unlock does not create a server session. Current permissions and business rules are rechecked by the server on sync; offline revocation cannot erase the local cache |
+| Dashboard reports/statements, cash-session administration, setup and staff/device administration | Online-only | Private SSR pages and APIs are never cached | The service worker falls back to the public offline workspace after a failed dashboard navigation; these online-only screens remain unavailable |
 | Photos, attachments, recurring service visits, contract invoice generation, and full farm/service costing | Not implemented | No local attachment or recurring-job repository | Requires future storage, authorization, sync, retry, and retention work |
 
 ## Classification summary
 
-- **Fully supported offline:** none. The app does not support offline login or reopening the private dashboard, and server acceptance is required for authoritative records.
+- **Fully supported offline:** none. The local workspace can reopen and record selected commands, but server acceptance remains required for authoritative records.
 - **Supported offline with stock or credit allocation:** none. The current system does not reserve stock or credit across disconnected devices.
 - **Recorded offline, pending server validation:** the selected catalog, sales, purchasing, payment, inventory, farm, service-job, and service-material commands listed above.
 - **Online-only for security or authoritative validation:** the operations listed above, plus reports and unsupported commands.
 
-The encrypted browser outbox can retain unresolved commands and show sync errors, but the product does not yet provide a complete manager conflict-resolution workflow, durable recovery export, device-to-device visibility, strict multi-collection snapshot, or generalized physical-delete tombstones. See [offline architecture](OFFLINE-ARCHITECTURE.md) and [synchronization protocol](SYNCHRONIZATION-PROTOCOL.md).
+The encrypted browser outbox can retain unresolved commands and show sync errors; reconnect clears retry delays for pending commands and pushes them in creation order. The product does not yet provide a complete manager conflict-resolution workflow, durable recovery export, device-to-device visibility, strict multi-collection snapshot, or generalized physical-delete tombstones. See [offline architecture](OFFLINE-ARCHITECTURE.md) and [synchronization protocol](SYNCHRONIZATION-PROTOCOL.md).

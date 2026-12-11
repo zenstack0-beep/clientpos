@@ -22,15 +22,16 @@ export async function bootstrapPage(database: Db, reader: SyncReader, cursor: Bo
 
   while (collectionIndex < plan.length && entities.length < pageSize) {
     const policy = plan[collectionIndex];
+    const remaining = pageSize - entities.length;
     const filter = { ...(policy.filter || {}), ...(lastId === undefined ? {} : { _id: { $gt: lastId } }) };
-    const rows = await database.collection(policy.collection).find(filter as never).sort({ _id: 1 }).limit(pageSize - entities.length).toArray();
+    const rows = await database.collection(policy.collection).find(filter as never).sort({ _id: 1 }).limit(remaining).toArray();
     for (const document of rows) {
       lastId = document._id;
       const entity = projectSyncEntity(policy, document, reader, watermarkRevision);
       if (entity) entities.push(entity);
       if (entities.length >= pageSize) break;
     }
-    if (rows.length < pageSize - entities.length || rows.length === 0) {
+    if (rows.length < remaining || rows.length === 0) {
       collectionIndex++;
       lastId = undefined;
     }
