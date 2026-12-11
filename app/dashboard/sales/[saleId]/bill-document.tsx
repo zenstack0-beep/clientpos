@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import Image from 'next/image';
 import type { CSSProperties } from 'react';
 import type { BusinessSettings } from '@/lib/settings/business-settings';
-import { billPaperLayout, type BillFormat } from './bill-format';
+import { billPaperLayout, billPrintPageCss, type BillFormat } from './bill-format';
 import styles from './bill-document.module.css';
 
 type BillItem = { name: string; sku: string; quantity: string; unitPrice: string; discountAmount: string; netAmount: string };
@@ -20,21 +20,24 @@ const readable = (value: string) => value.replaceAll('_', ' ').replace(/^./, fir
 
 export function BillDocument({ format, businessName, settings, division, invoiceNumber, date, customer, site, jobNumber, status, paymentUnverified, items, subtotal, invoiceDiscount, total, paidAtIssue, outstanding, payments, returns, notes, preview = false }: Props) {
   const receipt = format === 'receipt';
-  const { size, width, padding } = billPaperLayout(format, settings);
+  const layout = billPaperLayout(format, settings);
   const money = (value: string) => `${settings.currencySymbol} ${amount(value)}`;
   const combinedDiscount = items.reduce((sum, item) => sum.plus(item.discountAmount), new Decimal(0));
   const itemDiscount = Decimal.max(0, combinedDiscount.minus(invoiceDiscount));
   const itemsSubtotal = new Decimal(subtotal).plus(itemDiscount).toFixed(2);
   const style = {
-    '--bill-width': width, '--bill-padding': padding, '--bill-accent': settings.themeColor, '--bill-print-scale': `${settings.textSize}%`,
-    '--bill-offset-x': `${settings.shiftRight}mm`, '--bill-offset-y': `${settings.shiftDown}mm`,
-    '--bill-top': `${settings.extraTop}mm`, '--bill-bottom': `${settings.extraBottom}mm`, '--bill-center': settings.autoCenter ? 'auto' : '0'
+    '--bill-width': layout.previewWidth, '--bill-padding': layout.padding, '--bill-accent': settings.themeColor,
+    '--bill-print-max': layout.maxWidth, '--bill-print-scale': layout.scale, '--bill-type-scale': layout.textFactor,
+    '--bill-offset-x': `${layout.offsetX}mm`, '--bill-offset-y': `${layout.offsetY}mm`,
+    '--bill-offset-reserve': `${Math.abs(layout.offsetX) * 2}mm`,
+    '--bill-offset-top': `${Math.max(layout.offsetY, 0)}mm`, '--bill-offset-bottom': `${Math.max(-layout.offsetY, 0)}mm`,
+    '--bill-top': `${layout.top}mm`, '--bill-bottom': `${layout.bottom}mm`, '--bill-center': layout.center ? 'auto' : '0'
   } as CSSProperties;
   const contacts = [settings.phone, settings.additionalPhone, settings.email].filter(Boolean);
 
   return <>
-    {!preview && size && <style media="print">{`@page bluewater-invoice { size: ${size}; margin: 10mm; }`}</style>}
-    <article className={`${preview ? "" : "invoice-paper"} ${styles.bill} ${receipt ? styles.receipt : styles.invoice}`} data-bill-format={format} style={style} aria-label={receipt ? 'Sale receipt' : 'Invoice'}>
+    {!preview && <style media="print">{billPrintPageCss(layout)}</style>}
+    <article className={`${preview ? "" : "invoice-paper"} ${styles.bill} ${receipt ? styles.receipt : styles.invoice}`} data-bill-format={format} data-print-alignment={layout.alignment} style={style} aria-label={receipt ? 'Sale receipt' : 'Invoice'}>
       <header className={styles.header}>
         <div className={styles.brand}>
           {settings.logoDataUrl && <Image className={styles.logo} src={settings.logoDataUrl} alt="" width={260} height={140} unoptimized/>}

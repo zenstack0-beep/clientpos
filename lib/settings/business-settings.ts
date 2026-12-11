@@ -23,6 +23,8 @@ export const businessSettingsSchema = z.object({
   invoiceType: z.enum(['business', 'thermal']),
   paperWidth: z.enum(['auto', '80mm', '58mm', 'custom', 'a4', 'letter']),
   customRollWidth: z.number().min(40).max(216),
+  printAlignment: z.enum(['auto', 'manual']).optional(),
+  printScale: z.number().min(65).max(135).optional(),
   printPadding: z.number().min(0).max(30),
   textSize: z.number().min(60).max(160),
   shiftRight: z.number().min(-30).max(30),

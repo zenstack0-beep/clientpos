@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultBusinessSettings } from '@/lib/settings/business-settings';
+import { businessSettingsCommandSchema, defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 import { BillDocument } from '@/app/dashboard/sales/[saleId]/bill-document';
-import { billPaperLayout, resolveBillFormat } from '@/app/dashboard/sales/[saleId]/bill-format';
+import { billPaperLayout, billPrintPageCss, resolveBillFormat } from '@/app/dashboard/sales/[saleId]/bill-format';
 import SaleInvoicePage from '@/app/dashboard/sales/[saleId]/page';
 
 const test = vi.hoisted(() => ({
@@ -29,14 +29,21 @@ vi.mock('@/lib/auth/current-user', () => ({
 }));
 
 describe('professional bill formats', () => {
-  it('uses the saved business bill type and preserves standard paper options', () => {
+  it('keeps the document type independent from the selected printer paper', () => {
     expect(resolveBillFormat('thermal')).toBe('receipt');
     expect(resolveBillFormat('business')).toBe('invoice');
-    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: '58mm' })).toMatchObject({ width: '58mm', size: null });
-    expect(billPaperLayout('invoice', { ...defaultBusinessSettings, paperWidth: '58mm' })).toMatchObject({ width: '210mm', size: 'A4' });
-    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: 'letter' }).width).toBe('80mm');
-    expect(billPaperLayout('invoice', { ...defaultBusinessSettings, paperWidth: 'letter' }).size).toBe('A4');
-    expect(billPaperLayout('receipt', { ...defaultBusinessSettings, paperWidth: 'custom', customRollWidth: 72 }).width).toBe('72mm');
+    const auto = { ...defaultBusinessSettings, printAlignment: 'auto' as const, shiftRight: 9, textSize: 150, printScale: 120, autoCenter: false };
+    expect(billPaperLayout('receipt', auto)).toMatchObject({ alignment: 'auto', size: 'auto', maxWidth: '112mm', offsetX: 0, scale: 1, textFactor: 1, center: true });
+    expect(billPrintPageCss(billPaperLayout('invoice', auto))).toContain('size: auto;');
+  });
+
+  it('preserves legacy calibration and validates and restores new print options', () => {
+    const legacy = { ...defaultBusinessSettings, invoiceType: 'thermal' as const, paperWidth: '58mm' as const };
+    expect(billPaperLayout('receipt', legacy)).toMatchObject({ alignment: 'manual', size: 'auto', maxWidth: '58mm' });
+    const settings = readBusinessSettings({ ...legacy, printAlignment: 'manual', printScale: 125, textSize: 115, shiftRight: -2, shiftDown: 3, extraBottom: 8, paperWidth: 'custom', customRollWidth: 72 });
+    expect(businessSettingsCommandSchema.safeParse({ recordId: 'main', baseRevision: 0, businessName: 'Blue Water', settings }).success).toBe(true);
+    expect(billPaperLayout('receipt', settings)).toMatchObject({ maxWidth: '72mm', scale: 1.25, textFactor: 1.15, offsetX: -2, offsetY: 3, bottom: 8 });
+    expect(billPaperLayout('invoice', settings).size).toBe('A4');
   });
 
   it('picks only the saved settings at the actual sale route and keeps the existing return controls', async () => {

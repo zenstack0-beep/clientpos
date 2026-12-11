@@ -1,16 +1,15 @@
 'use client';
 
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Image from 'next/image';
 import { ImagePlus, Printer, Save, Settings2, Trash2 } from 'lucide-react';
 import { businessSettingsSchema, defaultBusinessSettings, type BusinessSettings } from '@/lib/settings/business-settings';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { BillDocument } from '../sales/[saleId]/bill-document';
-import { billPaperLayout, resolveBillFormat } from '../sales/[saleId]/bill-format';
+import { billPaperLayout, billPrintPageCss, resolveBillFormat, resolvePrintAlignment } from '../sales/[saleId]/bill-format';
 
 type Props = { userId: string; businessName: string; revision: number; settings: BusinessSettings };
 const imageLimit = 300 * 1024;
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 async function readImage(event: ChangeEvent<HTMLInputElement>, setValue: (value: string) => void, setError: (value: string) => void, maxBytes = imageLimit, label = 'image') {
   const file = event.target.files?.[0];
@@ -27,17 +26,38 @@ async function readImage(event: ChangeEvent<HTMLInputElement>, setValue: (value:
   reader.readAsDataURL(file);
 }
 
-export function printTestReceipt(businessName: string, settings: BusinessSettings) {
-  const popup = window.open('', '_blank', 'popup,width=440,height=720');
+function printTestBill(sample: HTMLElement | null, settings: BusinessSettings) {
+  const bill = sample?.querySelector('article[data-bill-format]');
+  if (!bill) return false;
+  const popup = window.open('', '_blank', 'popup,width=760,height=790');
   if (!popup) return false;
-  const width = billPaperLayout(resolveBillFormat(settings.invoiceType), settings).width;
-  const logo = settings.logoDataUrl ? `<img class="logo" src="${settings.logoDataUrl}" alt="">` : '';
-  const company = escapeHtml(businessName);
-  const footer = escapeHtml(settings.receiptFooter || 'Thank you for your business.');
-  const policy = [settings.returnPolicy, settings.warrantyText].filter(Boolean).map(value => `<p>${escapeHtml(value)}</p>`).join('');
-  popup.document.open();
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Print test</title><style>@page{size:auto;margin:0}*{box-sizing:border-box}body{margin:0;padding:${settings.printPadding}mm;font: ${settings.textSize}%/1.4 Arial,sans-serif;color:#182533}main{width:${width};margin:${settings.autoCenter ? '0 auto' : '0'};transform:translate(${settings.shiftRight}mm,${settings.shiftDown}mm);padding-top:${settings.extraTop}mm;padding-bottom:${settings.extraBottom}mm}.logo{display:block;max-width:45mm;max-height:20mm;object-fit:contain;margin:0 auto 3mm}header{text-align:center;border-bottom:1px dashed #89939c;padding-bottom:3mm;margin-bottom:3mm}h1{font-size:1.3em;margin:0}header p,p{margin:2mm 0}table{width:100%;border-collapse:collapse}td{padding:1.5mm 0;vertical-align:top}td:last-child{text-align:right;white-space:nowrap}.total{border-top:1px solid #222;font-weight:bold;padding-top:2mm}footer{text-align:center;border-top:1px dashed #89939c;margin-top:4mm;padding-top:3mm}</style></head><body><main>${logo}<header><h1>${company}</h1>${settings.tagline ? `<p>${escapeHtml(settings.tagline)}</p>` : ''}${settings.phone ? `<p>${escapeHtml(settings.phone)}${settings.additionalPhone ? ` · ${escapeHtml(settings.additionalPhone)}` : ''}</p>` : ''}${settings.address ? `<p>${escapeHtml(settings.address)}</p>` : ''}</header><p>Invoice: TEST-000123</p><p>Date: ${new Date().toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</p><table><tr><td>Sample product · 2 × ${escapeHtml(settings.currencySymbol)} 1,250.00</td><td>${escapeHtml(settings.currencySymbol)} 2,500.00</td></tr><tr class="total"><td>Total</td><td>${escapeHtml(settings.currencySymbol)} 2,500.00</td></tr><tr><td>Paid</td><td>${escapeHtml(settings.currencySymbol)} 2,500.00</td></tr></table>${settings.signatureDataUrl ? `<p style="text-align:right"><img src="${settings.signatureDataUrl}" alt="Authorized signature" style="max-width:38mm;max-height:18mm"></p>` : ''}${policy}<footer>${footer}</footer></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250))</script></body></html>`);
-  popup.document.close();
+  popup.opener = null;
+  const doc = popup.document;
+  doc.title = 'Printer alignment test — not an issued bill';
+  const stylesReady = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(source => {
+    const link = doc.createElement('link');
+    link.rel = 'stylesheet'; link.href = source.href; link.media = source.media;
+    return new Promise<void>(resolve => {
+      link.addEventListener('load', () => resolve(), { once: true });
+      link.addEventListener('error', () => resolve(), { once: true });
+      doc.head.append(link);
+    });
+  });
+  document.head.querySelectorAll('style').forEach(node => doc.head.append(doc.importNode(node, true)));
+  const pageStyles = doc.createElement('style');
+  pageStyles.textContent = billPrintPageCss(billPaperLayout(resolveBillFormat(settings.invoiceType), settings))
+    + '@media print { body { margin: 0; padding: 0; } }';
+  doc.head.append(pageStyles);
+  const slot = doc.createElement('main');
+  slot.className = 'erp-page-slot';
+  const printBill = doc.importNode(bill, true);
+  printBill.classList.add('invoice-paper');
+  slot.append(printBill);
+  doc.body.append(slot);
+  const ready = Promise.all([...stylesReady, ...Array.from(doc.images, img => img.decode().catch(() => undefined))]);
+  void Promise.race([ready, new Promise<void>(resolve => window.setTimeout(resolve, 2500))]).then(() => {
+    if (!popup.closed) { popup.focus(); popup.print(); }
+  });
   return true;
 }
 
@@ -49,6 +69,10 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const update = <K extends keyof BusinessSettings>(key: K, value: BusinessSettings[K]) => setSettings(current => ({ ...current, [key]: value }));
+
+  const sample = useRef<HTMLDivElement>(null);
+  const alignment = resolvePrintAlignment(settings);
+  const manual = alignment === 'manual';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,28 +131,32 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
         <label>Theme colour<span className="settings-color-field"><input type="color" value={settings.themeColor} onChange={event => update('themeColor', event.target.value)}/><input value={settings.themeColor} onChange={event => update('themeColor', event.target.value)} aria-label="Theme colour hex value" pattern="^#[0-9a-fA-F]{6}$"/></span></label>
         <label className="settings-toggle"><input type="checkbox" checked={settings.darkMode} onChange={event => update('darkMode', event.target.checked)}/> Dark mode</label>
       </div></section>
-      <section className="form-panel settings-section"><div className="form-panel-head"><div><h3>Invoice template &amp; printer setup</h3><p>The saved invoice type controls every customer bill. The preview below updates before you save.</p></div><button type="button" className="outline-button" onClick={() => { if (!printTestReceipt(businessName, settings)) setError('Allow pop-ups for this app to open the test print.'); }}><Printer size={14}/>Test printer alignment</button></div>
+      <section className="form-panel settings-section"><div className="form-panel-head"><div><h3>Invoice template &amp; printer setup</h3><p>The saved invoice type controls every customer bill. The preview below updates before you save.</p></div><button type="button" className="outline-button" onClick={() => { if (!printTestBill(sample.current, settings)) setError('Allow pop-ups for this app to open the test print.'); }}><Printer size={14}/>Test printer alignment</button></div>
         <div className="settings-grid">
           <label>Invoice type<select value={settings.invoiceType} onChange={event => update('invoiceType', event.target.value as BusinessSettings['invoiceType'])}><option value="business">Business invoice (A4)</option><option value="thermal">Compact thermal receipt</option></select></label>
-          {settings.invoiceType === 'thermal' ? <label>Thermal roll width<select value={settings.paperWidth === 'a4' || settings.paperWidth === 'letter' ? 'auto' : settings.paperWidth} onChange={event => update('paperWidth', event.target.value as BusinessSettings['paperWidth'])}><option value="auto">80 mm (default)</option><option value="80mm">80 mm thermal</option><option value="58mm">58 mm thermal</option><option value="custom">Custom roll width</option></select></label> : <label>Paper size<input value="A4" readOnly/></label>}
+          <label>Printer alignment<select value={alignment} onChange={event => update('printAlignment', event.target.value as BusinessSettings['printAlignment'])}><option value="auto">Auto-align</option><option value="manual">Manual calibration</option></select><small>{manual ? 'Manual controls only affect the printed bill. Use the test print before saving.' : 'Fits the paper size selected in the browser print dialog and centers the bill. For thermal printers choose the actual roll size in the printer driver.'}</small></label>
+          {manual && <>
+          {settings.invoiceType === 'thermal' ? <label>Thermal roll width<select value={settings.paperWidth === 'a4' || settings.paperWidth === 'letter' ? 'auto' : settings.paperWidth} onChange={event => update('paperWidth', event.target.value as BusinessSettings['paperWidth'])}><option value="auto">Fit selected paper</option><option value="80mm">80 mm thermal</option><option value="58mm">58 mm thermal</option><option value="custom">Custom roll width</option></select></label> : <label>Paper size<input value="A4" readOnly/></label>}
           {settings.invoiceType === 'thermal' && settings.paperWidth === 'custom' && <label>Custom roll width (mm)<input type="number" min={40} max={112} value={settings.customRollWidth} onChange={event => update('customRollWidth', Number(event.target.value))}/></label>}
+          <label>Bill size (%)<input type="number" min={65} max={135} value={settings.printScale ?? 100} onChange={event => update('printScale', Number(event.target.value))}/></label>
           <label>Print padding (mm)<input type="number" min={0} max={30} value={settings.printPadding} onChange={event => update('printPadding', Number(event.target.value))}/></label>
           <label>Text size (%)<input type="number" min={60} max={160} value={settings.textSize} onChange={event => update('textSize', Number(event.target.value))}/></label>
-          <label>Shift right (mm)<input type="number" min={-30} max={30} value={settings.shiftRight} onChange={event => update('shiftRight', Number(event.target.value))}/></label>
-          <label>Shift down (mm)<input type="number" min={-30} max={30} value={settings.shiftDown} onChange={event => update('shiftDown', Number(event.target.value))}/></label>
+          <label>Horizontal offset (mm)<input type="number" min={-30} max={30} value={settings.shiftRight} onChange={event => update('shiftRight', Number(event.target.value))}/><small>Negative moves left; positive moves right.</small></label>
+          <label>Vertical offset (mm)<input type="number" min={-30} max={30} value={settings.shiftDown} onChange={event => update('shiftDown', Number(event.target.value))}/><small>Negative moves up; positive moves down.</small></label>
           <label>Extra space at top (mm)<input type="number" min={0} max={100} value={settings.extraTop} onChange={event => update('extraTop', Number(event.target.value))}/></label>
           <label>Extra space at bottom (mm)<input type="number" min={0} max={100} value={settings.extraBottom} onChange={event => update('extraBottom', Number(event.target.value))}/></label>
           <label className="settings-toggle"><input type="checkbox" checked={settings.autoCenter} onChange={event => update('autoCenter', event.target.checked)}/> Auto-center invoice</label>
+          </>}
           <label className="settings-span">Receipt footer<textarea value={settings.receiptFooter} onChange={event => update('receiptFooter', event.target.value)} rows={2} maxLength={500}/></label>
           <label>Return policy<textarea value={settings.returnPolicy} onChange={event => update('returnPolicy', event.target.value)} rows={2} maxLength={500}/></label>
           <label>Warranty text<textarea value={settings.warrantyText} onChange={event => update('warrantyText', event.target.value)} rows={2} maxLength={500}/></label>
         </div>
         <div>
           <div className="settings-preview-head"><ImagePlus size={16}/><span>{settings.invoiceType === 'thermal' ? 'Compact thermal receipt' : 'Business invoice'} preview</span><small>Sample layout · Not an issued bill</small></div>
-          <BillDocument preview format={resolveBillFormat(settings.invoiceType)} businessName={businessName} settings={settings}
+          <div ref={sample}><BillDocument preview format={resolveBillFormat(settings.invoiceType)} businessName={businessName} settings={settings}
             division="Shop" invoiceNumber="SAMPLE" date="Sample date" customer="Sample customer" site="Main counter"
             status="PREVIEW" paymentUnverified={false} items={[{ name: 'Sample item', sku: '', quantity: '1', unitPrice: '0', discountAmount: '0', netAmount: '0' }]}
-            subtotal="0" invoiceDiscount="0" total="0" paidAtIssue="0" outstanding="0" payments={[]} returns={[]} notes=""/>
+            subtotal="0" invoiceDiscount="0" total="0" paidAtIssue="0" outstanding="0" payments={[]} returns={[]} notes=""/></div>
         </div>
       </section>
       {(notice || error) && <p className={error ? 'form-error settings-notice' : 'sync-notice settings-notice'} role={error ? 'alert' : 'status'}>{error || notice}</p>}
