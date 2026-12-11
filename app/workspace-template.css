@@ -137,6 +137,20 @@
   .erp-app-shell .erp-page-slot .primary-button:not(:disabled):hover,
   .erp-app-shell .erp-offline-content .form-submit:not(:disabled):hover { box-shadow: inset 0 0 0 2px currentColor; }
   .erp-app-shell .bw-overview-location-row > i > b { background: var(--workspace-ink); }
+  .erp-app-shell .service-section-tabs a, .erp-app-shell .service-calendar-date { color: var(--erp-ink); }
+  .erp-app-shell .service-section-tabs a { background: var(--erp-panel); border-color: var(--erp-line); }
+  .erp-app-shell .service-section-tabs a.active, .erp-app-shell .erp-mobile-drawer nav a.active {
+    background: var(--workspace-tint); border-color: var(--workspace-ink); color: var(--workspace-ink);
+  }
+  .erp-app-shell .service-calendar-day.selected .service-calendar-date,
+  .erp-app-shell .dashboard-quick-actions a:first-child {
+    background: var(--workspace-fill); border-color: var(--workspace-fill); color: var(--workspace-on-fill, #fff);
+  }
+  .erp-app-shell .service-calendar-day.selected { background: var(--workspace-tint); }
+  :is(.erp-access-modules > div > span, .erp-entry-division > span) {
+    background: color-mix(in srgb, var(--erp-accent) 40%, var(--workspace-rail)); color: #fff;
+  }
+
   .erp-app-shell .pos-customer-register b, .erp-app-shell .erp-page-slot .table-link,
   .erp-app-shell .bw-overview-list-links a, .erp-app-shell .bw-overview-list-links button { color: var(--workspace-ink); }
 
