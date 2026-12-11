@@ -54,14 +54,19 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
   const [query, setQuery] = useState('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const currentPath = offlineMode ? selectedHref : pathname;
   const isPos = currentPath === '/dashboard/pos';
-  const visibleGroups = useMemo(() => groups.map(group => ({
+  const allowedGroups = useMemo(() => groups.map(group => ({
     ...group,
     links: group.links.filter(link => link.any.some(permission => hasPermission(role, permission as Parameters<typeof hasPermission>[1])))
-      .filter(link => !query.trim() || `${group.label} ${link.label}`.toLowerCase().includes(query.trim().toLowerCase()))
-  })).filter(group => group.links.length), [role, query]);
-  const allVisibleLinks = useMemo(() => visibleGroups.flatMap(group => group.links), [visibleGroups]);
+  })).filter(group => group.links.length), [role]);
+  const visibleGroups = useMemo(() => allowedGroups.map(group => ({
+    ...group,
+    links: group.links.filter(link => !query.trim() || `${group.label} ${link.label}`.toLowerCase().includes(query.trim().toLowerCase()))
+  })).filter(group => group.links.length), [allowedGroups, query]);
+  const allVisibleLinks = useMemo(() => allowedGroups.flatMap(group => group.links), [allowedGroups]);
+  const [drawerQuery, setDrawerQuery] = useState('');
   const mobileQuickLinks = useMemo(() => ['/dashboard', '/dashboard/pos', '/dashboard/inventory'].flatMap(href => {
     const link = allVisibleLinks.find(item => item.href === href);
     return link ? [link] : [];
@@ -79,6 +84,18 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
     return () => window.removeEventListener('keydown', focusModuleSearch);
   }, [currentPath]);
 
+  useEffect(() => {
+    if (!mobileMoreOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMobileMoreOpen(false);
+      moreRef.current?.focus();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [mobileMoreOpen]);
+
+  const drawerLinks = allVisibleLinks.filter(link => !mobileQuickLinks.some(quick => quick.href === link.href) && link.label.toLowerCase().includes(drawerQuery.trim().toLowerCase()));
   return <div className="erp-navigation">
     <label className="erp-nav-search">
       <span aria-hidden="true">⌕</span>
@@ -110,14 +127,16 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
         const active = currentPath === href || (href !== '/dashboard' && !!currentPath?.startsWith(`${href}/`));
         return <Link key={href} href={href} onClick={offlineMode ? event => { event.preventDefault(); onOfflineNavigate?.(href); } : undefined} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}><Icon size={19}/><span>{label === 'Overview' ? 'Home' : label === 'Shop POS' ? 'POS' : label}</span></Link>;
       })}
-      <button type="button" className={mobileMoreOpen ? 'active' : undefined} aria-expanded={mobileMoreOpen} aria-controls="erp-mobile-module-drawer" onClick={() => setMobileMoreOpen(value => !value)}><MoreHorizontal size={20}/><span>More</span></button>
+      <button ref={moreRef} type="button" className={mobileMoreOpen ? 'active' : undefined} aria-expanded={mobileMoreOpen} aria-controls="erp-mobile-module-drawer" onClick={() => { if (!mobileMoreOpen) setDrawerQuery(''); setMobileMoreOpen(value => !value); }}><MoreHorizontal size={20}/><span>More</span></button>
     </nav>
     {mobileMoreOpen && <div className="erp-mobile-drawer" id="erp-mobile-module-drawer">
-      <div className="erp-mobile-drawer-head"><b>Business modules</b><button type="button" onClick={() => setMobileMoreOpen(false)} aria-label="Close module menu">×</button></div>
-      <nav aria-label="All modules">{allVisibleLinks.filter(link => !mobileQuickLinks.some(quick => quick.href === link.href)).map(({ label, href, Icon }) => {
+      <div className="erp-mobile-drawer-head"><b>Business modules</b><button type="button" onClick={() => { setMobileMoreOpen(false); moreRef.current?.focus(); }} aria-label="Close module menu">×</button></div>
+      <label className="workspace-module-search"><span>Find a module</span><input value={drawerQuery} onChange={event => setDrawerQuery(event.target.value)} placeholder="Search modules…"/></label>
+      <nav aria-label="All modules">{drawerLinks.map(({ label, href, Icon }) => {
         const active = currentPath === href || !!currentPath?.startsWith(`${href}/`);
         return <Link key={href} href={href} onClick={offlineMode ? event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.(href); } : () => setMobileMoreOpen(false)} className={active ? 'active' : undefined}><Icon size={17}/><span>{label}</span></Link>;
-      })}{offlineMode && <Link href="/dashboard/sync" onClick={event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.('/dashboard/sync'); }}><RefreshCw size={17}/><span>Synchronization</span></Link>}</nav>
+      })}{offlineMode && 'synchronization'.includes(drawerQuery.trim().toLowerCase()) && <Link href="/dashboard/sync" onClick={event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.('/dashboard/sync'); }}><RefreshCw size={17}/><span>Synchronization</span></Link>}</nav>
+      {!drawerLinks.length && !(offlineMode && 'synchronization'.includes(drawerQuery.trim().toLowerCase())) && <p className="workspace-module-empty" role="status">No matching module.</p>}
     </div>}
   </div>;
 }

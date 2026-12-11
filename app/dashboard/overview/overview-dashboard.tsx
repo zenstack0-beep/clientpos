@@ -220,7 +220,7 @@ export function OverviewDashboard({
   function widget(id: WidgetId, content: ReactNode, span = 'span-6') {
     if (!roleAllows(id) || !visibleWidgets.includes(id)) return null;
     const isFull = fullScreen === id;
-    return <section className={`bw-overview-widget ${span}${isFull ? ' is-fullscreen' : ''}`} key={id} aria-label={widgetLabels[id]}>
+    return <section className={`bw-overview-widget bw-overview-widget--${id} ${span}${isFull ? ' is-fullscreen' : ''}`} key={id} aria-label={widgetLabels[id]}>
       {isFull && <button type="button" className="bw-overview-scrim" aria-label="Close expanded widget" onClick={() => setFullScreen(null)}/>}
       <header className="bw-overview-widget-head"><h2>{widgetLabels[id]}</h2><button type="button" className="bw-overview-icon-button" aria-label={isFull ? 'Close full screen' : `Expand ${widgetLabels[id]}`} onClick={() => setFullScreen(isFull ? null : id)}>{isFull ? <X size={15}/> : <Expand size={15}/>}</button></header>
       <div className="bw-overview-widget-body">{content}</div>
@@ -234,16 +234,16 @@ export function OverviewDashboard({
 
   return <section className="bw-overview">
     <header className="bw-overview-heading">
-      <div><p className="eyebrow">BUSINESS COMMAND CENTRE</p><h1>Overview</h1><p>Business activity and operational priorities for {summary?.range.from} – {summary?.range.to}.</p></div>
+      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p><h1>Business overview</h1><p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
       <div className="bw-overview-heading-actions">
         <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
-        <button type="button" className="outline-button" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
+        <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
         <button type="button" className="outline-button" disabled={!summary || offline} onClick={exportSummary}><Download size={14}/> Export</button>
         <button type="button" className="outline-button" disabled={loading || offline || !online} onClick={() => void loadSummary(range)}><RefreshCw size={14} className={loading ? 'is-spinning' : ''}/> {loading ? 'Refreshing' : 'Refresh'}</button>
       </div>
     </header>
 
-    {customize && <section className="bw-overview-customize" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
+    {customize && <section className="bw-overview-customize" id="overview-widget-settings" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
 
     <form className="bw-overview-controls" onSubmit={event => { event.preventDefault(); void loadSummary(range); }}>
       <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline} onChange={event => applyPreset(event.target.value as Preset)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this-week">This week</option><option value="this-month">This month</option><option value="last-month">Last month</option><option value="this-quarter">This quarter</option><option value="this-year">This year</option><option value="custom">Custom dates</option></select></label>
@@ -288,6 +288,11 @@ export function OverviewDashboard({
         </Drill>;
       })}</div>, 'span-12')}
 
+      {widget('analytics', <>
+        <div className="bw-overview-chart-title"><span>Posted invoice value and goods received</span><small>Select a date to open that day’s sales.</small></div>
+        <OverviewTrendChart rows={summary.trends} currency={currency} onSelect={openFromChart}/>
+      </>, 'span-8')}
+
       {widget('inventory', <>
         <div className="bw-overview-stat-row">
           <Drill href={inventoryHref('')} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Tracked products</span><b>{textNumber(summary.operations.trackedProductCount)}</b></Drill>
@@ -315,11 +320,6 @@ export function OverviewDashboard({
         <Drill href={serviceHref('upcoming')} offline={offline} onOfflineNavigate={onOfflineNavigate}><CalendarDays size={16}/><span><b>{textNumber(summary.operations.service.upcomingJobs)}</b><small>Due within 7 days</small></span></Drill>
         <p>Service agreements are tracked as terms only; the system does not currently post recurring invoices or service revenue.</p>
       </div> : <p className="bw-overview-empty">Service workload is available to service-authorized roles.</p>, 'span-6')}
-
-      {widget('analytics', <>
-        <div className="bw-overview-chart-title"><span>Posted invoice value and goods received</span><small>Select a date to open that day’s sales.</small></div>
-        <OverviewTrendChart rows={summary.trends} currency={currency} onSelect={openFromChart}/>
-      </>, 'span-8')}
 
       {widget('products', <>
         {summary.topProducts.length ? <div className="bw-overview-top-products">{summary.topProducts.map((product, index) => <Drill key={product.id} href={drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId, { productId: product.id })} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-product-row"><span>{index + 1}</span><b>{product.name}</b><small>{textNumber(Number(product.quantity))} sold</small><strong>{moneyText(product.sales)}</strong></Drill>)}</div> : <p className="bw-overview-empty">No product sales are recorded for this period.</p>}

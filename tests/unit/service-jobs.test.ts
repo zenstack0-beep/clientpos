@@ -145,6 +145,19 @@ describe('aquarium service job workflow', () => {
     expect(state.service_job_events).toHaveLength(4);
   });
 
+  it.each(['owner', 'manager'] as const)('lets the %s close an assigned job without reassigning it', async role => {
+    const state = emptyState();
+    const database = fakeDatabase(state);
+    const actor = role === 'owner' ? owner : { id: 'f27ea302-4614-40a7-a15b-52a2e690f023', name: 'Service Manager', role };
+    await applyServiceJobCommand(database, {} as ClientSession, owner, createCommand());
+    const start = serviceJobUpdateSchema.parse({ action: 'update', jobId, eventId: 'f27ea302-4614-40a7-a15b-52a2e690f020', divisionId: 'aquarium-service', expectedRevision: 1, status: 'in_progress' });
+    await applyServiceJobCommand(database, {} as ClientSession, actor, start);
+    const close = serviceJobUpdateSchema.parse({ action: 'update', jobId, eventId: 'f27ea302-4614-40a7-a15b-52a2e690f021', divisionId: 'aquarium-service', expectedRevision: 2, status: 'completed', completedChecklistIds: [checklistId], note: 'Visit completed and confirmed by technician.' });
+    await applyServiceJobCommand(database, {} as ClientSession, actor, close);
+    expect(state.service_jobs[0]).toMatchObject({ status: 'completed', assignedTechnicianId: technicianId, checklist: [{ completed: true, completedByUserId: actor.id }] });
+    expect(state.service_job_events.at(-1)).toMatchObject({ status: 'completed', actorName: actor.name, actorId: actor.id, assignedTechnicianId: technicianId });
+  });
+
   it('restricts technicians to their assigned jobs and forbids reassignment to another employee', async () => {
     const state = emptyState();
     const database = fakeDatabase(state);

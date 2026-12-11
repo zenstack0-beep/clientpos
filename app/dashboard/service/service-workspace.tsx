@@ -197,12 +197,18 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     const status = String(data.get('status') || job.status) as ServiceJobStatus;
     const scheduledAt = colomboIso(String(data.get('scheduledAt') || ''));
     const completedChecklistIds = data.getAll('completedChecklistIds').map(String);
+    if (status === 'completed' && job.checklist.some(item => !completedChecklistIds.includes(item.id))) {
+      setMessage('Complete every Visit checklist item before closing this job.');
+      setBusy(false);
+      return;
+    }
     const note = String(data.get('note') || '').trim();
     const acknowledgement = String(data.get('customerAcknowledgementName') || '').trim();
     const patch: Record<string, unknown> = {
       action: 'update', jobId: job.id, eventId, divisionId: 'aquarium-service', expectedRevision: job.revision,
       status, scheduledAt, completedChecklistIds,
-      ...(canAssign ? { assignedTechnicianId: String(data.get('assignedTechnicianId') || '') || null } : {}),
+      ...(canAssign && data.has('assignedTechnicianId') && (String(data.get('assignedTechnicianId') || '') || null) !== (job.assignedTechnicianId || null)
+        ? { assignedTechnicianId: String(data.get('assignedTechnicianId') || '') || null } : {}),
       ...(note ? { note } : {}), ...(status === 'completed' && acknowledgement ? { customerAcknowledgementName: acknowledgement } : {}),
       occurredAt: new Date().toISOString(), originMode: online ? 'online' : 'offline'
     };
@@ -214,7 +220,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     const now = new Date().toISOString();
     const nextJob: ServiceJobRow = {
       ...job, status: command.status || job.status, scheduledAt: command.scheduledAt || undefined,
-      ...(canAssign ? { assignedTechnicianId: technician?.id, assignedTechnicianName: technician?.name } : {}),
+      ...(command.assignedTechnicianId !== undefined ? { assignedTechnicianId: technician?.id, assignedTechnicianName: technician?.name } : {}),
       checklist, ...(command.note ? { latestNote: command.note } : {}),
       ...(command.customerAcknowledgementName ? { customerAcknowledgementName: command.customerAcknowledgementName, customerAcknowledgedAt: now } : {}),
       revision: job.revision + 1, updatedAt: now
@@ -246,7 +252,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
         window.dispatchEvent(new Event('bw-outbox-pending'));
         setMessage('Change saved on this device. It will sync when online.'); setBusy(false); return;
       }
-      setMessage('Service job updated.');
+      setMessage(status === 'completed' ? 'Service job closed.' : 'Service job updated.');
     } catch {
       setMessage('The update could not be saved locally. Keep this page open and retry when storage is available.');
     } finally { setBusy(false); }
@@ -346,6 +352,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
       {jobs.map(job => {
         const jobEvents = eventsByJob.get(job.id) || [];
         const terminal = job.status === 'completed' || job.status === 'cancelled';
+        const canChangeAssignment = canAssign && technicians.length > 0;
         return <article className="service-job-card" id={job.id} key={job.id}>
           <header className="service-job-head"><div><span className="service-job-number">{job.jobNumber}</span><h3>{job.customerName}</h3><p>{job.serviceLocationName} · {job.serviceType}</p></div><span className={`service-job-status status-${job.status}`}>{titles[job.status]}</span></header>
           <div className="service-job-meta"><span><b>When</b>{job.scheduledAt ? localTime(job.scheduledAt) : 'Not scheduled'}</span><span><b>Technician</b>{job.assignedTechnicianName || 'Unassigned'}</span><span><b>Contact</b>{job.customerPhone || '—'}</span></div>
@@ -365,10 +372,16 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
             </form>}
           </section>
           {!terminal ? <form className="service-update-form" key={`${job.id}-${job.revision}`} onSubmit={event => void saveUpdate(job, event)}>
+            {(role === 'owner' || role === 'manager') && <div className="service-note-field">
+              <b>Close on behalf of the technician</b>
+              <p>{job.status === 'in_progress'
+                ? 'Confirm the work is done, tick all Visit checklist items, then select Completed and save. Job history records who saved the change.'
+                : 'Select In progress and save first. After the technician confirms the work is done, complete the checklist and save the job as Completed.'}</p>
+            </div>}
             <label>Status<select name="status" defaultValue={job.status}>{[job.status, ...transitions[job.status]].map(status => <option key={status} value={status}>{titles[status]}</option>)}</select></label>
             <label>Visit time<input name="scheduledAt" type="datetime-local" defaultValue={colomboInput(job.scheduledAt)}/></label>
-            {canAssign && <label>Technician<select name="assignedTechnicianId" defaultValue={job.assignedTechnicianId || ''}><option value="">Unassigned</option>{technicians.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
-            {!canAssign && <span className="service-assignment-readonly">Assigned to {job.assignedTechnicianName || 'unassigned'}</span>}
+            {canChangeAssignment && <label>Technician<select name="assignedTechnicianId" defaultValue={job.assignedTechnicianId || ''}><option value="">Unassigned</option>{job.assignedTechnicianId && !technicians.some(person => person.id === job.assignedTechnicianId) && <option value={job.assignedTechnicianId}>{job.assignedTechnicianName || 'Current technician'}</option>}{technicians.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
+            {!canChangeAssignment && <span className="service-assignment-readonly">Assigned to {job.assignedTechnicianName || 'unassigned'}</span>}
             {job.checklist.length > 0 && <fieldset className="service-checklist"><legend>Visit checklist</legend>{job.checklist.map(item => <label key={item.id}><input type="checkbox" name="completedChecklistIds" value={item.id} defaultChecked={item.completed}/><span>{item.label}</span></label>)}</fieldset>}
             <label className="service-note-field">Technician note<textarea name="note" maxLength={500} placeholder="Add a brief work note"/></label>
             {job.status !== 'completed' && <label>Customer acknowledgement name <small>Recorded when completing this job.</small><input name="customerAcknowledgementName" minLength={2} maxLength={120} placeholder="Typed name, if provided"/></label>}

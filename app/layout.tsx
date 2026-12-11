@@ -5,7 +5,8 @@ import './records.css';
 import './barcode-print.css';
 import './erp.css';
 import './erp-custom.css';
-import './modern-theme.css';
+import './workspace-functional.css';
+import './workspace-template.css';
 import { OfflineRegistration } from './offline-registration';
 
 export const metadata: Metadata = {

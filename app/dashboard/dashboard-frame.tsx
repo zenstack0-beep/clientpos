@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { LockKeyhole } from 'lucide-react';
+import { ChevronRight, LockKeyhole, PanelsTopLeft } from 'lucide-react';
 import { clearActiveOfflineProfile, saveOfflineProfile } from '@/lib/offline/offline-auth';
 import { LogoutButton } from './logout-button';
 import { AppNavigation } from './app-navigation';
@@ -45,8 +45,9 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     router.replace('/login');
   }
   return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={{ '--erp-accent': brand.settings.themeColor, '--teal': brand.settings.themeColor } as CSSProperties}>
+    <a className="workspace-skip" href="#workspace-content">Skip to content</a>
     <aside className="erp-sidebar">
-      <Link className="erp-brand" href="/dashboard" aria-label={`${brand.name} overview`}>
+      <Link className="erp-brand" href="/dashboard" onClick={offlineMode ? event => { event.preventDefault(); onOfflineNavigate?.('/dashboard'); } : undefined} aria-label={`${brand.name} overview`}>
         <span className="brand-mark">{brand.settings.logoDataUrl ? <Image src={brand.settings.logoDataUrl} alt="" width={96} height={96} unoptimized/> : 'BW'}</span>
         <span><b>{brand.name}</b><small>{brand.settings.tagline || 'BUSINESS ERP'}</small></span>
       </Link>
@@ -59,10 +60,10 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     </aside>
     <div className="erp-main-column">
       <header className="erp-toolbar">
-        <div className="erp-workspace-label"><b>{brand.name}</b><span>Business workspace</span></div>
+        <div className="erp-workspace-label"><PanelsTopLeft size={17} aria-hidden="true"/><span>Workspace</span><ChevronRight className="workspace-crumb" size={14} aria-hidden="true"/><b>{brand.name}</b></div>
         <div className="erp-toolbar-tools"><ConnectionStatus /><span className="erp-toolbar-divider" aria-hidden="true" /><span className="erp-timezone">{brand.settings.currencySymbol} <i /> Asia/Colombo</span><span className="erp-mobile-user">{user.name}</span><span className="erp-mobile-logout">{offlineMode ? <button className="text-button" type="button" onClick={() => void lockLocalWorkspace()}>Lock</button> : <LogoutButton />}</span></div>
       </header>
-      <main className="erp-page-slot">{children}</main>
+      <main className="erp-page-slot" id="workspace-content" tabIndex={-1}>{children}</main>
     </div>
     <OutboxSync userId={user.id} role={user.role} offlineMode={offlineMode} />
   </div>;
