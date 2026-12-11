@@ -236,3 +236,24 @@
 @media screen and (max-width: 390px) {
   .pos-discount-control { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* One-tap reporting ranges, without changing the active business theme. */
+.bw-finance-period { display:grid; gap:10px; margin-bottom:12px; padding:11px; border:1px solid var(--erp-line); border-radius:10px; }
+.bw-finance-period > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; column-gap:12px; row-gap:3px; }
+.bw-finance-period strong { color:var(--erp-ink); font-size:13px; }
+.bw-finance-period span { color:var(--erp-muted); font-size:12px; }
+.bw-finance-presets { display:flex; flex-wrap:wrap; gap:6px; }
+.bw-finance-presets .outline-button { min-height:36px; padding:6px 10px; font-size:12px; }
+.bw-finance-presets .outline-button[aria-pressed="true"] { background:var(--workspace-fill, var(--erp-accent)); border-color:var(--workspace-fill, var(--erp-accent)); color:var(--workspace-on-fill, #fff); }
+.bw-finance-custom { display:grid; grid-template-columns:repeat(2,minmax(0,155px)) auto; align-items:end; gap:8px; }
+.bw-finance-custom label { min-width:0; }
+.bw-finance-custom input { width:100%; }
+.bw-finance-custom .outline-button { justify-self:start; align-self:end; }
+@media (max-width:480px) {
+  .bw-finance-presets .outline-button { min-height:44px; }
+  .bw-finance-custom { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .bw-finance-custom .outline-button { grid-column:1/-1; }
+}
+@media (max-width:375px) {
+  .bw-finance-custom { grid-template-columns:minmax(0,1fr); }
+}

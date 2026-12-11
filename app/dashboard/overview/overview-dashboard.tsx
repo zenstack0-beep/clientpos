@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Activity, ArrowDownRight, ArrowRight, Boxes, CalendarDays, CheckCircle2, ChevronDown, Clock3, Download, Expand, Fish, PackageCheck, RefreshCw, Settings2, ShoppingCart, UsersRound, Wallet, Wrench, X } from 'lucide-react';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -11,7 +11,9 @@ import type { OverviewFactsOffline, OverviewRange, OverviewSummary } from '@/mod
 
 import { OverviewTrendChart } from './overview-trend-chart';
 
-type Preset = 'today' | 'yesterday' | 'this-week' | 'this-month' | 'last-month' | 'this-quarter' | 'this-year' | 'custom';
+import { overviewPresetRange, overviewPresets, parseOverviewRange, type OverviewPreset } from '@/modules/dashboard/date-range';
+
+const quickPeriods: readonly OverviewPreset[] = ['today', 'last-2-days', 'last-7-days', 'this-week', 'this-month', 'last-month', 'custom'];
 type WidgetId = 'finance' | 'divisions' | 'inventory' | 'farm' | 'service' | 'analytics' | 'products' | 'activity' | 'actions';
 
 const widgetLabels: Record<WidgetId, string> = {
@@ -20,25 +22,6 @@ const widgetLabels: Record<WidgetId, string> = {
 };
 const allWidgets: WidgetId[] = ['finance', 'divisions', 'inventory', 'farm', 'service', 'analytics', 'products', 'activity', 'actions'];
 
-function businessToday(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
-function moveDay(value: string, amount: number) {
-  const date = new Date(`${value}T00:00:00.000Z`); date.setUTCDate(date.getUTCDate() + amount); return date.toISOString().slice(0, 10);
-}
-function presetRange(preset: Preset): OverviewRange {
-  const today = businessToday(), date = new Date(`${today}T00:00:00Z`), monthStart = `${today.slice(0, 7)}-01`;
-  if (preset === 'today') return { from: today, to: today };
-  if (preset === 'yesterday') { const yesterday = moveDay(today, -1); return { from: yesterday, to: yesterday }; }
-  if (preset === 'this-week') { const day = date.getUTCDay() || 7; return { from: moveDay(today, 1 - day), to: today }; }
-  if (preset === 'this-month') return { from: monthStart, to: today };
-  if (preset === 'last-month') { const lastMonthEnd = moveDay(monthStart, -1); return { from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd }; }
-  if (preset === 'this-quarter') { const month = date.getUTCMonth(), quarterStartMonth = Math.floor(month / 3) * 3 + 1; return { from: `${today.slice(0, 4)}-${String(quarterStartMonth).padStart(2, '0')}-01`, to: today }; }
-  if (preset === 'this-year') return { from: `${today.slice(0, 4)}-01-01`, to: today };
-  return { from: monthStart, to: today };
-}
 function textMoney(value: string | null | undefined, currency = 'LKR') {
   return `${currency} ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -91,8 +74,14 @@ export function OverviewDashboard({
   onOfflineNavigate?: (href: string) => void;
 }) {
   const [summary, setSummary] = useState<OverviewSummary | null>(initialSummary);
-  const [range, setRange] = useState<OverviewRange>(initialSummary?.range || presetRange('this-month'));
-  const [preset, setPreset] = useState<Preset>('this-month');
+  const [range, setRange] = useState<OverviewRange>(() => initialSummary?.range || overviewPresetRange('today'));
+  const initialPreset: OverviewPreset = offline ? 'custom' : 'today';
+  const [preset, setPreset] = useState<OverviewPreset>(initialPreset);
+  const [appliedPreset, setAppliedPreset] = useState<OverviewPreset>(initialPreset);
+  const [showCustom, setShowCustom] = useState(false);
+  const requestId = useRef(0);
+  const applying = useRef(false);
+  const [rangeError, setRangeError] = useState('');
   const [divisionId, setDivisionId] = useState(initialSummary?.filters.divisionId || '');
   const [locationId, setLocationId] = useState(initialSummary?.filters.locationId || '');
   const [loading, setLoading] = useState(false);
@@ -114,19 +103,33 @@ export function OverviewDashboard({
     } catch { /* dashboard remains usable if browser storage is unavailable */ }
   }, [offline, role, userId]);
 
-  const loadSummary = useCallback(async (nextRange: OverviewRange, nextDivision = divisionId, nextLocation = locationId) => {
-    if (offline || !navigator.onLine) return;
+  const loadSummary = useCallback(async (nextRange: OverviewRange, nextDivision: string, nextLocation: string, selection?: OverviewPreset) => {
+    if (offline || !navigator.onLine || (!selection && applying.current)) return;
+    if (!parseOverviewRange(nextRange.from, nextRange.to)) {
+      if (selection) setRangeError('Choose a valid start and end date, up to 366 days.');
+      return;
+    }
+    const id = ++requestId.current;
+    if (selection) { applying.current = true; setRangeError(''); }
     setLoading(true); setError('');
     try {
       const response = await fetch(`/api/dashboard/overview?${buildQuery(nextRange, nextDivision, nextLocation)}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
       const payload = await response.json() as OverviewSummary | { error?: string };
+      if (id !== requestId.current) return;
       if (!response.ok || !('financial' in payload)) throw new Error('error' in payload ? payload.error : 'Dashboard update failed.');
       const next = payload as OverviewSummary;
-      setSummary(next); setRange(nextRange); setDivisionId(nextDivision); setLocationId(nextLocation);
+      setSummary(next);
+      if (selection) {
+        setAppliedPreset(selection); setPreset(selection); setRange(next.range);
+        setDivisionId(next.filters.divisionId); setLocationId(next.filters.locationId); setShowCustom(false);
+      }
       await saveOfflineSnapshot(next);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Dashboard update failed.'); }
-    finally { setLoading(false); }
-  }, [divisionId, locationId, offline, saveOfflineSnapshot]);
+    } catch (cause) {
+      if (id === requestId.current) setError(cause instanceof Error ? cause.message : 'Dashboard update failed.');
+    } finally {
+      if (id === requestId.current) { applying.current = false; setLoading(false); }
+    }
+  }, [offline, saveOfflineSnapshot]);
 
   useEffect(() => {
     if (initialSummary) void saveOfflineSnapshot(initialSummary);
@@ -165,9 +168,10 @@ export function OverviewDashboard({
   const serviceHref = (status: string) => drillUrl('/dashboard/service', appliedRange, appliedDivisionId, appliedLocationId, { status });
   const farmActivityHref = (activity: string, anchor: string) => drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId, { activity }) + '#' + anchor;
 
-  function applyPreset(next: Preset) {
+  function applyPreset(next: OverviewPreset) {
     setPreset(next);
-    if (next !== 'custom') setRange(presetRange(next));
+    setRangeError('');
+    if (next !== 'custom') setRange(overviewPresetRange(next));
   }
   function setDivision(value: string) {
     setDivisionId(value); setLocationId('');
@@ -243,21 +247,21 @@ export function OverviewDashboard({
         <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
         <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
         <button type="button" className="outline-button" disabled={!summary || offline} onClick={exportSummary}><Download size={14}/> Export</button>
-        <button type="button" className="outline-button" disabled={loading || offline || !online} onClick={() => void loadSummary(range)}><RefreshCw size={14} className={loading ? 'is-spinning' : ''}/> {loading ? 'Refreshing' : 'Refresh'}</button>
+        <button type="button" className="outline-button" disabled={loading || offline || !online} onClick={() => void loadSummary(appliedRange, appliedDivisionId, appliedLocationId)}><RefreshCw size={14} className={loading ? 'is-spinning' : ''}/> {loading ? 'Refreshing' : 'Refresh'}</button>
       </div>
     </header>
 
     {customize && <section className="bw-overview-customize" id="overview-widget-settings" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
 
-    <form className="bw-overview-controls" onSubmit={event => { event.preventDefault(); void loadSummary(range); }}>
-      <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline} onChange={event => applyPreset(event.target.value as Preset)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this-week">This week</option><option value="this-month">This month</option><option value="last-month">Last month</option><option value="this-quarter">This quarter</option><option value="this-year">This year</option><option value="custom">Custom dates</option></select></label>
-      {preset === 'custom' && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
-      <label><span>Division</span><select value={divisionId} disabled={offline || !summary?.divisions.length} onChange={event => setDivision(event.target.value)}><option value="">All permitted divisions</option>{summary?.divisions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-      <label><span>Location</span><select value={locationId} disabled={offline || !summary?.locations.length} onChange={event => setLocationId(event.target.value)}><option value="">All permitted locations</option>{summary?.locations.filter(row => !divisionId || row.divisionIds.includes(divisionId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+    <form className="bw-overview-controls" aria-label="Dashboard filters" onSubmit={event => { event.preventDefault(); void loadSummary(range, divisionId, locationId, preset); }}>
+      <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline || loading} onChange={event => applyPreset(event.target.value as OverviewPreset)}>{overviewPresets.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      {preset === 'custom' && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
+      <label><span>Division</span><select value={divisionId} disabled={offline || loading || !summary?.divisions.length} onChange={event => setDivision(event.target.value)}><option value="">All permitted divisions</option>{summary?.divisions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <label><span>Location</span><select value={locationId} disabled={offline || loading || !summary?.locations.length} onChange={event => setLocationId(event.target.value)}><option value="">All permitted locations</option>{summary?.locations.filter(row => !divisionId || row.divisionIds.includes(divisionId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       <button className="outline-button bw-overview-apply" type="submit" disabled={offline || loading}><ChevronDown size={14}/> Apply filters</button>
       <span className="bw-overview-updated">Updated {lastUpdated}</span>
     </form>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {(error || rangeError) && <p className="form-error" role="alert">{rangeError || error}</p>}
     {offline && <section className="bw-overview-offline-note"><Wallet size={16}/><div><b>Showing the last encrypted cloud snapshot</b><span>{offlineFacts?.pendingOperations ? `${offlineFacts.pendingOperations} local transaction${offlineFacts.pendingOperations === 1 ? '' : 's'} queued to sync. ` : 'New offline transactions are not included in cloud totals yet. '}{offlineFacts?.conflictOperations ? `${offlineFacts.conflictOperations} sync item${offlineFacts.conflictOperations === 1 ? '' : 's'} need review. ` : ''}The snapshot is from {offlineFacts?.lastSyncAt ? new Date(offlineFacts.lastSyncAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : lastUpdated}.</span></div><button type="button" className="outline-button" onClick={() => onOfflineNavigate?.('/dashboard/sync')}>Synchronization queue</button></section>}
 
     {!summary && !offline && <div className="bw-overview-loading" aria-busy="true"><i/><i/><i/><i/></div>}
@@ -266,6 +270,29 @@ export function OverviewDashboard({
     {summary && <div className="bw-overview-grid">
       {widget('finance', <>
         {financial ? <>
+          <div className="bw-finance-period">
+            <div><strong>Reporting period</strong><span aria-live="polite">{appliedRange.from} to {appliedRange.to}{offline || !online ? ' · last saved view' : ''}</span></div>
+            <div className="bw-finance-presets" role="group" aria-label="Financial snapshot date ranges">
+              {overviewPresets.filter(([key]) => quickPeriods.includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-pressed={key === 'custom' ? showCustom : appliedPreset === key && !showCustom} onClick={() => {
+                setRangeError('');
+                if (key === 'custom') {
+                  if (!showCustom) { setRange(appliedRange); setPreset('custom'); }
+                  setShowCustom(value => !value);
+                  return;
+                }
+                setShowCustom(false);
+                void loadSummary(overviewPresetRange(key), divisionId, locationId, key);
+              }}>{key === 'custom' ? 'Custom range' : label}</button>)}
+            </div>
+            {showCustom && <form className="bw-overview-date-inputs bw-finance-custom" aria-label="Custom financial date range" onSubmit={event => {
+              event.preventDefault();
+              void loadSummary(range, divisionId, locationId, 'custom');
+            }}>
+              <label>From<input type="date" required value={range.from} max={range.to || undefined} disabled={offline || !online || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label>
+              <label>To<input type="date" required value={range.to} min={range.from || undefined} disabled={offline || !online || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label>
+              <button className="outline-button" type="submit" disabled={offline || !online || loading}>Apply range</button>
+            </form>}
+          </div>
           <div className="bw-overview-kpis">
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Sales and service invoices</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
             {financial.serviceFinance && <Drill href={drillUrl('/dashboard/sales', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
