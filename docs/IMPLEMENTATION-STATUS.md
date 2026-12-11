@@ -3,6 +3,14 @@
 Project: Blue Water Aquarium Business Management System
 Status: replacement foundation and core shop flows implemented; full system acceptance and production cutover are not complete.
 
+## ERP workspace refresh
+
+- Added one permission-filtered ERP navigation frame across dashboard modules, with compact module search, consistent workspace chrome, browser connection status, and common-task links on the overview.
+- Removed the per-page navigation markup so route content uses the shared frame. Tables and forms use denser desktop spacing, and the navigation collapses into a horizontal module bar on smaller screens.
+- Added loading skeletons for workspace authentication and data-backed route transitions. Dashboard links use Next.js client navigation and its loading-boundary prefetch behavior.
+- Memoized the server-rendered `requireUser()` lookup within a single React request so the shared layout and its page do not query the same user twice.
+- This update improves navigation feedback and avoids a duplicate auth database read. Production request latency and database query time have not been benchmarked; no database was connected and no deployment was made.
+
 ## Implemented and locally verified
 
 - Replaced the legacy Electron/static POS source tree with a Next.js App Router PWA configured for the existing Vercel project.

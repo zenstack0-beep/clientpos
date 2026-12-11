@@ -1,5 +1,9 @@
 # User guide (current workflows)
 
+## ERP workspace navigation
+
+The signed-in workspace uses a shared module menu grouped by sales, inventory and purchasing, operations, and administration. The menu shows modules allowed for your role; use **Find a module** to filter it, or press `/` outside an input field to focus the module filter. On the POS screen, `/` continues to focus product search. On narrow screens, scroll the horizontal module bar. The overview provides permission-aware shortcuts for common tasks. The top bar reports the browser's network connection; it does not represent server sync completion.
+
 ## Sign-in and first setup
 
 For a clean database, an administrator can configure `BW_INITIAL_ADMIN_USERNAME` and `BW_INITIAL_ADMIN_PASSWORD` in the server environment, then sign in with those credentials at `/login`; the first matching login creates the owner and workspace once. Alternatively, complete `/setup` with the temporary setup token and owner-selected password. Existing workspace data and account passwords are never changed by either setup path. Staff sign in at `/login`. There is no public default password or password reset flow.

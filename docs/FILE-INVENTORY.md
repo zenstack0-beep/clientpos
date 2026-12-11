@@ -100,6 +100,48 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 
 The optional environment credential pair can initialize the first owner on a clean database through `/api/auth/login`, then uses the stored scrypt hash for all future logins. Initialization shares the setup-token transaction path, checks for existing records, and seeds cash registers inside the transaction. The helper script verifies login without requesting setup tokens. No database was connected or initialized during this implementation.
 
+## ERP workspace and navigation refresh
+
+### Added
+
+- `app/dashboard/app-navigation.tsx`
+- `app/dashboard/connection-status.tsx`
+- `app/dashboard/dashboard-frame.tsx`
+- `app/dashboard/loading.tsx`
+- `app/erp.css`
+
+### Updated
+
+- `app/dashboard/layout.tsx`
+- `app/dashboard/page.tsx`
+- `app/dashboard/cash-registers/page.tsx`
+- `app/dashboard/customers/page.tsx`
+- `app/dashboard/customers/[customerId]/page.tsx`
+- `app/dashboard/farm/page.tsx`
+- `app/dashboard/inventory/page.tsx`
+- `app/dashboard/inventory/adjustments/page.tsx`
+- `app/dashboard/inventory/transfers/page.tsx`
+- `app/dashboard/pos/page.tsx`
+- `app/dashboard/products/page.tsx`
+- `app/dashboard/purchases/page.tsx`
+- `app/dashboard/purchases/[purchaseId]/page.tsx`
+- `app/dashboard/sales/page.tsx`
+- `app/dashboard/sales/[saleId]/page.tsx`
+- `app/dashboard/service/page.tsx`
+- `app/dashboard/service/calendar/page.tsx`
+- `app/dashboard/service/contracts/page.tsx`
+- `app/dashboard/service/locations/page.tsx`
+- `app/dashboard/suppliers/page.tsx`
+- `app/dashboard/suppliers/[supplierId]/page.tsx`
+- `app/dashboard/users/page.tsx`
+- `app/layout.tsx`
+- `lib/auth/current-user.ts`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/USER-GUIDE.md`
+
+The change consolidates navigation, removes page-local sidebar markup, adds route loading feedback, and memoizes the repeated server-side user lookup per render request. It does not change database schemas or business records.
+
 ## Bidirectional sync and registered device authorization (this delivery)
 
 ### Added

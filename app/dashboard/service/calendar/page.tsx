@@ -20,7 +20,7 @@ export default async function ServiceCalendarPage({ searchParams }: { searchPara
   const now = new Date();
   const month = serviceCalendarMonth(params.month, now);
   const selectedDay = validCalendarDay(params.day, month, now);
-  if (!hasPermission(user.role, 'service.manage')) return <main className="offline-page"><h1>Access denied</h1><p>Your role cannot view aquarium service schedules.</p><Link href="/dashboard">Back to overview</Link></main>;
+  if (!hasPermission(user.role, 'service.manage')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot view aquarium service schedules.</p><Link href="/dashboard">Back to overview</Link></section>;
 
   const technicianScope = user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {};
   const records = await database.collection('service_jobs').find({
@@ -43,8 +43,8 @@ export default async function ServiceCalendarPage({ searchParams }: { searchPara
   const selectedJobs = byDay.get(selectedDay) || [];
   const dayCount = jobs.length;
 
-  return <main className="dashboard-shell">
-    <aside className="dashboard-side"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/service">Aquarium service</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside>
+  return <div className="dashboard-shell">
+
     <section className="dashboard-main">
       <div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div>
       <header className="dashboard-top"><h1>Service calendar</h1><span className="user-chip">{user.name}</span></header>
@@ -75,5 +75,5 @@ export default async function ServiceCalendarPage({ searchParams }: { searchPara
         </Link>)}</div>}
       </section>
     </section>
-  </main>;
+  </div>;
 }

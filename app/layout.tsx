@@ -3,6 +3,7 @@ import './globals.css';
 import './application.css';
 import './records.css';
 import './barcode-print.css';
+import './erp.css';
 import { OfflineRegistration } from './offline-registration';
 
 export const metadata: Metadata = {
