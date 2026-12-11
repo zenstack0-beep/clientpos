@@ -248,11 +248,11 @@
 .bw-finance-custom { display:grid; grid-template-columns:repeat(2,minmax(0,155px)) auto; align-items:end; gap:8px; }
 .bw-finance-custom label { min-width:0; }
 .bw-finance-custom input { width:100%; }
-.bw-finance-custom .outline-button { justify-self:start; align-self:end; }
+.bw-finance-custom .outline-button { justify-self:start; align-self:end; min-height:40px; }
 @media (max-width:480px) {
   .bw-finance-presets .outline-button { min-height:44px; }
   .bw-finance-custom { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .bw-finance-custom .outline-button { grid-column:1/-1; }
+  .bw-finance-custom .outline-button { grid-column:1/-1; justify-self:stretch; min-height:44px; }
 }
 @media (max-width:375px) {
   .bw-finance-custom { grid-template-columns:minmax(0,1fr); }
