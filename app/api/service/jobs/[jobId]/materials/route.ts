@@ -19,6 +19,7 @@ function publicIssue(issue: Awaited<ReturnType<typeof issueServiceMaterialInTran
     id: issue.id, jobId: issue.jobId, jobNumber: issue.jobNumber, divisionId: issue.divisionId, locationId: issue.locationId,
     productId: issue.productId, productName: issue.productName, sku: issue.sku, unitId: issue.unitId, unitName: issue.unitName,
     quantity: issue.quantity.toString(), status: issue.status, originMode: issue.originMode,
+    ...(issue.usageKind ? { usageKind: issue.usageKind } : {}),
     ...(canViewCosts ? { unitCost: issue.unitCost.toString(), totalCost: issue.totalCost.toString() } : {}),
     occurredAt: issue.occurredAt.toISOString(), createdAt: issue.createdAt.toISOString()
   };
@@ -50,7 +51,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ job
   let body: unknown = null;
   try { body = JSON.parse(raw); } catch { /* schema below returns a safe message */ }
   const parsed = serviceMaterialIssueSchema.safeParse(body);
-  if (!parsed.success || parsed.data.jobId !== jobId) return NextResponse.json({ error: 'Check the service job, product, and quantity.' }, { status: 400, headers: noStoreHeaders });
+  if (!parsed.success || parsed.data.jobId !== jobId) return NextResponse.json({ error: 'Check the service job, product, quantity, and material use.' }, { status: 400, headers: noStoreHeaders });
 
   const session = context.database.client.startSession();
   try {

@@ -106,6 +106,26 @@ describe('aquarium service material issues', () => {
     expect(state.journal_entries).toHaveLength(1);
   });
 
+  it.each([
+    ['replaced_part', 'Replaced part'],
+    ['feed', 'Feed'],
+    ['other', 'Other material']
+  ] as const)('records %s in the issue and job audit without changing quantity or cost', async (usageKind, label) => {
+    const state = baseState(), database = fakeDatabase(state);
+    const parsed = serviceMaterialIssueSchema.parse({ ...command('1.250', 'offline'), usageKind });
+    const result = await issueServiceMaterialInTransaction(database, {} as ClientSession, owner, parsed);
+    expect(result.issue.usageKind).toBe(usageKind);
+    expect(result.issue.totalCost.toString()).toBe('3.13');
+    expect(state.stock_balances[0].onHand?.toString()).toBe('3.750');
+    expect(state.service_job_events[0]).toMatchObject({ usageKind, summary: `1.250 Litre of Water treatment issued · ${label}` });
+    expect(state.journal_entries).toHaveLength(1);
+    await expect(issueServiceMaterialInTransaction(database, {} as ClientSession, owner, { ...parsed, originMode: 'online' })).resolves.toMatchObject({ duplicate: true });
+    await expect(issueServiceMaterialInTransaction(database, {} as ClientSession, owner, command('1.250', 'offline'))).rejects.toThrow('SERVICE_MATERIAL_ID_CONFLICT');
+    expect(state.inventory_movements).toHaveLength(1);
+    expect(state.service_job_events).toHaveLength(1);
+    expect(state.journal_entries).toHaveLength(1);
+  });
+
   it('rejects quantities above precision or stock after reservations and offline allocations', async () => {
     const state = baseState(), database = fakeDatabase(state);
     expect(serviceMaterialIssueSchema.safeParse({ ...command(), quantity: '1.2501' }).success).toBe(false);
@@ -127,5 +147,6 @@ describe('aquarium service material issues', () => {
     expect(serviceMaterialIssueSchema.safeParse({ ...command(), quantity: '0' }).success).toBe(false);
     expect(serviceMaterialIssueSchema.safeParse({ ...command(), quantity: '1e6' }).success).toBe(false);
     expect(serviceMaterialIssueSchema.safeParse({ ...command(), divisionId: 'aquarium-shop' }).success).toBe(false);
+    expect(serviceMaterialIssueSchema.safeParse({ ...command(), usageKind: 'arbitrary label' }).success).toBe(false);
   });
 });

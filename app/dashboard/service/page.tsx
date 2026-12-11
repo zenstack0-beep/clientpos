@@ -6,6 +6,7 @@ import { ChevronLeft, Wrench } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal } from '@/lib/financial/decimal';
+import { serviceMaterialUsageSchema } from '@/lib/validation/service-materials';
 import { ServiceWorkspace, type ServiceJobRow, type ServiceEventRow, type ServiceMaterialRow, type ServiceMaterialProduct } from './service-workspace';
 import { ServiceSectionTabs } from './service-section-tabs';
 
@@ -52,13 +53,14 @@ export default async function AquariumServicePage({ searchParams }: { searchPara
   const rows = jobs.map(row => publicJob(row as Record<string, unknown>, canViewCosts));
   const [events, materialRecords] = rows.length ? await Promise.all([
     database.collection('service_job_events').find({ divisionId: 'aquarium-service', jobId: { $in: rows.map(row => row.id) }, ...technicianScope }, { projection: { _id: 0, id: 1, jobId: 1, eventType: 1, actorName: 1, status: 1, summary: 1, note: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 300 }).toArray(),
-    database.collection('service_material_issues').find({ divisionId: 'aquarium-service', jobId: { $in: rows.map(row => row.id) } }, { projection: { _id: 0, id: 1, jobId: 1, jobNumber: 1, productId: 1, productName: 1, sku: 1, unitId: 1, unitName: 1, quantity: 1, totalCost: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 500 }).toArray()
+    database.collection('service_material_issues').find({ divisionId: 'aquarium-service', jobId: { $in: rows.map(row => row.id) } }, { projection: { _id: 0, id: 1, jobId: 1, jobNumber: 1, productId: 1, productName: 1, sku: 1, unitId: 1, unitName: 1, quantity: 1, usageKind: 1, totalCost: 1, status: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 500 }).toArray()
   ]) : [[], []];
   const safeEvents: ServiceEventRow[] = events.map(row => ({ id: String(row.id), jobId: String(row.jobId), divisionId: 'aquarium-service', eventType: String(row.eventType), actorName: String(row.actorName || 'Staff'), status: String(row.status), summary: String(row.summary), ...(typeof row.note === 'string' ? { note: row.note } : {}), occurredAt: iso(row.occurredAt) || new Date(0).toISOString() }));
   const safeMaterials: ServiceMaterialRow[] = materialRecords.map(row => ({
     id: String(row.id), jobId: String(row.jobId), jobNumber: String(row.jobNumber), productId: String(row.productId), productName: String(row.productName),
     sku: String(row.sku), unitId: String(row.unitId), unitName: String(row.unitName), quantity: String(row.quantity), status: String(row.status),
-    occurredAt: iso(row.occurredAt) || new Date(0).toISOString(), ...(canViewCosts ? { totalCost: String(row.totalCost || '0.00') } : {})
+    occurredAt: iso(row.occurredAt) || new Date(0).toISOString(), usageKind: serviceMaterialUsageSchema.safeParse(row.usageKind).data,
+    ...(canViewCosts ? { totalCost: String(row.totalCost || '0.00') } : {})
   }));
   const inventoryLocation = await database.collection('inventory_locations').findOne({ id: 'aquarium-service', active: true, divisionIds: 'aquarium-service' }, { projection: { _id: 0, id: 1 } });
   const [stockBalances, catalog] = inventoryLocation ? await Promise.all([

@@ -4,14 +4,14 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
-import type { ServiceMaterialIssueCommand } from '@/lib/validation/service-materials';
+import { serviceMaterialUsageLabels, type ServiceMaterialIssueCommand, type ServiceMaterialUsage } from '@/lib/validation/service-materials';
 
 type Actor = { id: string; name: string; role: string };
 type StoredIssue = {
   id: string; payloadHash: string; createdByUserId: string; jobId: string; jobNumber: string; divisionId: string;
   locationId: string; productId: string; productName: string; sku: string; unitId: string; unitName: string;
   quantity: Decimal128; unitCost: Decimal128; totalCost: Decimal128; originMode: 'online' | 'offline'; status: 'posted';
-  occurredAt: Date; createdAt: Date;
+  occurredAt: Date; createdAt: Date; usageKind?: ServiceMaterialUsage;
 };
 
 function issueHash(command: ServiceMaterialIssueCommand) {
@@ -86,7 +86,8 @@ export async function issueServiceMaterialInTransaction(database: Db, session: C
     divisionId: 'aquarium-service', locationId: location.id, productId: product.id, productName: product.name, sku: product.sku,
     unitId: product.unitId, unitName: unit.name, quantity: Decimal128.fromString(amount.toFixed(unit.precision)),
     unitCost: Decimal128.fromString(unitCost.toFixed(8)), totalCost: Decimal128.fromString(totalCost.toFixed(2)),
-    originMode: command.originMode, status: 'posted', occurredAt, createdAt: now
+    originMode: command.originMode, status: 'posted', occurredAt, createdAt: now,
+    ...(command.usageKind ? { usageKind: command.usageKind } : {})
   };
   await issues.insertOne(issue, { session });
   await database.collection('inventory_movements').insertOne({
@@ -105,7 +106,8 @@ export async function issueServiceMaterialInTransaction(database: Db, session: C
   await database.collection('service_job_events').insertOne({
     id: randomUUID(), jobId: job.id, divisionId: 'aquarium-service', eventType: 'material_issued', actorId: actor.id,
     actorName: actor.name, createdByUserId: actor.id, assignedTechnicianId: job.assignedTechnicianId || null,
-    status: job.status, changedFields: ['materials'], summary: `${amount.toFixed(unit.precision)} ${unit.name} of ${product.name} issued`,
+    status: job.status, changedFields: ['materials'], summary: `${amount.toFixed(unit.precision)} ${unit.name} of ${product.name} issued${issue.usageKind ? ` · ${serviceMaterialUsageLabels[issue.usageKind]}` : ''}`,
+    ...(issue.usageKind ? { usageKind: issue.usageKind } : {}),
     originMode: command.originMode, occurredAt, createdAt: now
   }, { session });
   if (totalCost.isPositive()) await appendJournalEntry(database, session, {

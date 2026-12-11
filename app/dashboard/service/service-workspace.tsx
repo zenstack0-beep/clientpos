@@ -10,7 +10,7 @@ import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 import { serviceJobCreateSchema, serviceJobUpdateSchema, type ServiceJobStatus } from '@/lib/validation/service';
 import { serviceWorklistPageSize } from '@/lib/service/worklist';
-import { serviceMaterialIssueSchema } from '@/lib/validation/service-materials';
+import { serviceMaterialIssueSchema, serviceMaterialUsageLabels, serviceMaterialUsageSchema, type ServiceMaterialUsage } from '@/lib/validation/service-materials';
 import { VisitFishPanel } from './visit-fish-panel';
 
 export type ServiceJobRow = {
@@ -21,7 +21,7 @@ export type ServiceJobRow = {
   customerAcknowledgementName?: string; customerAcknowledgedAt?: string; revision: number; createdAt: string; updatedAt: string;
 };
 export type ServiceEventRow = { id: string; jobId: string; divisionId: 'aquarium-service'; eventType: string; actorName: string; status: string; summary: string; note?: string; occurredAt: string };
-export type ServiceMaterialRow = { id: string; jobId: string; jobNumber: string; productId: string; productName: string; sku: string; unitId: string; unitName: string; quantity: string; status: string; occurredAt: string; totalCost?: string };
+export type ServiceMaterialRow = { id: string; jobId: string; jobNumber: string; productId: string; productName: string; sku: string; unitId: string; unitName: string; quantity: string; status: string; occurredAt: string; totalCost?: string; usageKind?: ServiceMaterialUsage };
 export type ServiceMaterialProduct = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number; available: string };
 type CustomerOption = { id: string; name: string; phone: string };
 type TechnicianOption = { id: string; name: string; role: string };
@@ -108,7 +108,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
         combined.set(row.id, {
           id: row.id, jobId: row.jobId || '', jobNumber: row.jobNumber || '', productId: row.productId || '',
           productName: row.productName || '', sku: row.sku || '', unitId: row.unitId || '', unitName: row.unitName || '',
-          quantity: row.quantity || '', status: row.syncState === 'synchronized' ? 'posted' : row.status || 'pending-sync',
+          quantity: row.quantity || '', usageKind: serviceMaterialUsageSchema.safeParse(row.usageKind).data, status: row.syncState === 'synchronized' ? 'posted' : row.status || 'pending-sync',
           occurredAt: row.occurredAt || '', ...(typeof row.totalCost === 'string' ? { totalCost: row.totalCost } : {})
         });
       }
@@ -291,13 +291,13 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
       const issueId = crypto.randomUUID();
       const parsed = serviceMaterialIssueSchema.safeParse({
         issueId, jobId: job.id, divisionId: 'aquarium-service', productId: product.id,
-        quantity: amount.toFixed(product.precision), occurredAt: new Date().toISOString(), originMode: navigator.onLine ? 'online' : 'offline'
+        quantity: amount.toFixed(product.precision), usageKind: data.get('usageKind'), occurredAt: new Date().toISOString(), originMode: navigator.onLine ? 'online' : 'offline'
       });
-      if (!parsed.success) throw new Error('Check the product and quantity.');
+      if (!parsed.success) throw new Error('Check the product, quantity, and material use.');
       const command = parsed.data;
       const localIssue: ServiceMaterialRow = {
         id: issueId, jobId: job.id, jobNumber: job.jobNumber, productId: product.id, productName: product.name, sku: product.sku,
-        unitId: product.unitId, unitName: product.unitName, quantity: command.quantity, status: 'pending-sync', occurredAt: command.occurredAt || new Date().toISOString()
+        unitId: product.unitId, unitName: product.unitName, quantity: command.quantity, usageKind: command.usageKind, status: 'pending-sync', occurredAt: command.occurredAt || new Date().toISOString()
       };
 
       const saveOffline = async () => {
@@ -381,11 +381,12 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
           <section className="service-job-materials" aria-label={`Products used on ${job.jobNumber}`}>
             <header><div><h4>Products used</h4><p>Issues reduce stock at the Aquarium Service inventory location.</p></div>{canViewCosts && <strong>Job materials cost · LKR {job.materialCostTotal || '0.00'}</strong>}</header>
             {(materialsByJob.get(job.id) || []).length ? <ul>{(materialsByJob.get(job.id) || []).map(issue => <li key={issue.id}>
-              <span><b>{issue.productName}</b><small>{issue.quantity} {issue.unitName} · {issue.status === 'pending-sync' ? 'Pending sync; stock not posted yet' : localTime(issue.occurredAt)}</small></span>
+              <span><b>{issue.productName}</b><small>{issue.quantity} {issue.unitName} · {issue.usageKind ? `${serviceMaterialUsageLabels[issue.usageKind]} · ` : ''}{issue.status === 'pending-sync' ? 'Pending sync; stock not posted yet' : localTime(issue.occurredAt)}</small></span>
               {canViewCosts && issue.totalCost && <strong>LKR {issue.totalCost}</strong>}
             </li>)}</ul> : <p className="service-material-empty">No products have been issued to this job.</p>}
             {!terminal && <form className="service-material-form" onSubmit={event => void saveMaterial(job, event)}>
               <label>Service stock product<select name="productId" required defaultValue=""><option value="" disabled>Choose a stocked item</option>{availableProducts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.sku} · {item.available} {item.unitName} available</option>)}</select></label>
+              <label>Material use<select name="usageKind" required defaultValue="other">{serviceMaterialUsageSchema.options.map(kind => <option key={kind} value={kind}>{serviceMaterialUsageLabels[kind]}</option>)}</select></label>
               <label>Quantity<input name="quantity" type="number" min="0" step="any" required placeholder="1"/></label>
               <button className="outline-button" disabled={busy || !availableProducts.length}>{busy ? 'Saving…' : 'Record material use'}</button>
               <small>Use this product&apos;s configured quantity precision. The server checks stock and records weighted-average job cost. Offline issues wait for sync and do not reserve shared stock.</small>

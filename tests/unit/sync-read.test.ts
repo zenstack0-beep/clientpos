@@ -67,9 +67,9 @@ describe('synchronization read authorization', () => {
     const issues = ownerPlan.find(policy => policy.collection === 'service_material_issues')!;
     const entity = projectSyncEntity(issues, {
       id: 'issue-1', jobId: 'job-1', jobNumber: 'SJ-1', divisionId: 'aquarium-service', productName: 'Filter media',
-      quantity: '2', unitCost: '30.00', totalCost: '60.00', status: 'posted'
+      quantity: '2', usageKind: 'replaced_part', unitCost: '30.00', totalCost: '60.00', status: 'posted'
     }, owner, 1);
-    expect(entity?.data).toMatchObject({ quantity: '2', unitCost: '30.00', totalCost: '60.00' });
+    expect(entity?.data).toMatchObject({ quantity: '2', usageKind: 'replaced_part', unitCost: '30.00', totalCost: '60.00' });
     expect(projectSyncEntity(issues, { id: 'issue-2', divisionId: 'fish-farm' }, owner, 2)).toBeNull();
   });
 });
