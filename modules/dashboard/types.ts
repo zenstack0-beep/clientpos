@@ -14,6 +14,7 @@ export type OverviewSummary = {
     salesAmount: string;
     shopSalesIncluded: boolean;
     salesCount: number;
+    salesByDivision?: Record<string, { amount: string; count: number }>;
     salesDiscounts: string;
     averageInvoice: string;
     purchaseAmount: string;

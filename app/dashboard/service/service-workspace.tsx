@@ -12,6 +12,7 @@ import { serviceJobCreateSchema, serviceJobUpdateSchema, type ServiceJobStatus }
 import { serviceWorklistPageSize } from '@/lib/service/worklist';
 import { serviceMaterialIssueSchema, serviceMaterialUsageLabels, serviceMaterialUsageSchema, type ServiceMaterialUsage } from '@/lib/validation/service-materials';
 import { VisitFishPanel } from './visit-fish-panel';
+import { ServiceInvoicePanel } from './service-invoice-panel';
 
 export type ServiceJobRow = {
   id: string; divisionId: 'aquarium-service'; jobNumber: string; customerId: string; customerName: string; customerPhone: string; serviceLocationName: string; serviceAddress: string;
@@ -408,6 +409,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
             {job.status !== 'completed' && <label>Customer acknowledgement name <small>Recorded when completing this job.</small><input name="customerAcknowledgementName" minLength={2} maxLength={120} placeholder="Typed name, if provided"/></label>}
             <button className="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save job update'}</button>
           </form> : <p className="service-job-terminal">{job.customerAcknowledgementName ? `Acknowledged by ${job.customerAcknowledgementName}` : 'This job is closed.'}</p>}
+          {(role === 'owner' || role === 'manager') && job.status === 'completed' && <ServiceInvoicePanel jobId={job.id} userId={userId} online={online} pendingMaterials={(materialsByJob.get(job.id) || []).some(issue => issue.status !== 'posted')}/>}
           <details className="service-history"><summary>Job history · {jobEvents.length} event{jobEvents.length === 1 ? '' : 's'}</summary>{jobEvents.length ? <ol>{jobEvents.map(item => <li key={item.id}><b>{item.summary}</b><small>{localTime(item.occurredAt)} · {item.actorName}</small>{item.note && <p>{item.note}</p>}</li>)}</ol> : <p>No additional history events.</p>}</details>
           </details>
         </article>;

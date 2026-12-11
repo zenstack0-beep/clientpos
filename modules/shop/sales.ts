@@ -27,8 +27,14 @@ function decimalText(value: unknown, fallback = '0'): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 }
 
-export async function createSaleInTransaction(database: Db, session: ClientSession, actor: SaleActor, draft: SaleDraft) {
-  const saleHash = payloadHash(draft);
+export type ServiceSaleSource = {
+  jobId: string; jobNumber: string; site: string; notes: string;
+  lines: Array<{ id: string; description: string; quantity: string; unitPrice: string }>;
+};
+
+// This metadata is derived by the service invoice handler, never accepted by the POS API.
+export async function createSaleInTransaction(database: Db, session: ClientSession, actor: SaleActor, draft: SaleDraft, service?: ServiceSaleSource) {
+  const saleHash = service ? createHash('sha256').update(JSON.stringify([draft, service])).digest('hex') : payloadHash(draft);
   const sales = database.collection<ExistingSale & Record<string, unknown>>('sales');
   const duplicate = await sales.findOne({ id: draft.saleId }, { session });
   if (duplicate) {
@@ -49,7 +55,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   }
 
   const config = await database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session, projection: { units: 1 } });
-  if (!config) throw new Error('CATALOG_CONFIGURATION_UNAVAILABLE');
+  if (!config && !service) throw new Error('CATALOG_CONFIGURATION_UNAVAILABLE');
   const businessConfig = await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { session, projection: { settings: 1 } });
   const businessSettings = businessConfig?.settings ? readBusinessSettings(businessConfig.settings) : defaultBusinessSettings;
   const products = database.collection<SaleProduct>('products');
@@ -58,11 +64,20 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const lines: Array<Record<string, unknown> & { afterItemDiscount: Decimal; quantity: Decimal; stockCost: Decimal }> = [];
   let totalCost = new Decimal(0);
 
-  for (let index = 0; index < draft.items.length; index++) {
+  if (service) for (const line of service.lines) {
+    const amount = quantity(line.quantity, 3);
+    const price = money(line.unitPrice);
+    const gross = money(amount.times(price));
+    if (!amount.gt(0) || price.lt(0)) throw new Error('SERVICE_INVOICE_LINE_INVALID');
+    lines.push({ productId: line.id, name: line.description, sku: '', type: 'service', unitId: '', trackStock: false,
+      quantity: amount, unitPrice: price.toFixed(2), grossAmount: gross.toFixed(2), itemDiscountAmount: '0.00',
+      stockUnitCost: '0.00000000', costOfGoodsSold: '0.00', afterItemDiscount: gross, stockCost: new Decimal(0) });
+  }
+  for (let index = 0; !service && index < draft.items.length; index++) {
     const requested = draft.items[index];
     const product = await products.findOne({ id: requested.productId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, sku: 1, barcode: 1, type: 1, unitId: 1, active: 1, trackStock: 1, retailPrice: 1, wholesalePrice: 1 } });
     if (!product) throw new Error('PRODUCT_UNAVAILABLE');
-    const unit = config.units.find(row => row.id === product.unitId);
+    const unit = config?.units.find(row => row.id === product.unitId);
     if (!unit) throw new Error('PRODUCT_UNIT_UNAVAILABLE');
     const itemQuantity = quantity(requested.quantity, unit.precision);
     if (itemQuantity.lte(0)) throw new Error('INVALID_QUANTITY');
@@ -199,6 +214,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     discountAmount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(totalAmount.toFixed(2)),
     paidAmount: Decimal128.fromString(paidAmount.toFixed(2)), dueAmount: Decimal128.fromString(dueAmount.toFixed(2)),
     costOfGoodsSold: Decimal128.fromString(storedCost.toFixed(2)), payments, notes: draft.notes,
+    ...(service ? { serviceJobId: service.jobId, serviceJobNumber: service.jobNumber, serviceSite: service.site } : {}),
     createdByUserId: actor.id, originMode: draft.originMode, revision: 1, occurredAt, createdAt: now
   };
   await sales.insertOne(sale, { session });
@@ -215,11 +231,11 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const journalLines: Array<{ accountId: string; debit: string; credit: string; divisionId: string; memo?: string }> = [];
   for (const payment of draft.payments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });
   if (dueAmount.gt(0)) journalLines.push({ accountId: 'account-1100', debit: dueAmount.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Customer receivable' });
-  journalLines.push({ accountId: 'account-4000', debit: '0.00', credit: totalAmount.toFixed(2), divisionId: draft.divisionId, memo: 'Net sales' });
+  journalLines.push({ accountId: 'account-4000', debit: '0.00', credit: totalAmount.toFixed(2), divisionId: draft.divisionId, memo: service ? 'Aquarium service revenue' : 'Net sales' });
   if (storedCost.gt(0)) {
     journalLines.push({ accountId: 'account-5000', debit: storedCost.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Cost of goods sold' });
     journalLines.push({ accountId: 'account-1200', debit: '0.00', credit: storedCost.toFixed(2), divisionId: draft.divisionId, memo: 'Inventory issued' });
   }
-  await appendJournalEntry(database, session, { transactionId: draft.saleId, divisionId: draft.divisionId, occurredAt, description: `Sale ${invoiceNumber}`, lines: journalLines });
+  await appendJournalEntry(database, session, { transactionId: draft.saleId, divisionId: draft.divisionId, occurredAt, description: service ? `Aquarium service invoice ${invoiceNumber} · ${service.jobNumber}` : `Sale ${invoiceNumber}`, lines: journalLines });
   return { saleId: draft.saleId, invoiceNumber, totalAmount: totalAmount.toFixed(2), paidAmount: paidAmount.toFixed(2), dueAmount: dueAmount.toFixed(2), duplicate: false };
 }

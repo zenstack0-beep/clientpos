@@ -22,7 +22,7 @@ const money = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : new Date(String(value || 0)).toISOString();
 
 function zeroPeriod() {
-  return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', purchaseAmount: '0.00', purchaseCount: 0, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
+  return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', purchaseAmount: '0.00', purchaseCount: 0, salesByDivision: {} as Record<string, { amount: string; count: number }>, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
 }
 
 async function readPeriod(database: Db, period: { start: Date; endExclusive: Date }, divisionIds: string[], locationId: string, user: OverviewUser, financial: boolean, ownSales: boolean, includeDetails = true) {
@@ -40,8 +40,9 @@ async function readPeriod(database: Db, period: { start: Date; endExclusive: Dat
   };
   const purchaseFacets: Record<string, Document[]> = { total: [{ $group: { _id: null, amount: { $sum: '$totalAmount' }, count: { $sum: 1 } } }] };
   if (includeDetails) {
+    salesFacets.divisions = [{ $group: { _id: '$divisionId', amount: { $sum: '$totalAmount' }, count: { $sum: 1 } } }];
     salesFacets.days = [{ $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$occurredAt', timezone: 'Asia/Colombo' } }, amount: { $sum: '$totalAmount' } } }, { $sort: { _id: 1 } }];
-    salesFacets.products = [{ $unwind: '$items' }, { $group: { _id: '$items.productId', name: { $first: '$items.name' }, quantity: { $sum: '$items.quantity' }, sales: { $sum: '$items.netAmount' } } }, { $sort: { sales: -1 } }, { $limit: 5 }];
+    salesFacets.products = [{ $match: { serviceJobId: { $exists: false } } }, { $unwind: '$items' }, { $group: { _id: '$items.productId', name: { $first: '$items.name' }, quantity: { $sum: '$items.quantity' }, sales: { $sum: '$items.netAmount' } } }, { $sort: { sales: -1 } }, { $limit: 5 }];
     purchaseFacets.days = [{ $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$occurredAt', timezone: 'Asia/Colombo' } }, amount: { $sum: '$totalAmount' } } }, { $sort: { _id: 1 } }];
   }
   const salesPipeline: Document[] = [{ $match: salesMatch }, { $facet: salesFacets }];
@@ -63,6 +64,7 @@ async function readPeriod(database: Db, period: { start: Date; endExclusive: Dat
   result.purchaseAmount = money(new Decimal(amount(purchaseTotals.amount)));
   result.purchaseCount = Number(purchaseTotals.count || 0);
   if (includeDetails) {
+    result.salesByDivision = Object.fromEntries((Array.isArray(salesFacet.divisions) ? salesFacet.divisions as Document[] : []).map(row => [String(row._id), { amount: money(new Decimal(amount(row.amount))), count: Number(row.count || 0) }]));
     result.daily = mergeDaily(Array.isArray(salesFacet.days) ? salesFacet.days as Document[] : [], Array.isArray(purchaseFacet.days) ? purchaseFacet.days as Document[] : []);
     result.products = (Array.isArray(salesFacet.products) ? salesFacet.products as Document[] : []).map(row => ({ id: String(row._id || ''), name: String(row.name || 'Product'), quantity: amount(row.quantity), sales: money(new Decimal(amount(row.sales))) }));
   }
@@ -106,7 +108,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
   if (query.locationId && !locations.some(location => location.id === query.locationId)) throw new Error('OVERVIEW_LOCATION_FORBIDDEN');
   const selectedLocationIds = query.locationId ? [query.locationId] : locations.map(row => row.id);
   const locationFilter = query.locationId || '';
-  const selectedSalesDivisions = selectedDivisionIds.includes('aquarium-shop') && (!query.locationId || locations.some(location => location.id === query.locationId && location.divisionIds.includes('aquarium-shop'))) ? ['aquarium-shop'] : [];
+  const selectedSalesDivisions = selectedDivisionIds.filter(id => (id === 'aquarium-shop' || id === 'aquarium-service') && (!query.locationId || locations.some(location => location.id === query.locationId && location.divisionIds.includes(id))));
   const ownSales = !hasPermission(user.role, 'sales.read.all') && hasPermission(user.role, 'sales.read.own');
 
   const [current, previous, productCount, customerCount, supplierCount, stockRollup, stockByLocation, balanceRows, tankRows, batchRows, farmEvents, serviceRows, openSessions, saleActivity, purchaseActivity, farmActivity, serviceActivity] = await Promise.all([
@@ -153,7 +155,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
       } }
     ], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     hasPermission(user.role, 'sales.create') || financial ? database.collection('cash_sessions').countDocuments({ status: 'open', divisionId: { $in: selectedDivisionIds }, ...(user.role === 'cashier' ? { cashierUserId: user.id } : {}) }, { maxTimeMS: 5_000 }) : Promise.resolve(null),
-    financial && selectedSalesDivisions.length ? database.collection('sales').find({ divisionId: { $in: selectedSalesDivisions }, occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive }, ...(locationFilter ? { locationId: locationFilter } : {}), ...(ownSales ? { createdByUserId: user.id } : {}) }, { projection: { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, createdByUserId: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 8, maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
+    financial && selectedSalesDivisions.length ? database.collection('sales').find({ divisionId: { $in: selectedSalesDivisions }, occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive }, ...(locationFilter ? { locationId: locationFilter } : {}), ...(ownSales ? { createdByUserId: user.id } : {}) }, { projection: { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, createdByUserId: 1, occurredAt: 1, divisionId: 1 }, sort: { occurredAt: -1 }, limit: 8, maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     financial ? database.collection('purchases').find({ divisionId: { $in: selectedDivisionIds }, occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive }, ...(locationFilter ? { locationId: locationFilter } : {}) }, { projection: { _id: 0, id: 1, purchaseNumber: 1, supplierName: 1, divisionId: 1, totalAmount: 1, createdByUserId: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 8, maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     farm ? database.collection('farm_events').find({ divisionId: 'fish-farm', occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive } }, { projection: { _id: 0, id: 1, type: 1, quantity: 1, species: 1, createdByUserId: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 8, maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     service ? database.collection('service_jobs').find({ divisionId: 'aquarium-service', ...(user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {}), createdAt: { $gte: parsed.start, $lt: parsed.endExclusive } }, { projection: { _id: 0, id: 1, jobNumber: 1, customerName: 1, serviceType: 1, status: 1, createdByUserId: 1, scheduledAt: 1, createdAt: 1 }, sort: { createdAt: -1 }, limit: 8, maxTimeMS: 5_000 }).toArray() : Promise.resolve([])
@@ -172,7 +174,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
   const users = userIds.length ? await database.collection('users').find({ id: { $in: userIds }, active: true }, { projection: { _id: 0, id: 1, name: 1 }, maxTimeMS: 5_000 }).toArray() : [];
   const names = new Map(users.map(row => [String(row.id), String(row.name || 'Staff')]));
   const activity: OverviewSummary['activity'] = [
-    ...saleActivity.map(row => ({ id: `sale:${String(row.id)}`, kind: 'sale' as const, reference: String(row.invoiceNumber || 'Sale'), summary: String(row.customerName || 'Walk-in sale'), divisionId: 'aquarium-shop', employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: amount(row.totalAmount), occurredAt: iso(row.occurredAt), href: `/dashboard/sales/${String(row.id)}` })),
+    ...saleActivity.map(row => ({ id: `sale:${String(row.id)}`, kind: 'sale' as const, reference: String(row.invoiceNumber || 'Sale'), summary: String(row.customerName || 'Walk-in sale'), divisionId: String(row.divisionId || 'aquarium-shop'), employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: amount(row.totalAmount), occurredAt: iso(row.occurredAt), href: `/dashboard/sales/${String(row.id)}` })),
     ...purchaseActivity.map(row => ({ id: `purchase:${String(row.id)}`, kind: 'purchase' as const, reference: String(row.purchaseNumber || 'Purchase'), summary: String(row.supplierName || 'Goods received'), divisionId: String(row.divisionId || ''), employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: amount(row.totalAmount), occurredAt: iso(row.occurredAt), href: `/dashboard/purchases/${String(row.id)}` })),
     ...farmActivity.map(row => ({ id: `farm:${String(row.id)}`, kind: 'farm' as const, reference: String(row.type || 'Farm record').replaceAll('_', ' '), summary: `${String(row.species || 'Farm')} · ${amount(row.quantity)}`, divisionId: 'fish-farm', employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: null, occurredAt: iso(row.occurredAt), href: '/dashboard/farm' })),
     ...serviceActivity.map(row => ({ id: `service:${String(row.id)}`, kind: 'service' as const, reference: String(row.jobNumber || 'Service job'), summary: `${String(row.serviceType || 'Service')} · ${String(row.status || 'pending').replaceAll('_', ' ')}`, divisionId: 'aquarium-service', employee: names.get(String(row.createdByUserId || '')) || 'Staff', amount: null, occurredAt: iso(row.createdAt), href: '/dashboard/service' }))
@@ -182,6 +184,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     salesAmount: current.salesAmount,
     shopSalesIncluded: selectedSalesDivisions.length > 0,
     salesCount: current.salesCount,
+    salesByDivision: current.salesByDivision,
     salesDiscounts: current.salesDiscounts,
     averageInvoice: current.averageInvoice,
     purchaseAmount: current.purchaseAmount,
