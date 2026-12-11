@@ -34,7 +34,8 @@ describe('professional bill formats', () => {
     expect(resolveBillFormat('business')).toBe('invoice');
     const auto = { ...defaultBusinessSettings, printAlignment: 'auto' as const, shiftRight: 9, textSize: 150, printScale: 120, autoCenter: false };
     expect(billPaperLayout('receipt', auto)).toMatchObject({ alignment: 'auto', size: 'auto', maxWidth: '112mm', offsetX: 0, scale: 1, textFactor: 1, center: true });
-    expect(billPrintPageCss(billPaperLayout('invoice', auto))).toContain('size: auto;');
+    expect(billPrintPageCss(billPaperLayout('invoice', auto))).toBe('@page { size: auto; margin: 8mm; }');
+    expect(billPrintPageCss(billPaperLayout('receipt', auto))).toBe('@page { size: auto; margin: 0; }');
   });
 
   it('preserves legacy calibration and validates and restores new print options', () => {

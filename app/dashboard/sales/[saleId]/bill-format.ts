@@ -40,5 +40,5 @@ export function billPaperLayout(format: BillFormat, settings: BusinessSettings) 
 }
 
 export function billPrintPageCss(layout: ReturnType<typeof billPaperLayout>) {
-  return `@page bluewater-bill { size: ${layout.size}; margin: ${layout.pageMargin}; }`;
+  return `@page { size: ${layout.size}; margin: ${layout.pageMargin}; }`;
 }

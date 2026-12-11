@@ -65,8 +65,16 @@
   .bill:not(.receipt) .logo { width:52px; }
 }
 @media print {
+  /* Print in a normal block flow. Keeping the dashboard flex shell or
+     starting a named page after that shell can produce a blank first sheet. */
+  :global(.erp-app-shell):has(article.bill:global(.invoice-paper)) :global(.workspace-skip) { display:none !important; }
+  :global(.erp-app-shell):has(article.bill:global(.invoice-paper)),
+  :global(.erp-app-shell):has(article.bill:global(.invoice-paper)) :is(:global(.erp-main-column), :global(.erp-page-slot), :global(.invoice-shell), :global(.invoice-page)) {
+    display:block !important; position:static !important; width:auto !important; height:auto !important;
+    min-height:0 !important; max-height:none !important; margin:0 !important; padding:0 !important; overflow:visible !important;
+    break-before:auto !important; break-after:auto !important;
+  }
   :global(.erp-page-slot) article.bill {
-    page:bluewater-bill;
     max-width:max(1px, calc(100% - var(--bill-offset-reserve))) !important;
     width:var(--bill-print-max) !important;
     margin:var(--bill-offset-top) var(--bill-center) var(--bill-offset-bottom) !important;
