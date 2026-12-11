@@ -53,9 +53,10 @@ body {
   border-left: 0;
   border-radius: 10px;
   padding-inline: 12px;
-  transition: background .18s var(--mt-ease), color .18s var(--mt-ease), transform .18s var(--mt-ease);
+  transition: background-color .15s ease, color .15s ease;
 }
-.erp-nav-link:hover { background: #ffffff14; transform: translateX(2px); }
+.erp-nav-link:hover { background: #ffffff1a; }
+@media (min-width: 681px) { .erp-nav-groups { overflow-x: hidden; overscroll-behavior: contain; } }
 .erp-nav-link.active {
   background: linear-gradient(90deg, color-mix(in srgb, var(--erp-accent, #0b8d80) 55%, transparent), #ffffff10);
   box-shadow: inset 0 0 0 1px #ffffff1a;
@@ -109,13 +110,12 @@ body {
 .erp-page-slot .bw-overview-kpi,
 .erp-page-slot .bw-overview-division-card,
 .erp-page-slot .service-job-card {
-  transition: transform .2s var(--mt-ease), box-shadow .2s var(--mt-ease), border-color .2s var(--mt-ease);
+  transition: box-shadow .2s ease, border-color .2s ease;
 }
 .erp-page-slot .dashboard-division:hover,
 .erp-page-slot .bw-overview-kpi:hover,
 .erp-page-slot .bw-overview-division-card:hover,
 .erp-page-slot .service-job-card:hover {
-  transform: translateY(-3px);
   box-shadow: var(--mt-shadow);
   border-color: color-mix(in srgb, var(--erp-accent, #0b8d80) 45%, var(--erp-line));
 }
@@ -138,38 +138,36 @@ body {
   border: 0;
   font-weight: 650;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--erp-accent, #0b8d80) 30%, transparent);
-  transition: transform .15s var(--mt-ease), box-shadow .15s var(--mt-ease), filter .15s var(--mt-ease);
+  transition: box-shadow .15s ease, filter .15s ease;
 }
 .erp-page-slot .primary-link:hover,
 .erp-page-slot .form-submit:hover:not(:disabled) {
-  transform: translateY(-1px);
   filter: brightness(1.06);
   box-shadow: 0 10px 22px color-mix(in srgb, var(--erp-accent, #0b8d80) 38%, transparent);
 }
 .erp-page-slot .primary-link:active,
-.erp-page-slot .form-submit:active { transform: translateY(0) scale(.98); }
+.erp-page-slot .form-submit:active { filter: brightness(.96); }
 .erp-page-slot .outline-button {
   border-radius: 11px;
   min-height: 40px;
   background: var(--erp-panel, #fff);
   border: 1px solid var(--erp-line);
   box-shadow: var(--mt-shadow-sm);
-  transition: all .15s var(--mt-ease);
+  transition: border-color .15s ease, color .15s ease, background-color .15s ease;
 }
 .erp-page-slot .outline-button:hover {
   border-color: var(--erp-accent, #0b8d80);
   color: var(--erp-accent, #0b8d80);
-  transform: translateY(-1px);
 }
 .dashboard-quick-actions a {
   min-height: 40px; border-radius: 11px; box-shadow: var(--mt-shadow-sm);
-  transition: all .15s var(--mt-ease);
+  transition: filter .15s ease;
 }
 .dashboard-quick-actions a:first-child {
   background: linear-gradient(135deg, var(--erp-accent, #0b8d80), color-mix(in srgb, var(--erp-accent, #0b8d80) 70%, #0f3a5f));
   border-color: transparent;
 }
-.dashboard-quick-actions a:hover { transform: translateY(-1px); }
+.dashboard-quick-actions a:hover { filter: brightness(1.05); }
 
 /* ---------- Inputs ---------- */
 .erp-app-shell input:not([type="checkbox"]):not([type="radio"]),
@@ -205,6 +203,40 @@ body {
 /* ---------- POS ---------- */
 .erp-page-slot .pos-checkout { box-shadow: var(--mt-shadow); border-top: 4px solid var(--erp-accent, #0b8d80); }
 
+/* ---------- POS customer phone lookup ---------- */
+.pos-customer-lookup { display: grid; gap: 8px; position: relative; }
+.pos-customer-lookup > label { font-weight: 650; }
+.pos-customer-lookup > label small { font-weight: 400; color: var(--erp-muted, #6b7f90); }
+.pos-customer-search { position: relative; }
+.pos-customer-search input { width: 100%; }
+.pos-customer-results {
+  position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); display: grid; max-height: 320px; overflow: auto;
+  padding: 6px; border: 1px solid var(--erp-line, #e1e8f0); border-radius: 14px; background: var(--erp-panel, #fff); box-shadow: var(--mt-shadow-lg);
+}
+.pos-customer-option {
+  display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit;
+}
+.pos-customer-option b { font-size: 14px; }
+.pos-customer-option small { color: var(--erp-muted, #6b7f90); font-size: 12px; }
+.pos-customer-option:hover, .pos-customer-option:focus-visible { background: color-mix(in srgb, var(--erp-accent, #0b8d80) 10%, transparent); }
+.pos-customer-register { margin-top: 4px; border-top: 1px dashed var(--erp-line, #e1e8f0); border-radius: 0 0 10px 10px; }
+.pos-customer-register b { color: var(--erp-accent, #0b8d80); }
+.pos-customer-none { margin: 0; padding: 10px 12px; color: var(--erp-muted, #6b7f90); font-size: 13px; }
+.pos-customer-chip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--erp-accent, #0b8d80) 40%, var(--erp-line, #e1e8f0));
+  background: color-mix(in srgb, var(--erp-accent, #0b8d80) 8%, var(--erp-panel, #fff));
+}
+.pos-customer-chip div { display: grid; gap: 2px; min-width: 0; }
+.pos-customer-chip b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.pos-customer-chip small { color: var(--erp-muted, #6b7f90); font-size: 12px; }
+.pos-customer-register-form {
+  display: grid; gap: 10px; padding: 14px; border-radius: 14px; border: 1px solid var(--erp-line, #e1e8f0); background: color-mix(in srgb, var(--erp-panel, #fff) 92%, #5b7a99 8%);
+}
+.pos-customer-register-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.pos-customer-register-actions { display: flex; gap: 8px; }
+.pos-customer-register-actions .form-submit { flex: 1; min-height: 42px; cursor: pointer; }
+
 /* ---------- Scrollbars ---------- */
 * { scrollbar-width: thin; scrollbar-color: #9fb2c3 transparent; }
 
@@ -215,8 +247,8 @@ body { background: var(--paper); }
 .hero-copy h1 em { font-style: normal; background: linear-gradient(90deg, var(--teal), #3b82f6); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero-art { border-radius: 28px; box-shadow: var(--mt-shadow-lg); }
 .primary-link { border-radius: 12px; background: linear-gradient(135deg, var(--navy), #1b5f7e); }
-.division-card, .auth-card { border-radius: 20px; box-shadow: var(--mt-shadow); background: #fff; transition: transform .2s var(--mt-ease), box-shadow .2s var(--mt-ease); }
-.division-card:hover { transform: translateY(-4px); box-shadow: var(--mt-shadow-lg); }
+.division-card, .auth-card { border-radius: 20px; box-shadow: var(--mt-shadow); background: #fff; transition: box-shadow .2s ease; }
+.division-card:hover { box-shadow: var(--mt-shadow-lg); }
 .auth-card h1, .section-heading h2, .module-intro h2 { font-family: Inter, system-ui, sans-serif; font-weight: 750; letter-spacing: -.03em; }
 .auth-form input { height: 50px; border-radius: 12px; }
 .auth-form input:focus { box-shadow: 0 0 0 4px #0d948824; }
@@ -242,7 +274,53 @@ body:has(.auth-shell) { background: radial-gradient(700px 400px at 90% 0%, #0d94
   html { scroll-behavior: auto; }
   .erp-app-shell *, .division-card, .primary-link { transition: none !important; animation: none !important; }
 }
+
+/* ==========================================================================
+   PRINT / INVOICE / RECEIPT FIX — plain white page, original print sizes.
+   Placed last so it wins over the modern screen theme.
+   ========================================================================== */
 @media print {
-  .erp-toolbar, .erp-sidebar { box-shadow: none; }
-  .erp-page-slot .table-wrap tbody tr:nth-child(even) td { background: transparent; }
+  html, body, .erp-app-shell, .erp-page-slot, .erp-page-slot > .dashboard-shell,
+  .invoice-shell, .invoice-page, .invoice-paper {
+    background: #fff !important; background-image: none !important; color: #111 !important;
+    box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  .erp-app-shell::before, .erp-app-shell::after, .invoice-paper::before, .invoice-paper::after { content: none !important; display: none !important; }
+  .erp-page-slot .table-wrap, .erp-page-slot .invoice-table,
+  .erp-page-slot .table-wrap th, .erp-page-slot .table-wrap td,
+  .erp-page-slot .table-wrap tbody tr, .erp-page-slot .table-wrap tbody tr td,
+  .erp-page-slot .table-wrap tbody tr:nth-child(even) td, .erp-page-slot .table-wrap tbody tr:hover td {
+    background: #fff !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important;
+  }
+  .invoice-table th, .invoice-table td { border-bottom: 1px solid #ccc !important; }
+  .invoice-meta > div, .invoice-totals > div, .invoice-payment, .invoice-status { background: transparent !important; box-shadow: none !important; }
+  .invoice-paper * { text-shadow: none !important; animation: none !important; transition: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* original (un-enlarged) invoice sizes so paper/thermal layouts stay exactly as before */
+  .invoice-page{max-width:1100px}
+  .invoice-actions{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+  .invoice-paper{max-width:850px;margin:auto;background:white;border:1px solid var(--line);border-radius:10px;padding:34px}
+  .invoice-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  .invoice-heading .eyebrow{margin:0 0 8px}
+  .invoice-heading h1{font:400 28px Georgia,serif;color:var(--navy);margin:0}
+  .invoice-heading p:last-child{font-size:11px;color:var(--muted);margin:7px 0 0}
+  .invoice-status{padding:8px 10px;border:1px solid #b9ded4;border-radius:5px;color:#287d6f;font-size:9px;letter-spacing:.13em;font-weight:700}
+  .invoice-meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:19px 0}
+  .invoice-meta div{display:grid;gap:5px}
+  .invoice-meta span{font-size:9px;color:#82949a;text-transform:uppercase;letter-spacing:.1em}
+  .invoice-meta b{font-size:11px;color:#3d5963}
+  .invoice-table{border-radius:7px}
+  .invoice-totals{width:min(100%,330px);margin:18px 0 0 auto;display:grid;gap:9px}
+  .invoice-totals>div{display:flex;justify-content:space-between;gap:20px;font-size:11px;color:#72868e}
+  .invoice-totals b{color:var(--navy)}
+  .invoice-totals .invoice-total{border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+  .invoice-payment{border-top:1px solid var(--line);margin-top:19px;padding-top:15px}
+  .invoice-payment h2{font-size:12px;color:var(--navy);margin:0 0 10px}
+  .invoice-payment p{display:flex;justify-content:space-between;gap:20px;font-size:10px;color:#6d828a;margin:8px 0}
+  .invoice-notes{font-size:11px;color:#6d828a;white-space:pre-wrap;margin-top:20px}
+  .invoice-footer{border-top:1px solid var(--line);margin-top:23px;padding-top:15px;text-align:center;color:#80939a;font-size:10px}
+  .invoice-heading h1 { font-size: 24px; }
+  .erp-page-slot .invoice-table td b { font-size: 10px !important; }
+  .erp-page-slot .invoice-table td small { font-size: 9px !important; }
+  .invoice-paper { background: #fff !important; }
 }
