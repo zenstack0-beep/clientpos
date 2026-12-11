@@ -350,3 +350,94 @@
   .bw-overview-widget.is-fullscreen { inset: 5px; }
   .bw-overview-live-counts { gap: 7px 10px; }
 }
+
+/* ==========================================================================
+   Mobile responsiveness fixes (appended - no existing rule above was changed)
+   1. Stops the browser auto-zooming ("enlarging") a page when a field is tapped
+   2. Stops wide content from stretching the page sideways
+   3. Makes grids, headers and toolbars shrink/wrap on narrow screens
+   4. Slightly larger text and tap targets on phones
+   ========================================================================== */
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* iOS Safari / Android Chrome zoom the whole page when a focused field is under 16px. */
+@media screen and (max-width: 1024px) and (pointer: coarse), screen and (max-width: 760px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea { font-size: 16px !important; }
+  a, button, label, summary, select, [role="button"] { touch-action: manipulation; }
+}
+
+@media screen and (max-width: 980px) {
+  .pos-layout { grid-template-columns: minmax(0, 1fr); }
+  .pos-products, .pos-checkout { min-width: 0; max-width: 100%; }
+}
+
+@media screen and (max-width: 760px) {
+  body { overflow-x: clip; }
+  .erp-app-shell, .erp-access-shell, .erp-entry-shell, .auth-shell, .offline-page { overflow-x: clip; }
+  .auth-shell { grid-template-columns: minmax(0, 1fr); }
+  .auth-shell > * { min-width: 0; }
+
+  .erp-main-column, .erp-page-slot, .erp-page-slot .dashboard-main { min-width: 0; max-width: 100%; }
+  .erp-page-slot .dashboard-top, .erp-page-slot .module-intro, .invoice-heading { flex-wrap: wrap; }
+  .erp-page-slot .module-intro > div, .erp-page-slot .dashboard-top > div { min-width: 0; }
+  .erp-page-slot .dashboard-actions, .invoice-actions, .form-panel-head, .inventory-filter, .product-table-tools, .service-section-tabs, .pos-section-head { flex-wrap: wrap; }
+  .invoice-actions { gap: 8px; }
+  .form-panel-head > *, .pos-section-head > * { min-width: 0; }
+  .erp-page-slot .form-panel { min-width: 0; max-width: 100%; }
+  .erp-entry-actions { min-width: 0; }
+
+  .erp-toolbar { gap: 8px; }
+  .erp-workspace-label { min-width: 0; flex: 1 1 auto; }
+  .erp-workspace-label b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .erp-toolbar-tools { min-width: 0; flex: none; }
+  .erp-mobile-navigation a, .erp-mobile-navigation > button { min-width: 0; }
+
+  .table-wrap, .invoice-table, .statement-table { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .invoice-paper { min-width: 0; }
+  .inventory-summary > div { flex: 1 1 140px; min-width: min(140px, 100%); }
+  .inventory-filter select { min-width: 0; }
+  .settings-preview { min-width: 0; overflow-x: auto; }
+
+  .pos-cart-controls { flex-wrap: wrap; }
+  .pos-cart-controls input { width: min(96px, 100%); }
+  .pos-cart-heading > div, .pos-cart-controls label { min-width: 0; }
+  .pos-product-card b, .pos-product-card small { overflow-wrap: anywhere; }
+
+  .bw-overview-controls select, .bw-overview-date-inputs input { min-height: 40px; }
+  .bw-overview-chart, .bw-overview-widget-body { min-width: 0; }
+}
+
+@media screen and (max-width: 620px) {
+  .purchase-line, .purchase-line.purchase-payment { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .purchase-line > * { min-width: 0; }
+}
+
+@media screen and (max-width: 520px) {
+  .pos-payment-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .service-material-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .service-calendar-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .service-calendar-toolbar strong { min-width: 0; text-align: center; }
+  .service-calendar-toolbar .outline-button:last-child { justify-self: auto; }
+  .service-section-tabs a { flex: 1 1 auto; text-align: center; }
+}
+
+/* Phone readability and tap targets */
+@media screen and (max-width: 680px) {
+  .erp-page-slot .table-wrap th { font-size: 10px; }
+  .erp-page-slot .table-wrap td, .erp-page-slot .table-wrap td b { font-size: 12px; }
+  .erp-page-slot .module-intro p:last-child, .erp-page-slot .form-panel-head p, .erp-page-slot .dashboard-intro p:last-child { font-size: 12px; }
+  .erp-page-slot .form-panel-head h3 { font-size: 15px; }
+  .erp-page-slot .entity-form label, .erp-page-slot .payment-form label, .erp-offline-content .entity-form label, .erp-offline-content .payment-form label,
+  .erp-app-shell .record-form > label, .settings-grid > label, .purchase-fields label, .service-create-form label, .service-update-form label,
+  .cash-session-form label, .pos-search, .pos-customer, .pos-discount, .pos-category-filter, .inventory-filter label { font-size: 12px; }
+  .erp-page-slot .outline-button, .erp-page-slot .dashboard-quick-actions a { min-height: 40px; font-size: 12px; }
+  .erp-page-slot .form-submit, .erp-app-shell .primary-button, .erp-app-shell .record-form > button { min-height: 44px; font-size: 13px; }
+  .pos-product-card b { font-size: 12px; }
+  .pos-product-card small, .pos-cart-heading small { font-size: 10px; }
+  .pos-cart-heading b, .pos-totals > div, .pos-balance { font-size: 12px; }
+  .service-job-head p, .service-job-meta span, .service-job-address, .service-job-description { font-size: 12px; }
+  .erp-mobile-navigation a, .erp-mobile-navigation > button { font-size: 11px; }
+}
