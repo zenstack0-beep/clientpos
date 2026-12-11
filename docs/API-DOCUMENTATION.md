@@ -22,6 +22,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET/POST | `/api/products` | `products.read` / `products.manage` | Search catalogue and create product with optional brand and primary supplier; selected suppliers must be active. Supplier links are returned only to `suppliers.manage` users |
+| GET | `/api/products/export` | `products.read` | Stream the complete cloud catalogue as formula-safe CSV; inactive products are omitted unless the user can manage products, cost/wholesale fields require `accounting.read`, and supplier details are not exported |
 | GET/PATCH | `/api/products/{productId}` | `products.read` / `products.manage` | Read product and price history; revisioned metadata/brand/supplier/price/active-state edits with append-only audit. Supplier links are returned only to `suppliers.manage` users; wholesale edits additionally require `accounting.read`; edits can also queue through `/api/sync/push` while offline |
 | POST | `/api/catalog/categories` | `products.manage` | Add, activate, or deactivate a category with an expected catalogue revision and append-only event; category changes require a live connection |
 | POST | `/api/products/import/preview` | `products.manage` | Check up to 100 validated CSV product codes against the current catalogue; read-only duplicate preview |

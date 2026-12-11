@@ -719,19 +719,23 @@ Product managers can select active products and print A4 cut sheets with one to 
 
 ### Added
 
-- `lib/catalog/product-csv.ts`
-- `tests/unit/product-csv.test.ts`
+- `app/api/products/export/route.ts`
+- `tests/unit/products-export-route.test.ts`
 
 ### Updated
 
+- `lib/catalog/product-csv.ts`
+- `tests/unit/product-csv.test.ts`
 - `app/dashboard/products/product-table.tsx`
+- `app/records.css`
 - `docs/FILE-INVENTORY.md`
+- `docs/API-DOCUMENTATION.md`
 - `docs/IMPLEMENTATION-STATUS.md`
 - `docs/REQUIREMENTS-TRACEABILITY.md`
 - `docs/TESTING.md`
 - `docs/USER-GUIDE.md`
 
-The Products table exports its visible product rows as UTF-8 CSV with a byte-order mark, fully quoted cells, escaped embedded quotes, and a leading apostrophe for formula-like values. Purchase cost and wholesale price are omitted unless the row projection is authorized for accounting fields. This uses the current client-side catalogue list, including offline pending rows; the server page currently supplies at most 200 products. All-catalog pagination and browser-download acceptance remain outstanding; CSV import is documented in the next slice.
+The Products table retains its visible-row export for offline and pending local products, and adds an authenticated `/api/products/export` download for every cloud product using a MongoDB cursor and one-row CSV streaming. The export uses a UTF-8 byte-order mark, quoted cells, escaped embedded quotes, and formula-safe values. Inactive products are omitted unless the user can manage products; purchase cost and wholesale fields require `accounting.read`, and supplier fields are excluded. The endpoint projects only exported fields and closes its cursor on completion, cancellation, or read error. Unit tests cover authentication, role filters, accounting-field projection, and cursor behavior; cloud export requires a live connection, while deployed API/browser-download acceptance remains outstanding. CSV import is documented in the next slice.
 
 ## Product CSV import
 

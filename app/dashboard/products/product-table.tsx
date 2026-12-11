@@ -193,7 +193,10 @@ export function ProductTable({ serverRows, showCost, units, categories, supplier
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <>
-    <div className="product-table-tools">{canManage && <label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label>}<span>{visibleRows.length} products</span><button type="button" className="outline-button" onClick={exportVisibleProducts}>Export visible CSV</button></div>
+    <div className="product-table-tools">{canManage && <label><input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)}/> Show inactive products</label>}<span>{visibleRows.length} products</span><button type="button" className="outline-button" onClick={exportVisibleProducts}>Export visible CSV</button>
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Native anchors are required to download route-handler CSV responses. */}
+      <a className="outline-button" href="/api/products/export">Export all cloud products</a>
+    </div>
     {canManage && <div className={labelStyles.toolbar}>
       <div className={labelStyles.details}><b>Barcode labels</b><small>Use the product barcode, or its SKU when no barcode is saved. Codes must be up to 24 printable ASCII characters.</small></div>
       <label className={labelStyles.copies}>Copies per product<input type="number" min="1" max="50" step="1" value={labelCopies} onChange={event => setLabelCopies(Math.max(1, Math.min(50, Number(event.target.value) || 1)))}/></label>
