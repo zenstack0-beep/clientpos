@@ -169,6 +169,7 @@ export function OverviewDashboard({
   const farmActivityHref = (activity: string, anchor: string) => drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId, { activity }) + '#' + anchor;
 
   function applyPreset(next: OverviewPreset) {
+    setShowCustom(false);
     setPreset(next);
     setRangeError('');
     if (next !== 'custom') setRange(overviewPresetRange(next));
@@ -255,7 +256,7 @@ export function OverviewDashboard({
 
     <form className="bw-overview-controls" aria-label="Dashboard filters" onSubmit={event => { event.preventDefault(); void loadSummary(range, divisionId, locationId, preset); }}>
       <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline || loading} onChange={event => applyPreset(event.target.value as OverviewPreset)}>{overviewPresets.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      {preset === 'custom' && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
+      {preset === 'custom' && !showCustom && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
       <label><span>Division</span><select value={divisionId} disabled={offline || loading || !summary?.divisions.length} onChange={event => setDivision(event.target.value)}><option value="">All permitted divisions</option>{summary?.divisions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       <label><span>Location</span><select value={locationId} disabled={offline || loading || !summary?.locations.length} onChange={event => setLocationId(event.target.value)}><option value="">All permitted locations</option>{summary?.locations.filter(row => !divisionId || row.divisionIds.includes(divisionId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       <button className="outline-button bw-overview-apply" type="submit" disabled={offline || loading}><ChevronDown size={14}/> Apply filters</button>
@@ -273,7 +274,7 @@ export function OverviewDashboard({
           <div className="bw-finance-period">
             <div><strong>Reporting period</strong><span aria-live="polite">{appliedRange.from} to {appliedRange.to}{offline || !online ? ' · last saved view' : ''}</span></div>
             <div className="bw-finance-presets" role="group" aria-label="Financial snapshot date ranges">
-              {overviewPresets.filter(([key]) => quickPeriods.includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-pressed={key === 'custom' ? showCustom : appliedPreset === key && !showCustom} onClick={() => {
+              {overviewPresets.filter(([key]) => quickPeriods.includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-pressed={key === 'custom' ? showCustom || appliedPreset === 'custom' : appliedPreset === key && !showCustom} onClick={() => {
                 setRangeError('');
                 if (key === 'custom') {
                   if (!showCustom) { setRange(appliedRange); setPreset('custom'); }
