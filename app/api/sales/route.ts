@@ -3,6 +3,10 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { saleSchema } from '@/lib/validation/sale';
 import { createSaleInTransaction } from '@/modules/shop/sales';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
+import { decimal } from '@/lib/financial/decimal';
+import Decimal from 'decimal.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +31,10 @@ export async function GET(request: Request) {
     projection: { _id: 0, id: 1, invoiceNumber: 1, divisionId: 1, locationId: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, createdByUserId: 1, occurredAt: 1, createdAt: 1 },
     sort: { createdAt: -1 }, limit: 100
   }).toArray();
-  return NextResponse.json({ sales: rows.map(row => ({ ...row, totalAmount: String(row.totalAmount), paidAmount: String(row.paidAmount), dueAmount: String(row.dueAmount) })) }, { headers: { 'Cache-Control': 'no-store' } });
+  const allocations = rows.length ? await context.database.collection<{ saleId: string; amount: { toString(): string } }>('payment_allocations').find({ saleId: { $in: rows.map(row => String(row.id)) } }, { projection: { _id: 0, saleId: 1, amount: 1 } }).toArray() : [];
+  const allocatedBySale = new Map<string, string>();
+  for (const allocation of allocations) allocatedBySale.set(allocation.saleId, decimal(allocatedBySale.get(allocation.saleId) || '0').plus(allocation.amount.toString()).toFixed(2));
+  return NextResponse.json({ sales: rows.map(row => ({ ...row, totalAmount: String(row.totalAmount), paidAmount: String(row.paidAmount), dueAmount: Decimal.max(0, decimal(String(row.dueAmount)).minus(allocatedBySale.get(String(row.id)) || '0')).toFixed(2) })) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -41,12 +48,15 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* schema response below */ }
   const parsed = saleSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the invoice details and try again.' }, { status: 400 });
+  const hasCash = parsed.data.payments.some(payment => payment.method === 'cash');
+  const deviceId = hasCash ? requestCashSessionDeviceId(request) : null;
+  if (hasCash && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
 
   const session = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof createSaleInTransaction>> | undefined;
     await session.withTransaction(async () => {
-      result = await createSaleInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await createSaleInTransaction(context.database, session, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Sale could not be saved.' }, { status: 500 });
     return NextResponse.json({ sale: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
@@ -62,8 +72,10 @@ export async function POST(request: Request) {
       INSUFFICIENT_STOCK: 'Available stock is not sufficient for this sale.', PAYMENT_EXCEEDS_TOTAL: 'Payment amounts exceed the invoice total.',
       CUSTOMER_REQUIRED_FOR_CREDIT: 'Select a customer before leaving an invoice balance.', CREDIT_NOT_AUTHORIZED: 'Your role cannot create a credit sale.',
       CUSTOMER_CREDIT_LIMIT: 'This sale exceeds the customer credit limit.', CUSTOMER_REQUIRED_FOR_ADVANCE: 'Select a customer to use an advance payment.',
-      CUSTOMER_ADVANCE_INSUFFICIENT: 'The customer advance is not sufficient for this payment.', SALE_TOTAL_INVALID: 'Invoice total must be greater than zero.'
+      CUSTOMER_ADVANCE_INSUFFICIENT: 'The customer advance is not sufficient for this payment.', SALE_TOTAL_INVALID: 'Invoice total must be greater than zero.',
+      CASH_SESSION_REQUIRED: 'Open your cash register session before taking cash for this sale.', CASH_SESSION_UNAVAILABLE: 'Your cash register session is closed or belongs to another cashier.'
     };
+    if (code === 'CASH_SESSION_DEVICE_MISMATCH') return NextResponse.json({ error: 'This cash session is assigned to another browser. Use the browser that opened the session.' }, { status: 409 });
     if (clientErrors[code]) return NextResponse.json({ error: clientErrors[code] }, { status: 400 });
     return NextResponse.json({ error: 'Sale could not be completed. No stock or accounting records were posted.' }, { status: 500 });
   } finally { await session.endSession(); }

@@ -1,19 +1,19 @@
 export type Role = 'owner' | 'manager' | 'cashier' | 'farm_operator' | 'service_technician' | 'accountant';
 export type Permission =
-  | 'business.read' | 'business.manage' | 'users.manage' | 'settings.manage'
-  | 'products.read' | 'products.manage' | 'sales.create' | 'sales.read.all' | 'sales.read.own'
+  | 'business.read' | 'business.manage' | 'users.manage' | 'devices.manage' | 'settings.manage'
+  | 'products.read' | 'products.manage' | 'sales.create' | 'cash.drawer.move' | 'sales.read.all' | 'sales.read.own'
   | 'sales.discount' | 'sales.refund' | 'sales.price.override' | 'sales.credit' | 'purchases.manage' | 'inventory.read' | 'inventory.adjust'
   | 'inventory.transfer' | 'inventory.consume' | 'farm.manage' | 'service.manage'
   | 'customers.read' | 'customers.manage' | 'customers.payment' | 'suppliers.manage' | 'suppliers.payment' | 'accounting.read' | 'accounting.post'
   | 'reports.read' | 'backup.manage';
 
 const owner: Permission[] = [
-  'business.read','business.manage','users.manage','settings.manage','products.read','products.manage','sales.create','sales.read.all','sales.read.own','sales.discount','sales.refund','sales.price.override','sales.credit','purchases.manage','inventory.read','inventory.adjust','inventory.transfer','inventory.consume','farm.manage','service.manage','customers.read','customers.manage','customers.payment','suppliers.manage','suppliers.payment','accounting.read','accounting.post','reports.read','backup.manage'
+  'business.read','business.manage','users.manage','devices.manage','settings.manage','products.read','products.manage','sales.create','cash.drawer.move','sales.read.all','sales.read.own','sales.discount','sales.refund','sales.price.override','sales.credit','purchases.manage','inventory.read','inventory.adjust','inventory.transfer','inventory.consume','farm.manage','service.manage','customers.read','customers.manage','customers.payment','suppliers.manage','suppliers.payment','accounting.read','accounting.post','reports.read','backup.manage'
 ];
 const permissions: Record<Role, ReadonlySet<Permission>> = {
   owner: new Set(owner),
-  manager: new Set(owner.filter(permission => !['users.manage','settings.manage','backup.manage'].includes(permission))),
-  cashier: new Set(['business.read','products.read','sales.create','sales.read.own','inventory.read','customers.read','customers.manage','customers.payment']),
+  manager: new Set(owner.filter(permission => !['users.manage','devices.manage','settings.manage','backup.manage'].includes(permission))),
+  cashier: new Set(['business.read','products.read','sales.create','cash.drawer.move','sales.read.own','inventory.read','customers.read','customers.manage','customers.payment']),
   farm_operator: new Set(['business.read','products.read','inventory.read','inventory.consume','farm.manage','customers.read']),
   service_technician: new Set(['business.read','products.read','inventory.read','inventory.consume','service.manage','customers.read']),
   accountant: new Set(['business.read','customers.read','customers.payment','suppliers.manage','suppliers.payment','accounting.read','accounting.post','reports.read'])

@@ -4,10 +4,11 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { hasPermission } from '@/lib/auth/permissions';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
 
-type SaleActor = { id: string; role: string };
+type SaleActor = { id: string; role: string; deviceId?: string };
 type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
 type SaleProduct = {
   id: string; name: string; sku: string; barcode?: string; type: string; unitId: string; active: boolean;
@@ -103,6 +104,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     }
     lines.push({
       productId: product.id, name: product.name, sku: product.sku, type: product.type, unitId: product.unitId,
+      trackStock: product.trackStock,
       quantity: itemQuantity, unitPrice: chosenPrice, grossAmount: moneyString(gross),
       itemDiscountAmount: moneyString(itemDiscount), stockUnitCost: unitCost.toFixed(8), costOfGoodsSold: moneyString(issueCost),
       afterItemDiscount: gross.minus(itemDiscount), stockCost: issueCost
@@ -124,7 +126,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     const costAmount = line.stockCost as Decimal;
     if (netAmount.lt(costAmount) && !hasPermission(actor.role, 'sales.price.override')) throw new Error('BELOW_COST_NOT_AUTHORIZED');
     return {
-      productId: line.productId, name: line.name, sku: line.sku, type: line.type, unitId: line.unitId,
+      productId: line.productId, name: line.name, sku: line.sku, type: line.type, unitId: line.unitId, trackStock: line.trackStock,
       quantity: Decimal128.fromString(quantityAmount.toFixed(3)), unitPrice: Decimal128.fromString(String(line.unitPrice)),
       grossAmount: Decimal128.fromString(String(line.grossAmount)),
       discountAmount: Decimal128.fromString(money(decimal(String(line.itemDiscountAmount)).plus(share)).toFixed(2)),
@@ -145,6 +147,14 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   }
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(totalAmount)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
+  const cashAmount = draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
+  if (cashAmount.gt(0)) {
+    if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId, actor.deviceId || '');
+    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+    if (cashSession.locationId !== draft.locationId) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
   const dueAmount = money(totalAmount.minus(paymentsTotal));
   if (dueAmount.gt(0)) {
     if (!customer) throw new Error('CUSTOMER_REQUIRED_FOR_CREDIT');
@@ -174,6 +184,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const storedCost = money(totalCost);
   const sale = {
     id: draft.saleId, invoiceNumber, payloadHash: saleHash, divisionId: draft.divisionId, locationId: draft.locationId,
+    cashSessionId: cashSession?.id || null,
     customerId: customer?.id || null, customerName: customer ? (await database.collection('customers').findOne({ id: customer.id }, { session, projection: { name: 1 } }))?.name || '' : 'Walk-in customer',
     items: finalLines, subtotalAmount: Decimal128.fromString(money(subtotal).toFixed(2)),
     discountAmount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(totalAmount.toFixed(2)),
@@ -182,6 +193,15 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     createdByUserId: actor.id, originMode: draft.originMode, revision: 1, occurredAt, createdAt: now
   };
   await sales.insertOne(sale, { session });
+
+  if (cashAmount.gt(0) && cashSession) {
+    const sessionUpdate = await database.collection('cash_sessions').updateOne(
+    { id: cashSession.id, cashierUserId: actor.id, deviceId: cashSession.deviceId, status: 'open' },
+    { $inc: { cashSales: Decimal128.fromString(cashAmount.toFixed(2)) }, $set: { updatedAt: now } },
+    { session }
+    );
+    if (sessionUpdate.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
 
   const journalLines: Array<{ accountId: string; debit: string; credit: string; divisionId: string; memo?: string }> = [];
   for (const payment of draft.payments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });

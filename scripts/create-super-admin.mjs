@@ -4,8 +4,8 @@ import { stdin, stdout } from 'node:process';
 
 const username = 'admin@gmail.com';
 const targets = {
-  local: { label: 'local', defaultUrl: 'http://localhost:3000', token: process.env.INITIAL_ADMIN_SETUP_TOKEN },
-  live: { label: 'live', defaultUrl: 'https://clientpos.vercel.app', token: process.env.BW_LIVE_INITIAL_ADMIN_SETUP_TOKEN }
+  local: { label: 'local', defaultUrl: 'http://localhost:3000' },
+  live: { label: 'live', defaultUrl: 'https://clientpos.vercel.app' }
 };
 
 function readLine(prompt) {
@@ -14,7 +14,7 @@ function readLine(prompt) {
 }
 
 function readHidden(prompt) {
-  if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') throw new Error('Run this script in an interactive terminal so passwords and setup tokens can be entered without echo.');
+  if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') throw new Error('Run this script in an interactive terminal so passwords can be entered without echo.');
   stdout.write(prompt);
   stdin.setRawMode(true);
   stdin.resume();
@@ -44,7 +44,7 @@ function parseTarget(args) {
   if (!['local', 'live', 'both'].includes(selected)) throw new Error('Use --target=local, --target=live, or --target=both.');
   if (args.includes('--help')) {
     stdout.write('Usage: node scripts/create-super-admin.mjs [--target=local|live|both]\n');
-    stdout.write('Creates the first owner through the protected setup API. Password and setup tokens are entered privately and never saved.\n');
+    stdout.write('Signs in as the configured owner. If the target has no workspace data, matching BW_INITIAL_ADMIN_USERNAME and BW_INITIAL_ADMIN_PASSWORD server variables create it on the first login.\n');
     process.exit(0);
   }
   return selected === 'both' ? ['local', 'live'] : [selected];
@@ -62,39 +62,43 @@ function validateTargetUrl(name, input) {
 async function main() {
   if (process.argv.includes('--help')) { parseTarget(process.argv.slice(2)); return; }
   const selectedTargets = parseTarget(process.argv.slice(2));
-  stdout.write(`This creates the first Blue Water owner account (${username}) using the protected setup API. The account receives the owner role.\n`);
-  stdout.write('If setup is already complete in an environment, that environment will not be changed.\n');
-  const password = await readHidden('Enter the admin password (hidden): ');
-  const confirmation = await readHidden('Confirm the admin password (hidden): ');
+  stdout.write(`This signs in as ${username}. On an empty target, matching BW_INITIAL_ADMIN_USERNAME and BW_INITIAL_ADMIN_PASSWORD server variables create the initial owner and workspace.\n`);
+  stdout.write('Existing workspace data and existing account passwords are never changed.\n');
+  const password = await readHidden('Enter the owner password (hidden): ');
+  const confirmation = await readHidden('Confirm the owner password (hidden): ');
   if (password !== confirmation) throw new Error('The passwords do not match.');
   if (password.length < 12 || password.length > 256) throw new Error('Password must be between 12 and 256 characters.');
 
+  let failed = false;
   for (const name of selectedTargets) {
     const target = targets[name];
     const enteredUrl = await readLine(`${target.label} app URL [${target.defaultUrl}]: `);
     const url = validateTargetUrl(name, enteredUrl.trim() || target.defaultUrl);
-    const environmentToken = target.token;
-    const setupToken = environmentToken || await readHidden(`${target.label} one-time setup token (hidden): `);
-    if (setupToken.length < 32) throw new Error(`The ${target.label} setup token must be at least 32 characters.`);
-
     let response;
     try {
-      response = await fetch(new URL('/api/auth/setup', url), {
+      response = await fetch(new URL('/api/auth/login', url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Origin': url.origin },
-        body: JSON.stringify({ setupToken, businessName: 'Blue Water Aquarium', ownerName: 'Super Admin', username, password }),
+        body: JSON.stringify({ username, password }),
         signal: AbortSignal.timeout(30_000)
       });
     } catch {
       stdout.write(`${target.label}: could not reach the app. No account was created by this request.\n`);
+      failed = true;
       continue;
     }
-    if (response.status === 201) stdout.write(`${target.label}: owner account created successfully.\n`);
-    else if (response.status === 409) stdout.write(`${target.label}: setup is already complete; no account was changed. Use an existing owner account to add another owner.\n`);
-    else if (response.status === 403) stdout.write(`${target.label}: setup token was rejected; no account was created.\n`);
-    else if (response.status === 404) stdout.write(`${target.label}: protected setup is not enabled on this deployment; no account was created.\n`);
-    else stdout.write(`${target.label}: setup returned HTTP ${response.status}; no success was confirmed. Check the deployment logs without sharing credentials.\n`);
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 200 && result.user?.role === 'owner') stdout.write(`${target.label}: owner login succeeded.\n`);
+    else {
+      failed = true;
+      if (response.status === 200) stdout.write(`${target.label}: login succeeded, but this account is not an owner.\n`);
+      else if (response.status === 401) stdout.write(`${target.label}: login was rejected. For first-owner setup, configure matching BW_INITIAL_ADMIN_USERNAME and BW_INITIAL_ADMIN_PASSWORD variables on an empty target.\n`);
+      else if (response.status === 429) stdout.write(`${target.label}: too many attempts; wait before trying again.\n`);
+      else if (response.status === 503) stdout.write(`${target.label}: first-owner setup could not be completed; no success was confirmed. Check server configuration without sharing credentials.\n`);
+      else stdout.write(`${target.label}: login returned HTTP ${response.status}; no success was confirmed.\n`);
+    }
   }
+  if (failed) process.exitCode = 1;
 }
 
 main().catch(error => {

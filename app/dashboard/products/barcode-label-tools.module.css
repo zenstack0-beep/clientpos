@@ -1,0 +1,64 @@
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px auto;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.details,
+.copies {
+  display: grid;
+  gap: 5px;
+}
+
+.details b {
+  color: var(--navy);
+  font-size: 12px;
+}
+
+.details small,
+.count {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.copies {
+  color: #49636d;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.copies input {
+  width: 100%;
+  height: 35px;
+  padding: 0 8px;
+  border: 1px solid #d2dfdf;
+  border-radius: 6px;
+  background: #fbfdfd;
+  color: var(--ink);
+  font: inherit;
+}
+
+.button {
+  min-height: 35px;
+}
+
+.count {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .count {
+    grid-column: auto;
+  }
+}

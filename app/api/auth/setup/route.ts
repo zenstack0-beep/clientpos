@@ -1,16 +1,9 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/database/client';
-import { passwordHash } from '@/lib/security/password';
 import { writeSession } from '@/lib/security/session';
+import { initializeFirstWorkspace } from '@/lib/auth/initial-workspace';
 import { setupSchema } from '@/lib/validation/auth';
-import { seedInitialBusiness } from '@/migrations/0001-initial-business';
-import { applyPaymentAccountsMigration } from '@/migrations/0002-payment-accounts';
-import { applyAdvanceAccountsMigration } from '@/migrations/0003-advance-accounts';
-import { ensureOperationalIndexes, recordOperationalIndexesMigration } from '@/migrations/0004-operational-indexes';
-import { seedUserAdministrationLock } from '@/migrations/0005-user-administration-lock';
-import { ensureInventoryTransferIndexes, recordInventoryTransferMigration } from '@/migrations/0006-inventory-transfers';
-import { applyInventoryAdjustmentMigration, ensureInventoryAdjustmentIndexes } from '@/migrations/0007-inventory-adjustments';
 
 export const runtime = 'nodejs';
 
@@ -27,34 +20,16 @@ export async function POST(request: Request) {
   let body: unknown = null;
   try { body = JSON.parse(rawBody); } catch { /* validation returns a generic message below */ }
   const parsed = setupSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: 'Check the setup details and try again.' }, { status: 400 });
+  if (!parsed.success) {
+    const invalidFields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0] || 'request')))];
+    return NextResponse.json({ error: 'Check the setup details and try again.', invalidFields }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (!tokenMatches(parsed.data.setupToken, expectedToken)) return NextResponse.json({ error: 'Setup token is invalid.' }, { status: 403 });
   const database = await getDatabase();
-  const users = database.collection('users');
-  if (await users.estimatedDocumentCount() !== 0) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });
-  const now = new Date();
-  await ensureOperationalIndexes(database);
-  await ensureInventoryTransferIndexes(database);
-  await ensureInventoryAdjustmentIndexes(database);
-  const owner = { id: randomUUID(), name: parsed.data.ownerName, username: parsed.data.username, usernameNormalized: parsed.data.username, hash: await passwordHash(parsed.data.password), role: 'owner', active: true, sessionVersion: 0, createdAt: now, updatedAt: now };
-  const client = database.client;
-  const transaction = client.startSession();
-  try {
-    await transaction.withTransaction(async () => {
-      if (await users.findOne({}, { session: transaction })) throw new Error('SETUP_ALREADY_DONE');
-      await users.insertOne(owner, { session: transaction });
-      await seedInitialBusiness(database, transaction, parsed.data.businessName, now);
-      await applyPaymentAccountsMigration(database, transaction, now);
-      await applyAdvanceAccountsMigration(database, transaction, now);
-      await recordOperationalIndexesMigration(database, transaction, now);
-      await seedUserAdministrationLock(database, transaction, now);
-      await recordInventoryTransferMigration(database, transaction, now);
-      await applyInventoryAdjustmentMigration(database, transaction, now);
-    });
-  } catch (error) {
-    if ((error as Error).message === 'SETUP_ALREADY_DONE' || (error as { code?: number }).code === 11000) return NextResponse.json({ error: 'Initial setup has already been completed.' }, { status: 409 });
-    throw error;
-  } finally { await transaction.endSession(); }
+  const owner = await initializeFirstWorkspace(database, {
+    name: parsed.data.ownerName, username: parsed.data.username, password: parsed.data.password, businessName: parsed.data.businessName
+  });
+  if (!owner) return NextResponse.json({ error: 'A workspace or prior data already exists; initial setup made no changes.' }, { status: 409 });
   await writeSession(owner);
   return NextResponse.json({ ok: true }, { status: 201 });
 }

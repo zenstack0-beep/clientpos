@@ -4,9 +4,10 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { receiveAtWeightedAverage } from '@/modules/costing/weighted-average';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import type { PurchaseDraft } from '@/lib/validation/purchase';
 
-type PurchaseActor = { id: string; role: string };
+type PurchaseActor = { id: string; role: string; deviceId?: string };
 type ExistingPurchase = { id: string; payloadHash: string; createdByUserId: string; purchaseNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
 type PurchaseProduct = { id: string; name: string; sku: string; unitId: string; active: boolean; trackStock: boolean; cost?: Decimal128 };
 type DraftLine = { product: PurchaseProduct; quantity: Decimal; unitCost: Decimal; baseAmount: Decimal };
@@ -94,6 +95,13 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
   }
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(inventoryValue)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
+  const cashPaymentTotal = money(draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0)));
+  let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
+  if (cashPaymentTotal.isPositive()) {
+    if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
+    cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId, actor.deviceId || '');
+    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+  }
   const supplierAdvanceUse = draft.payments.filter(payment => payment.method === 'supplier_advance').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (supplierAdvanceUse.gt(0)) {
     const currentSupplierBalance = await database.collection<{ supplierId: string; balance?: Decimal128; advance?: Decimal128 }>('supplier_balances').findOne({ supplierId: supplier.id }, { session });
@@ -114,7 +122,7 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
   if (!counter) throw new Error('PURCHASE_NUMBER_UNAVAILABLE');
   const purchaseNumber = `BWP-${occurredAt.getUTCFullYear()}-${String(counter.value).padStart(6, '0')}`;
   const paidAmount = money(paymentsTotal);
-  const payments = draft.payments.map(payment => ({ id: randomUUID(), method: payment.method, amount: Decimal128.fromString(money(payment.amount).toFixed(2)), status: payment.method === 'cash' ? 'recorded' : payment.method === 'supplier_advance' ? 'allocated' : 'unverified', recordedAt: now }));
+  const payments = draft.payments.map(payment => ({ id: randomUUID(), method: payment.method, amount: Decimal128.fromString(money(payment.amount).toFixed(2)), ...(payment.method === 'cash' && cashSession ? { cashSessionId: cashSession.id } : {}), status: payment.method === 'cash' ? 'recorded' : payment.method === 'supplier_advance' ? 'allocated' : 'unverified', recordedAt: now }));
   await purchases.insertOne({
     id: draft.purchaseId, purchaseNumber, supplierInvoiceNumber: draft.supplierInvoiceNumber, payloadHash: purchaseHash,
     supplierId: supplier.id, supplierName: supplier.name, divisionId: draft.divisionId, locationId: draft.locationId,
@@ -122,11 +130,13 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     otherLandedCost: Decimal128.fromString(money(draft.otherLandedCost).toFixed(2)),
     invoiceDiscount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(inventoryValue.toFixed(2)),
     paidAmount: Decimal128.fromString(paidAmount.toFixed(2)), dueAmount: Decimal128.fromString(dueAmount.toFixed(2)), payments,
+    ...(cashSession ? { cashSessionId: cashSession.id } : {}),
     notes: draft.notes, originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });
   const journalLines = [{ accountId: 'account-1200', debit: inventoryValue.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Inventory received' },
     ...draft.payments.map(payment => ({ accountId: payment.method === 'cash' ? 'account-1000' : payment.method === 'bank_transfer' ? 'account-1010' : 'account-1300', debit: '0.00', credit: money(payment.amount).toFixed(2), divisionId: draft.divisionId, memo: payment.method })),
     ...(dueAmount.gt(0) ? [{ accountId: 'account-2000', debit: '0.00', credit: dueAmount.toFixed(2), divisionId: draft.divisionId, memo: 'Supplier payable' }] : [])];
   await appendJournalEntry(database, session, { transactionId: draft.purchaseId, divisionId: draft.divisionId, occurredAt, description: `Goods received ${purchaseNumber}`, lines: journalLines });
+  if (cashSession && cashPaymentTotal.isPositive()) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, deviceId: actor.deviceId || '', field: 'cashPayments', amount: cashPaymentTotal.toFixed(2) });
   return { purchaseId: draft.purchaseId, purchaseNumber, totalAmount: inventoryValue.toFixed(2), paidAmount: paidAmount.toFixed(2), dueAmount: dueAmount.toFixed(2), duplicate: false };
 }

@@ -6,6 +6,7 @@ const quantity = z.string().regex(/^\d{1,12}(?:\.\d{1,3})?$/).refine(value => Nu
 
 export const saleSchema = z.object({
   saleId: z.string().uuid(),
+  cashSessionId: z.string().uuid().optional(),
   divisionId: z.string().min(1).max(64),
   locationId: z.string().min(1).max(64),
   customerId: z.union([z.string().uuid(), z.literal('')]).optional().transform(value => value || undefined),

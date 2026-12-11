@@ -5,18 +5,18 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase } from '@/lib/offline/database';
-import { syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; latestCost: string };
 type Supplier = { id: string; name: string; advance: string };
 type Location = { id: string; name: string; divisionIds: string[] };
 type PurchaseLine = { productId: string; quantity: string; unitCost: string };
 type PurchasePayment = { method: 'cash' | 'bank_transfer' | 'supplier_advance'; amount: string };
-type Props = { products: Product[]; suppliers: Supplier[]; locations: Location[]; userId: string };
+type Props = { products: Product[]; suppliers: Supplier[]; locations: Location[]; userId: string; activeCashSession?: { id: string; divisionId: string } };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
 const safeDecimal = (value: string) => { try { return new Decimal(value || '0'); } catch { return new Decimal(0); } };
 
-export function PurchaseForm({ products, suppliers, locations, userId }: Props) {
+export function PurchaseForm({ products, suppliers, locations, userId, activeCashSession }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false), [supplierId, setSupplierId] = useState(''), [divisionId, setDivisionId] = useState('aquarium-shop');
   const [locationId, setLocationId] = useState('main-warehouse'), [invoice, setInvoice] = useState('');
@@ -26,6 +26,8 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
   const availableLocations = locations.filter(location => location.divisionIds.includes(divisionId));
   const estimate = lines.reduce((sum, line) => sum.plus(safeDecimal(line.quantity).mul(safeDecimal(line.unitCost))), new Decimal(0))
     .plus(safeDecimal(freight)).plus(safeDecimal(otherCost)).minus(safeDecimal(discount)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  const cashPaymentTotal = payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(safeDecimal(payment.amount)), new Decimal(0));
+  const cashSessionMatchesDivision = activeCashSession?.divisionId === divisionId;
 
   function addLine() { const first = products[0]; if (!first) return; setLines(current => [...current, { productId: first.id, quantity: '1', unitCost: first.latestCost }]); }
   function changeLine(index: number, update: Partial<PurchaseLine>) {
@@ -41,10 +43,12 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
     try {
       if (!suppliers.length) throw new Error('Add a supplier before recording a purchase.');
       if (!lines.length) throw new Error('Add at least one product line.');
+      if (cashPaymentTotal.isPositive() && !cashSessionMatchesDivision) throw new Error(`Open a ${divisions.find(division => division.id === divisionId)?.name || 'matching'} cash register session before paying cash for this purchase.`);
       const purchaseId = crypto.randomUUID();
       const record = {
         purchaseId, supplierId, supplierInvoiceNumber: invoice, divisionId, locationId,
         items: lines.map(line => ({ ...line })), freightCost: freight, otherLandedCost: otherCost, invoiceDiscount: discount,
+        ...(cashPaymentTotal.isPositive() && activeCashSession ? { cashSessionId: activeCashSession.id } : {}),
         payments: payments.filter(payment => Number(payment.amount) > 0), originMode: navigator.onLine ? 'online' : 'offline', notes: ''
       };
       if (!record.supplierId || !record.supplierInvoiceNumber.trim()) throw new Error('Choose a supplier and enter its invoice number.');
@@ -56,7 +60,7 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
-        if (navigator.onLine) await syncPendingOperations();
+        if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(purchaseId);
         setLines([]); setInvoice(''); setPayments([{ method: 'cash', amount: '0.00' }]);
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved on this device; review required before stock can be received: ${queued.lastError || 'the server needs more information.'}`);
@@ -66,7 +70,7 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
 
       if (!navigator.onLine) { await saveOffline(); return; }
       let response: Response;
-      try { response = await fetch('/api/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(record) }); }
+      try { response = await fetch('/api/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(record.cashSessionId ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify(record) }); }
       catch { await saveOffline(); return; }
       const result = await response.json() as { purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; error?: string };
       if (!response.ok) {
@@ -88,6 +92,7 @@ export function PurchaseForm({ products, suppliers, locations, userId }: Props) 
     <div className="purchase-estimate"><span>Estimated goods value after landed costs and discount</span><b>LKR {estimate.toFixed(2)}</b></div>
     <div className="purchase-lines-head"><h4>Payments</h4><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'bank_transfer', amount: '0.00' }])}>Add split payment</button></div>
     {payments.map((payment, index) => <div className="purchase-line purchase-payment" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => setPayments(current => current.map((row, i) => i === index ? { ...row, method: event.target.value as PurchasePayment['method'] } : row))}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option>{safeDecimal(suppliers.find(supplier => supplier.id === supplierId)?.advance || '0').gt(0) && <option value="supplier_advance">Supplier advance · LKR {suppliers.find(supplier => supplier.id === supplierId)?.advance}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => setPayments(current => current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))}/>{payments.length > 1 && <button type="button" className="text-button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
+    {cashPaymentTotal.isPositive() && <p className={cashSessionMatchesDivision ? 'purchase-hint' : 'form-error'} role={cashSessionMatchesDivision ? undefined : 'alert'}>{cashSessionMatchesDivision ? `Cash payments of LKR ${cashPaymentTotal.toFixed(2)} will be recorded against your ${divisions.find(division => division.id === divisionId)?.name} drawer session.` : `Open a ${divisions.find(division => division.id === divisionId)?.name} cash register session before recording this cash payment.`}</p>}
     <p className="purchase-hint">Any unpaid balance is posted to supplier payables. Landed costs are included in inventory costing; selling prices are not changed.</p>
     {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-link form-submit" disabled={busy || !products.length || !suppliers.length}>{busy ? 'Receiving…' : 'Receive goods'}</button>
   </form>}</section>;

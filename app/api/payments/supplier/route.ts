@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { supplierPaymentSchema } from '@/lib/validation/payment';
 import { createSupplierPaymentInTransaction } from '@/modules/accounting/payments';
+import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,10 +21,12 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* schema response below */ }
   const parsed = supplierPaymentSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the payment details and try again.' }, { status: 400 });
+  const deviceId = parsed.data.method === 'cash' ? requestCashSessionDeviceId(request) : null;
+  if (parsed.data.method === 'cash' && (!deviceId || !await authorizeSyncDevice(context.database, context.user.id, deviceId))) return NextResponse.json({ error: 'This browser is not registered for cash-session access. Sync this browser and try again.' }, { status: 403 });
   const session = context.database.client.startSession();
   try {
     let result: Awaited<ReturnType<typeof createSupplierPaymentInTransaction>> | undefined;
-    await session.withTransaction(async () => { result = await createSupplierPaymentInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data); });
+    await session.withTransaction(async () => { result = await createSupplierPaymentInTransaction(context.database, session, { id: context.user.id, role: context.user.role, ...(deviceId ? { deviceId } : {}) }, parsed.data); });
     return NextResponse.json({ payment: result }, { status: result?.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
@@ -30,6 +34,10 @@ export async function POST(request: Request) {
     if (code === 'DIVISION_UNAVAILABLE') return NextResponse.json({ error: 'This division is unavailable.' }, { status: 400 });
     if (code === 'SUPPLIER_UNAVAILABLE') return NextResponse.json({ error: 'This supplier is unavailable.' }, { status: 400 });
     if (code === 'SUPPLIER_LEDGER_RECONCILIATION_REQUIRED') return NextResponse.json({ error: 'Supplier invoices and balance need reconciliation before this payment can be posted.' }, { status: 409 });
+    if (code === 'CASH_SESSION_REQUIRED') return NextResponse.json({ error: 'Open your division cash register before paying a supplier in cash.' }, { status: 400 });
+    if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });
+    if (code === 'CASH_SESSION_DEVICE_MISMATCH') return NextResponse.json({ error: 'This cash session is assigned to another browser. Use the browser that opened the session.' }, { status: 409 });
+    if (code === 'CASH_SESSION_METHOD_MISMATCH') return NextResponse.json({ error: 'A cash session can only be attached to a cash payment.' }, { status: 400 });
     return NextResponse.json({ error: 'Supplier payment could not be posted. No receipt or journal was saved.' }, { status: 500 });
   } finally { await session.endSession(); }
 }

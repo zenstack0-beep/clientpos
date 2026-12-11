@@ -1,0 +1,57 @@
+import Link from 'next/link';
+import { ChevronLeft, Wallet } from 'lucide-react';
+import { requireUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+import { businessDateRange, dailyCashSessionTotals } from '@/modules/accounting/cash-session-report';
+import { CashRegisterWorkspace, type Register } from './cash-register-workspace';
+
+export const dynamic = 'force-dynamic';
+
+type CashSessionRow = { id: string; divisionId: string; registerName: string; cashierUserId: string; cashierName: string; deviceId?: string; status: string; openingCash: unknown; cashSales: unknown; cashReceipts?: unknown; cashPayments?: unknown; cashRefunds?: unknown; cashPurchaseRefunds?: unknown; cashIn: unknown; cashOut: unknown; cashExpenses: unknown; expectedCash?: unknown; countedCash?: unknown; variance?: unknown; closingNote?: string; openedAt: Date; closedAt?: Date };
+type CashSessionDeviceEventRow = { id: string; sessionId: string; cashierUserId: string; previousDeviceId?: string; previousDeviceLabel?: string; newDeviceId: string; newDeviceLabel: string; actorName: string; reason: string; occurredAt: Date };
+type DivisionRow = { id: string; name: string; active: boolean };
+const amountText = (value: unknown) => value && typeof value === 'object' && 'toString' in value ? String(value) : String(value || '0.00');
+
+export default async function CashRegisterPage({ searchParams }: { searchParams: Promise<{ date?: string; division?: string }> }) {
+  const { user, database } = await requireUser();
+  if (!hasPermission(user.role, 'sales.create')) return <main className="offline-page"><h1>Access denied</h1><p>Your role cannot access cash registers.</p><Link href="/dashboard">Back to overview</Link></main>;
+  const query = await searchParams;
+  const canReview = hasPermission(user.role, 'sales.refund');
+  const canManageDevices = hasPermission(user.role, 'devices.manage');
+  const sessionFilter = canReview ? {} : { cashierUserId: user.id };
+  const [registerRows, sessionRows, divisionRows] = await Promise.all([
+    database.collection<Register>('cash_registers').find(canReview ? { active: true } : { active: true, divisionId: 'aquarium-shop' }, { projection: { _id: 0, id: 1, name: 1, divisionId: 1, locationId: 1 }, sort: { divisionId: 1, name: 1 } }).toArray(),
+    database.collection<CashSessionRow>('cash_sessions').find(sessionFilter, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1, cashierUserId: 1, cashierName: 1, ...(canManageDevices ? { deviceId: 1 } : {}), status: 1, openingCash: 1, cashSales: 1, cashReceipts: 1, cashPayments: 1, cashRefunds: 1, cashPurchaseRefunds: 1, cashIn: 1, cashOut: 1, cashExpenses: 1, expectedCash: 1, countedCash: 1, variance: 1, closingNote: 1, openedAt: 1, closedAt: 1 }, sort: { openedAt: -1 }, limit: 100 }).toArray(),
+    database.collection<DivisionRow>('divisions').find(canReview ? { active: true } : { id: 'aquarium-shop', active: true }, { projection: { _id: 0, id: 1, name: 1, active: 1 }, sort: { name: 1 } }).toArray()
+  ]);
+  const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const reportDate = businessDateRange(query.date || '') ? query.date! : businessToday;
+  const divisions = divisionRows.map(row => ({ id: row.id, name: row.name }));
+  const requestedDivision = canReview && divisions.some(division => division.id === query.division) ? query.division! : '';
+  const reportDivisionId = canReview ? requestedDivision : 'aquarium-shop';
+  const reportRange = businessDateRange(reportDate)!;
+  const sessionIds = sessionRows.map(row => row.id);
+  const openCashierIds = [...new Set(sessionRows.filter(row => row.status === 'open').map(row => row.cashierUserId))];
+  const [dailyRows, deviceRows, eventRows] = await Promise.all([
+    database.collection<CashSessionRow>('cash_sessions').find({ ...sessionFilter, status: { $in: ['closed', 'review_required'] }, closedAt: { $gte: reportRange.start, $lt: reportRange.end }, ...(reportDivisionId ? { divisionId: reportDivisionId } : {}) }, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1, cashierUserId: 1, cashierName: 1, status: 1, openingCash: 1, cashSales: 1, cashReceipts: 1, cashPayments: 1, cashRefunds: 1, cashPurchaseRefunds: 1, cashIn: 1, cashOut: 1, cashExpenses: 1, expectedCash: 1, countedCash: 1, variance: 1, closingNote: 1, openedAt: 1, closedAt: 1 }, sort: { closedAt: -1 } }).toArray(),
+    canManageDevices && sessionIds.length ? database.collection<{ _id: string; userId: string; label: string; lastSeenAt: Date }>('sync_devices').find({ userId: { $in: openCashierIds }, active: true }, { projection: { _id: 1, userId: 1, label: 1, lastSeenAt: 1 }, sort: { lastSeenAt: -1 } }).toArray() : Promise.resolve([] as Array<{ _id: string; userId: string; label: string; lastSeenAt: Date }>),
+    canManageDevices && sessionIds.length ? database.collection<CashSessionDeviceEventRow>('cash_session_events').find({ sessionId: { $in: sessionIds } }, { projection: { _id: 0, id: 1, sessionId: 1, cashierUserId: 1, previousDeviceId: 1, previousDeviceLabel: 1, newDeviceId: 1, newDeviceLabel: 1, actorName: 1, reason: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 100 }).toArray() : Promise.resolve([] as CashSessionDeviceEventRow[])
+  ]);
+  const sessions = sessionRows.map(row => ({
+    id: row.id, divisionId: row.divisionId, registerName: row.registerName, cashierUserId: row.cashierUserId, cashierName: row.cashierName, ...(canManageDevices && row.deviceId ? { deviceId: row.deviceId } : {}), status: row.status,
+    openingCash: amountText(row.openingCash), cashSales: amountText(row.cashSales), cashReceipts: amountText(row.cashReceipts), cashPayments: amountText(row.cashPayments), cashRefunds: amountText(row.cashRefunds), cashPurchaseRefunds: amountText(row.cashPurchaseRefunds), cashIn: amountText(row.cashIn), cashOut: amountText(row.cashOut), cashExpenses: amountText(row.cashExpenses),
+    ...(row.expectedCash !== undefined ? { expectedCash: amountText(row.expectedCash) } : {}),
+    ...(row.countedCash !== undefined ? { countedCash: amountText(row.countedCash) } : {}),
+    ...(row.variance !== undefined ? { variance: amountText(row.variance) } : {}),
+    ...(row.closingNote !== undefined ? { closingNote: row.closingNote } : {}), openedAt: row.openedAt, ...(row.closedAt ? { closedAt: row.closedAt } : {})
+  }));
+  const activeSession = sessions.find(session => session.cashierUserId === user.id && session.status === 'open') || null;
+  const eligibleDevices = deviceRows.map(device => ({ id: device._id, userId: device.userId, label: device.label, lastSeenAt: device.lastSeenAt }));
+  const dailySessions = dailyRows.map(row => ({
+    id: row.id, divisionId: row.divisionId, registerName: row.registerName, cashierUserId: row.cashierUserId, cashierName: row.cashierName, status: row.status,
+    openingCash: amountText(row.openingCash), cashSales: amountText(row.cashSales), cashReceipts: amountText(row.cashReceipts), cashPayments: amountText(row.cashPayments), cashRefunds: amountText(row.cashRefunds), cashPurchaseRefunds: amountText(row.cashPurchaseRefunds), cashIn: amountText(row.cashIn), cashOut: amountText(row.cashOut), cashExpenses: amountText(row.cashExpenses),
+    ...(row.expectedCash !== undefined ? { expectedCash: amountText(row.expectedCash) } : {}), ...(row.countedCash !== undefined ? { countedCash: amountText(row.countedCash) } : {}), ...(row.variance !== undefined ? { variance: amountText(row.variance) } : {}), openedAt: row.openedAt, ...(row.closedAt ? { closedAt: row.closedAt } : {})
+  }));
+  const dailyReport = { date: reportDate, divisionId: reportDivisionId, divisions, sessions: dailySessions, totals: dailyCashSessionTotals(dailySessions) };
+  return <main className="dashboard-shell"><aside className="dashboard-side"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/pos">Shop POS</Link><Link className="side-link active" href="/dashboard/cash-registers">Cash registers</Link><Link className="side-link" href="/dashboard/sales">Sales history</Link><Link className="side-link" href="/dashboard/inventory">Inventory</Link><Link className="side-link" href="/dashboard/products">Products</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/pos"><ChevronLeft size={15}/> Point of sale</Link></div><header className="dashboard-top"><div><p className="eyebrow">BUSINESS CASH CONTROL</p><h1>Cash registers</h1></div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><Wallet size={20}/></div><div><h2>Cashier sessions</h2><p>Open a division counter, record drawer movements, close with a cash count, and send differences to manager review.</p></div></div><CashRegisterWorkspace registers={registerRows} activeSession={activeSession} sessions={sessions} canReview={canReview} canMoveDrawer={hasPermission(user.role, 'cash.drawer.move')} canManageDevices={canManageDevices} eligibleDevices={eligibleDevices} assignmentEvents={eventRows} dailyReport={dailyReport} showDivisionReportFilter={canReview} userId={user.id} role={user.role}/></section></main>;
+}

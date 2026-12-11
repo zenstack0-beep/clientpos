@@ -11,9 +11,9 @@ export const dynamic = 'force-dynamic';
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function publicProduct(product: Record<string, unknown>, showCost: boolean) {
-  const { cost, wholesalePrice, ...publicFields } = product;
-  return { ...publicFields, retailPrice: String(product.retailPrice), minimumStock: String(product.minimumStock), ...(showCost ? { cost: String(cost), wholesalePrice: wholesalePrice ? String(wholesalePrice) : null } : {}) };
+function publicProduct(product: Record<string, unknown>, showCost: boolean, showSupplier: boolean) {
+  const { cost, wholesalePrice, supplierId, supplierName, ...publicFields } = product;
+  return { ...publicFields, ...(showSupplier && supplierId ? { supplierId, supplierName } : {}), retailPrice: String(product.retailPrice), minimumStock: String(product.minimumStock), ...(showCost ? { cost: String(cost), wholesalePrice: wholesalePrice ? String(wholesalePrice) : null } : {}) };
 }
 
 export async function GET(request: Request) {
@@ -29,7 +29,8 @@ export async function GET(request: Request) {
   if (query.data.search) filter.$or = ['name','sku','barcode'].map(key => ({ [key]: { $regex: escapeRegex(query.data.search!), $options: 'i' } }));
   const products = await context.database.collection('products').find(filter, { projection: { _id: 0, hash: 0 }, limit: 200, sort: { name: 1 } }).toArray();
   const showCost = hasPermission(context.user.role, 'accounting.read');
-  return NextResponse.json({ products: products.map(product => publicProduct(product as Record<string, unknown>, showCost)) }, { headers: { 'Cache-Control': 'no-store' } });
+  const showSupplier = hasPermission(context.user.role, 'suppliers.manage');
+  return NextResponse.json({ products: products.map(product => publicProduct(product as Record<string, unknown>, showCost, showSupplier)) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -42,16 +43,20 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* handled by schema validation */ }
   const parsed = productSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Check the product details and try again.' }, { status: 400 });
-  const config = await context.database.collection<{ _id: string; categories?: string[]; units?: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { categories: 1, units: 1 } });
+  const config = await context.database.collection<{ _id: string; categories?: string[]; inactiveCategories?: string[]; units?: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { categories: 1, inactiveCategories: 1, units: 1 } });
   const unit = config?.units?.find(value => value.id === parsed.data.unitId);
-  if (!config?.categories?.includes(parsed.data.category) || !unit) return NextResponse.json({ error: 'Choose a configured category and unit.' }, { status: 400 });
+  const activeCategories = config?.categories?.filter(category => !config.inactiveCategories?.includes(category)) || [];
+  if (!activeCategories.includes(parsed.data.category) || !unit) return NextResponse.json({ error: 'Choose an active configured category and unit.' }, { status: 400 });
+  const supplier = parsed.data.supplierId ? await context.database.collection<{ id: string; name: string }>('suppliers').findOne({ id: parsed.data.supplierId, active: true }, { projection: { _id: 0, id: 1, name: 1 } }) : null;
+  if (parsed.data.supplierId && !supplier) return NextResponse.json({ error: 'Choose an active supplier.' }, { status: 400 });
   if (decimal(parsed.data.minimumStock).decimalPlaces() > unit.precision) return NextResponse.json({ error: `This unit supports at most ${unit.precision} decimal places.` }, { status: 400 });
   if (parsed.data.wholesalePrice && decimal(parsed.data.wholesalePrice).isPositive() && decimal(parsed.data.wholesalePrice).lt(parsed.data.cost)) return NextResponse.json({ error: 'Wholesale price cannot be below purchase cost.' }, { status: 400 });
   if (decimal(parsed.data.retailPrice).lt(parsed.data.cost)) return NextResponse.json({ error: 'Retail price cannot be below purchase cost.' }, { status: 400 });
   const now = new Date(), id = randomUUID();
   const product = {
     id, name: parsed.data.name, sku: parsed.data.sku, skuNormalized: parsed.data.sku.toLowerCase(),
-    ...(parsed.data.barcode ? { barcode: parsed.data.barcode } : {}), description: parsed.data.description,
+    ...(parsed.data.barcode ? { barcode: parsed.data.barcode } : {}), description: parsed.data.description, brand: parsed.data.brand,
+    ...(supplier ? { supplierId: supplier.id, supplierName: supplier.name } : {}),
     category: parsed.data.category, type: parsed.data.type, unitId: parsed.data.unitId,
     cost: Decimal128.fromString(parsed.data.cost), retailPrice: Decimal128.fromString(parsed.data.retailPrice),
     ...(parsed.data.wholesalePrice ? { wholesalePrice: Decimal128.fromString(parsed.data.wholesalePrice) } : {}),
@@ -60,5 +65,5 @@ export async function POST(request: Request) {
   };
   try { await context.database.collection('products').insertOne(product); }
   catch (error) { if ((error as { code?: number }).code === 11000) return NextResponse.json({ error: 'SKU or barcode already exists.' }, { status: 409 }); throw error; }
-  return NextResponse.json({ product: publicProduct(product as unknown as Record<string, unknown>, true) }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ product: publicProduct(product as unknown as Record<string, unknown>, hasPermission(context.user.role, 'accounting.read'), hasPermission(context.user.role, 'suppliers.manage')) }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
 }

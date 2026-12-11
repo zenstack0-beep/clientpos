@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { pushOperations } from '@/modules/synchronization/push';
 import { syncPushSchema } from '@/lib/validation/sync';
+import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { /* handled by the schema below */ }
   const parsed = syncPushSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Invalid sync batch.' }, { status: 400 });
-  const results = await pushOperations(context.database, { id: context.user.id, role: context.user.role }, parsed.data.operations);
+  if (!await authorizeSyncDevice(context.database, context.user.id, parsed.data.deviceId)) return NextResponse.json({ error: 'This device is not registered for synchronization.' }, { status: 403 });
+  const results = await pushOperations(context.database, { id: context.user.id, name: context.user.name, role: context.user.role }, parsed.data.operations, parsed.data.deviceId);
   return NextResponse.json({ results }, { headers: { 'Cache-Control': 'no-store' } });
 }

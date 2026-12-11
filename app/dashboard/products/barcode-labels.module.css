@@ -1,0 +1,38 @@
+.printRoot {
+  display: none;
+}
+
+.label {
+  display: grid;
+  grid-template-rows: 7mm 12mm auto;
+  align-content: start;
+  gap: 1mm;
+  width: 70mm;
+  height: 31mm;
+  padding: 2mm;
+  overflow: hidden;
+  border: 0.25mm dashed #9aa;
+  background: #fff;
+  color: #111;
+  font-family: Arial, sans-serif;
+}
+
+.barcode {
+  width: 100%;
+  height: 12mm;
+}
+
+.productName {
+  overflow: hidden;
+  font-size: 8pt;
+  font-weight: 700;
+  line-height: 3.3mm;
+}
+
+.barcodeValue {
+  overflow: hidden;
+  font-family: monospace;
+  font-size: 7pt;
+  line-height: 3mm;
+  text-align: center;
+}

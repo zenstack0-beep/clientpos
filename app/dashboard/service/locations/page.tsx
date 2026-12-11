@@ -1,0 +1,26 @@
+import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
+import { requireUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
+import { ServiceLocationWorkspace, type ServiceLocationRow } from './location-workspace';
+import { ServiceSectionTabs } from '../service-section-tabs';
+
+export const dynamic = 'force-dynamic';
+const isAdministrator = (role: string) => role === 'owner' || role === 'manager';
+const iso = (value: unknown) => value instanceof Date ? value.toISOString() : new Date(0).toISOString();
+
+export default async function ServiceLocationsPage() {
+  const { user, database } = await requireUser();
+  if (!hasPermission(user.role, 'service.manage') || !isAdministrator(user.role)) return <main className="offline-page"><h1>Access denied</h1><p>Only service managers and owners can manage customer locations.</p><Link href="/dashboard/service">Back to service</Link></main>;
+  const [customers, locations] = await Promise.all([
+    database.collection('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, phone: 1 }, sort: { name: 1 }, limit: 300 }).toArray(),
+    database.collection('service_locations').find({}, { projection: { _id: 0, id: 1, customerId: 1, customerName: 1, name: 1, address: 1, contactName: 1, contactPhone: 1, accessNotes: 1, active: 1, revision: 1, createdAt: 1, updatedAt: 1 }, sort: { customerName: 1, name: 1 }, limit: 300 }).toArray()
+  ]);
+  const rows: ServiceLocationRow[] = locations.map(row => ({
+    id: String(row.id), customerId: String(row.customerId), customerName: String(row.customerName), name: String(row.name), address: String(row.address),
+    contactName: String(row.contactName || ''), contactPhone: String(row.contactPhone || ''), accessNotes: String(row.accessNotes || ''), active: Boolean(row.active),
+    revision: Number(row.revision || 1), createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt)
+  }));
+  const customerRows = customers.map(row => ({ id: String(row.id), name: String(row.name), phone: String(row.phone || '') }));
+  return <main className="dashboard-shell"><aside className="dashboard-side"><Link className="brand" href="/dashboard"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM</small></span></Link><p className="side-label">WORKSPACE</p><nav><Link className="side-link" href="/dashboard">Overview</Link><Link className="side-link" href="/dashboard/service">Aquarium service</Link></nav><span className="side-spacer"/><p className="side-label">LKR · ASIA/COLOMBO</p></aside><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div><header className="dashboard-top"><h1>Customer locations</h1><span className="user-chip">{user.name}</span></header><ServiceSectionTabs active="locations"/><div className="module-intro"><div><p className="eyebrow">SERVICE CUSTOMERS</p><h2>Manage aquarium sites</h2><p>Locations belong to the shared customer directory and keep an append-only change history.</p></div></div><ServiceLocationWorkspace initialLocations={rows} customers={customerRows}/></section></main>;
+}
