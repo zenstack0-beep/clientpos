@@ -70,6 +70,36 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `modules/shop/sales.ts`
 - `scripts/create-super-admin.mjs`
 
+## Environment-configured first-owner login
+
+### Added
+
+- `lib/auth/environment-owner.ts`
+- `lib/auth/initial-workspace.ts`
+- `tests/unit/auth-login-route.test.ts`
+- `tests/unit/environment-owner.test.ts`
+- `tests/unit/initial-workspace.test.ts`
+
+### Updated
+
+- `.env.example`
+- `app/api/auth/login/route.ts`
+- `app/api/auth/setup/route.ts`
+- `docs/ADMIN-GUIDE.md`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DEPLOYMENT.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/SECURITY.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `migrations/0014-cash-sessions.ts`
+- `scripts/create-super-admin.mjs`
+- `README.md`
+
+The optional environment credential pair can initialize the first owner on a clean database through `/api/auth/login`, then uses the stored scrypt hash for all future logins. Initialization shares the setup-token transaction path, checks for existing records, and seeds cash registers inside the transaction. The helper script verifies login without requesting setup tokens. No database was connected or initialized during this implementation.
+
 ## Bidirectional sync and registered device authorization (this delivery)
 
 ### Added

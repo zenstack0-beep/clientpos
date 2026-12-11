@@ -18,11 +18,11 @@ export async function ensureCashSessionIndexes(database: Db) {
   await database.collection('cash_entries').createIndex({ sessionId: 1, occurredAt: -1 }, { name: 'ix_cash_entries_session_time' });
 }
 
-export async function seedCashRegisters(database: Db) {
+export async function seedCashRegisters(database: Db, session: ClientSession, now = new Date()) {
   for (const register of defaultRegisters) await database.collection('cash_registers').updateOne(
     { id: register.id },
-    { $setOnInsert: { ...register, active: true, createdAt: new Date() } },
-    { upsert: true }
+    { $setOnInsert: { ...register, active: true, createdAt: now } },
+    { upsert: true, session }
   );
 }
 

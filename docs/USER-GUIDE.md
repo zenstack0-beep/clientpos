@@ -2,7 +2,7 @@
 
 ## Sign-in and first setup
 
-An administrator performs first-owner setup once at `/setup` using the temporary setup token and the owner-selected password. Staff sign in at `/login`. There is no default password or password reset flow.
+For a clean database, an administrator can configure `BW_INITIAL_ADMIN_USERNAME` and `BW_INITIAL_ADMIN_PASSWORD` in the server environment, then sign in with those credentials at `/login`; the first matching login creates the owner and workspace once. Alternatively, complete `/setup` with the temporary setup token and owner-selected password. Existing workspace data and account passwords are never changed by either setup path. Staff sign in at `/login`. There is no public default password or password reset flow.
 
 Owners can create staff accounts at **Staff access**, assign a built-in role, and disable or re-enable accounts. Changing a role or status revokes the account's current sessions. At least one active owner must remain; another owner must change the current owner's account.
 

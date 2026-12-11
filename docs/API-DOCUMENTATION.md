@@ -6,8 +6,8 @@ All business endpoints run on the Node.js runtime, validate JSON with Zod, requi
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/setup` | One-time setup token | Creates first owner and initial configuration transactionally |
-| POST | `/api/auth/login` | Public with rate limit | Username/password login |
+| POST | `/api/auth/setup` | One-time setup token | Creates first owner and initial configuration transactionally; refuses to modify a workspace or database containing prior business records |
+| POST | `/api/auth/login` | Public with rate limit | Username/password login; matching `BW_INITIAL_ADMIN_USERNAME` / `BW_INITIAL_ADMIN_PASSWORD` can create the first owner and workspace once when no existing user or business records are present |
 | POST | `/api/auth/logout` | Signed session | Clears cookie |
 | GET | `/api/auth/session` | Signed session | Returns current non-sensitive user identity |
 | GET/POST | `/api/admin/users` | `users.manage` | List staff metadata or create an account with a built-in role |

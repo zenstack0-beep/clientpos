@@ -17,11 +17,11 @@ npm ci
 npm run dev
 ```
 
-Open `/setup` once and enter the setup token from your local ignored environment file with the first owner's name, username, and password. After creating the owner, remove `INITIAL_ADMIN_SETUP_TOKEN` from the local environment and restart the app. There is no public default password or password reset route yet.
+For a clean database, you can configure `BW_INITIAL_ADMIN_USERNAME` and `BW_INITIAL_ADMIN_PASSWORD` in the server environment and sign in at `/login`; the matching first login creates the owner and initial workspace once. Alternatively, open `/setup` and use the one-time `INITIAL_ADMIN_SETUP_TOKEN` flow. Neither path overwrites an existing workspace or account. After environment bootstrap succeeds, remove the bootstrap password variable; the owner signs in using the persisted scrypt hash. There is no public default password or password reset route yet.
 
 ## Environment variables
 
-See `.env.example` for variable names. The application requires `MONGODB_URI`, `MONGODB_DATABASE`, and `AUTH_SECRET`. First-owner setup also requires `INITIAL_ADMIN_SETUP_TOKEN`. Keep values out of tracked files, chat, logs, and client bundles.
+See `.env.example` for variable names. The application requires `MONGODB_URI`, `MONGODB_DATABASE`, and `AUTH_SECRET`. First-owner setup accepts either a one-time `INITIAL_ADMIN_SETUP_TOKEN` or the optional `BW_INITIAL_ADMIN_USERNAME` / `BW_INITIAL_ADMIN_PASSWORD` pair. Keep values out of tracked files, chat, logs, and client bundles.
 
 Development, preview, and production must use separate database names or deployments. The currently selected local Atlas namespace is `blue_water_aquarium_dev`; it has only been pinged read-only. No schema migration or business record has been written there.
 

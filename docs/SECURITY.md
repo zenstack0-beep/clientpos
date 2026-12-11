@@ -3,7 +3,7 @@
 ## Implemented
 
 - Passwords use salted scrypt hashes.
-- User passwords are not stored as environment variables and are never used for automatic login. Environment variables are reserved for server configuration and short-lived setup secrets; the account password is entered at setup and only its scrypt hash is persisted.
+- Optional `BW_INITIAL_ADMIN_USERNAME` and `BW_INITIAL_ADMIN_PASSWORD` can bootstrap the first owner on a database with no existing workspace or user records. The supplied password is immediately stored as a salted scrypt hash; future login checks only that hash, and environment values never reset or bypass an existing account. Remove the bootstrap password variable after the owner is created. Staff passwords are never sourced from environment variables.
 - Usernames accept normalized email addresses as well as simple identifiers; email address is the login name only and no email service is enabled.
 - Sessions are HMAC-signed, `HttpOnly`, `SameSite=Strict`, and 12-hour; the server reloads active user/role/session version on requests.
 - Login attempts are limited in MongoDB by a hashed identity key.

@@ -15,8 +15,9 @@ Required server environment variables:
 - `MONGODB_URI`
 - `MONGODB_DATABASE`
 - `AUTH_SECRET` (at least 32 characters)
-- `INITIAL_ADMIN_SETUP_TOKEN` (at least 32 characters, temporary and removed after first-owner setup)
 - `APP_URL`
+
+First-owner setup can use either `INITIAL_ADMIN_SETUP_TOKEN` (at least 32 characters, temporary and removed after use) or the optional `BW_INITIAL_ADMIN_USERNAME` / `BW_INITIAL_ADMIN_PASSWORD` pair. The pair is accepted only to create the first owner on a database with no existing user or business records; remove the password variable after successful creation. Do not set the same initial-owner password in Development, Preview, and Production.
 
 Optional configured integrations are listed in `.env.example`; they are not enabled in code yet.
 

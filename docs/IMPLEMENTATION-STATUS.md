@@ -7,7 +7,7 @@ Status: replacement foundation and core shop flows implemented; full system acce
 
 - Replaced the legacy Electron/static POS source tree with a Next.js App Router PWA configured for the existing Vercel project.
 - Added responsive landing, login, first-owner setup, dashboard, product, customer, supplier, shop POS, purchase receiving, inventory summary, stock adjustment and transfer screens, sales history, printable invoice, and protected customer/supplier statement screens.
-- Added scrypt password hashing, signed HTTP-only SameSite Strict sessions, login rate limiting, API role checks, and configurable route permissions.
+- Added scrypt password hashing, signed HTTP-only SameSite Strict sessions, login rate limiting, API role checks, and configurable route permissions. First-owner initialization is shared by token setup and optional environment-credential login bootstrap; it refuses to seed any database with existing business/user records and keeps all seeded data in one MongoDB transaction.
 - Added owner staff administration for built-in roles, account activation, last-owner protection, and session revocation on access changes.
 - Added first-business setup with versioned migrations through `0024`, initial divisions and locations, chart of accounts, customer/supplier advance accounts, repeatable operational indexes, the staff-administration lock, the inventory gain account, farm batch/tank indexes, aquarium-service job/site/contract/material-issue indexes, product audit/price-history and category-history indexes, return accounts, synchronization indexes, and cash registers.
 - Added product, customer, supplier, sale, purchase, customer payment, and supplier payment APIs with input validation and role authorization.
