@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -10,10 +9,7 @@ import { encryptPayload } from '@/lib/offline/crypto';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import type { OverviewFactsOffline, OverviewRange, OverviewSummary } from '@/modules/dashboard/types';
 
-const OverviewTrendChart = dynamic(() => import('./overview-trend-chart').then(module => module.OverviewTrendChart), {
-  ssr: false,
-  loading: () => <div className="bw-overview-chart-loading" aria-label="Loading chart"/>
-});
+import { OverviewTrendChart } from './overview-trend-chart';
 
 type Preset = 'today' | 'yesterday' | 'this-week' | 'this-month' | 'last-month' | 'this-quarter' | 'this-year' | 'custom';
 type WidgetId = 'finance' | 'divisions' | 'inventory' | 'farm' | 'service' | 'analytics' | 'products' | 'activity' | 'actions';
@@ -321,9 +317,8 @@ export function OverviewDashboard({
       </div> : <p className="bw-overview-empty">Service workload is available to service-authorized roles.</p>, 'span-6')}
 
       {widget('analytics', <>
-        <div className="bw-overview-chart-title"><span>Posted invoice value and goods received</span><small>Click a date on the chart to open sales for that day.</small></div>
+        <div className="bw-overview-chart-title"><span>Posted invoice value and goods received</span><small>Select a date to open that day’s sales.</small></div>
         <OverviewTrendChart rows={summary.trends} currency={currency} onSelect={openFromChart}/>
-        <div className="bw-overview-chart-footnote"><span><i className="is-sales"/> Shop invoices (before returns)</span><span><i/> Goods received (inventory additions)</span></div>
       </>, 'span-8')}
 
       {widget('products', <>
