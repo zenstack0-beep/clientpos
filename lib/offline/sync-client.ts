@@ -3,8 +3,9 @@
 import { clearRemoteSyncCache, getLocalDatabase, prepareUserSync, syncMetadataKeyForUser, type RemoteSyncEntity } from './database';
 import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, markOperationRejected, pendingOperations } from './outbox';
 import { CASH_SESSION_DEVICE_HEADER } from '@/lib/security/cash-session-device';
+import { selectSyncBatch } from './sync-batch';
 
-type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
+type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
 const volatileDeviceIds = new Map<string, string>();
 
@@ -47,7 +48,9 @@ function getSyncDeviceLabel(): string {
 
 async function syncBatch(userId: string) {
   const database = getLocalDatabase();
-  const operations = await pendingOperations(userId, 50);
+  const deviceId = getSyncDeviceId(userId);
+  const candidates = await pendingOperations(userId, 50);
+  const operations = selectSyncBatch(candidates, deviceId);
   if (!operations.length) return { sent: 0, acked: 0, failed: 0 };
   const startedAt = Date.now();
   await database.transaction('rw', database.outbox, async () => {
@@ -59,7 +62,7 @@ async function syncBatch(userId: string) {
   try {
     const response = await fetch('/api/sync/push', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ deviceId: getSyncDeviceId(userId), operations: operations.map(({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload }) => ({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload })) })
+      body: JSON.stringify({ deviceId, operations: operations.map(({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload }) => ({ operationId, createdByUserId, schemaVersion, kind, divisionId, payload })) })
     });
     if (!response.ok) {
       if (response.status === 403) {
@@ -74,7 +77,7 @@ async function syncBatch(userId: string) {
     const known = new Set<string>();
     for (const item of result.results) {
       known.add(item.operationId);
-      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn); acked++; }
+      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.productImport || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn); acked++; }
       else if (item.status === 'conflict') { await markOperationConflicted(userId, item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
       else { await markOperationRejected(userId, item.operationId, item.error || 'The server rejected this operation.'); failed++; }
     }

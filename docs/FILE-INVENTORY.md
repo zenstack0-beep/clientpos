@@ -61,6 +61,7 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `docs/SYNCHRONIZATION-PROTOCOL.md`
 - `docs/SYSTEM-ARCHITECTURE.md`
 - `lib/offline/outbox.ts`
+- `lib/offline/sync-batch.ts`
 - `lib/offline/sync-client.ts`
 - `migrations/README.md`
 - `modules/inventory/movements.ts`
@@ -139,6 +140,7 @@ Files are delivered on `codex/retailpro-cost-integrity`, including the earlier r
 - `lib/auth/permissions.ts`
 - `lib/offline/database.ts`
 - `lib/offline/outbox.ts`
+- `lib/offline/sync-batch.ts`
 - `lib/offline/sync-client.ts`
 - `lib/validation/sync.ts`
 - `migrations/README.md`
@@ -647,7 +649,7 @@ The POS product list now includes barcode and category values. It supports categ
 - `modules/synchronization/push.ts`
 - `package.json`
 
-Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run for the product-maintenance slice. Product import/export, bulk edits, variations, images, barcode value assignment, EAN/UPC and thermal-label support, and manager conflict-resolution UX remain incomplete.
+Product managers can edit catalogue fields, prices, minimum stock, and active state. Changes are revision-checked, append audit events, and retain price history. Product duplication creates a new catalogue record with a new SKU and no copied stock or movement history. The editor cannot change purchase cost, unit, or stock-tracking behavior; wholesale changes require accounting permission. `product.update` and product creation/duplication use the encrypted offline outbox and server validation. Migration 0022 adds repeatable event/history indexes and migration history only; existing workspaces require `npm run migrate:product-history -- --backup-verified` after a verified restorable backup. No database migration, business-data write, or deployment was run for the product-maintenance slice. Full-catalog export pagination, bulk edits, variations, images, barcode assignment, EAN/UPC and thermal-label support, and manager conflict-resolution UX remain incomplete.
 
 ## Product category management
 
@@ -729,4 +731,46 @@ Product managers can select active products and print A4 cut sheets with one to 
 - `docs/TESTING.md`
 - `docs/USER-GUIDE.md`
 
-The Products table exports its visible product rows as UTF-8 CSV with a byte-order mark, fully quoted cells, escaped embedded quotes, and a leading apostrophe for formula-like values. Purchase cost and wholesale price are omitted unless the row projection is authorized for accounting fields. This uses the current client-side catalogue list, including offline pending rows; the server page currently supplies at most 200 products. It adds no database writes, routes, dependencies, or migration. Import, template, preview, history, pagination, and browser-download acceptance remain outstanding.
+The Products table exports its visible product rows as UTF-8 CSV with a byte-order mark, fully quoted cells, escaped embedded quotes, and a leading apostrophe for formula-like values. Purchase cost and wholesale price are omitted unless the row projection is authorized for accounting fields. This uses the current client-side catalogue list, including offline pending rows; the server page currently supplies at most 200 products. All-catalog pagination and browser-download acceptance remain outstanding; CSV import is documented in the next slice.
+
+## Product CSV import
+
+### Added
+
+- `app/api/products/import/preview/route.ts`
+- `app/api/products/imports/route.ts`
+- `app/dashboard/products/product-importer.tsx`
+- `lib/catalog/product-import.ts`
+- `lib/validation/product-import.ts`
+- `migrations/0024-catalog-imports.ts`
+- `modules/catalog/product-import.ts`
+- `scripts/migrate-catalog-imports.mjs`
+- `tests/unit/product-import-domain.test.ts`
+- `tests/unit/product-import.test.ts`
+- `tests/unit/sync-batch.test.ts`
+
+### Updated
+
+- `app/api/auth/setup/route.ts`
+- `app/dashboard/products/page.tsx`
+- `docs/API-DOCUMENTATION.md`
+- `docs/DATABASE-SCHEMA.md`
+- `docs/FILE-INVENTORY.md`
+- `docs/IMPLEMENTATION-STATUS.md`
+- `docs/OFFLINE-ARCHITECTURE.md`
+- `docs/OFFLINE-CAPABILITY-MATRIX.md`
+- `docs/REQUIREMENTS-TRACEABILITY.md`
+- `docs/ROLLBACK-PLAN.md`
+- `docs/SYNCHRONIZATION-PROTOCOL.md`
+- `docs/TESTING.md`
+- `docs/USER-GUIDE.md`
+- `lib/offline/database.ts`
+- `lib/offline/outbox.ts`
+- `lib/offline/sync-client.ts`
+- `lib/validation/sync.ts`
+- `migrations/README.md`
+- `modules/synchronization/push.ts`
+- `package.json`
+- `tests/unit/offline.test.ts`
+
+Product managers can download a template and preview UTF-8 CSV imports up to 1 MB and 100 products. The preview shows field/configuration errors, in-file repeated SKU/barcode values, cached duplicates, and server duplicates while online. Valid unique rows are saved locally as one encrypted operation; invalid row numbers and reasons are retained. Sync revalidates the full accepted subset and inserts every product plus a completed audit record in a MongoDB transaction. A server conflict writes none of the products. Audit rows retain the source filename/hash, actor/time, accepted row-to-product IDs, and skipped-line reasons; the UI shows the latest 10 completed imports. Migration 0024 adds only lookup indexes and version history, and existing databases require a verified backup before running `npm run migrate:catalog-imports -- --backup-verified`. No database migration, business-data write, or deployment was run for this slice. MongoDB integration, API, browser, and offline-network acceptance remain open.

@@ -66,7 +66,7 @@ export async function unresolvedCashSessionOperations(userId: string, sessionId:
   return matches;
 }
 
-export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; jobNumber?: string; recordId?: string; revision?: number; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
+export async function acknowledgeOperation(userId: string, operationId: string, result?: { invoiceNumber?: string; purchaseNumber?: string; receiptNumber?: string; transferNumber?: string; adjustmentNumber?: string; returnNumber?: string; jobNumber?: string; recordId?: string; revision?: number; importId?: string; importedCount?: number; totalAmount?: string; dueAmount?: string; appliedAmount?: string; advanceAmount?: string; quantity?: string; quantityDelta?: string; totalCost?: string; refundAmount?: string }): Promise<void> {
   await prepareLocalData(userId);
   const database = getLocalDatabase();
   const queuedOperation = await database.outbox.get(operationId);
@@ -74,6 +74,31 @@ export async function acknowledgeOperation(userId: string, operationId: string, 
   // WebCrypto must finish before opening the IndexedDB write transaction. Awaiting
   // crypto work inside an IndexedDB transaction can let browsers auto-close it.
   const payload = await decryptPayload<Record<string, unknown>>(queuedOperation.encryptedPayload);
+  if (queuedOperation.kind === 'product.import') {
+    const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : {};
+    const importedRows = Array.isArray(record.rows) ? record.rows as Array<Record<string, unknown>> : [];
+    const prepared = await Promise.all(importedRows.filter(row => typeof row.recordId === 'string').map(async row => {
+      const key: [string, string, string] = [userId, 'products', row.recordId as string];
+      const snapshot = await database.scopedEntities.get(key);
+      if (!snapshot) return { key, snapshot: undefined, encryptedData: undefined };
+      const data = await decryptPayload<Record<string, unknown>>(snapshot.encryptedData);
+      return { key, snapshot, encryptedData: await encryptPayload({ ...data, syncState: 'synchronized' }) };
+    }));
+    await database.transaction('rw', database.outbox, database.scopedEntities, async () => {
+      const operation = await database.outbox.get(operationId);
+      if (!operation || operation.createdByUserId !== userId) return;
+      for (const item of prepared) {
+        if (!item.snapshot || !item.encryptedData) continue;
+        const current = await database.scopedEntities.get(item.key);
+        if (current) await database.scopedEntities.update(item.key, {
+          serverRevision: Math.max(current.serverRevision, 1), updatedAt: 0,
+          ...(current.updatedAt === item.snapshot.updatedAt ? { encryptedData: item.encryptedData } : {})
+        });
+      }
+      await database.outbox.delete(operationId);
+    });
+    return;
+  }
   const collection = queuedOperation.kind === 'customer.create' ? 'customers' : queuedOperation.kind.startsWith('product.') ? 'products' : queuedOperation.kind === 'sale.create' ? 'sales' : queuedOperation.kind === 'sale.return' ? 'sale_returns' : queuedOperation.kind === 'purchase.create' ? 'purchases' : queuedOperation.kind === 'purchase.return' ? 'purchase_returns' : queuedOperation.kind === 'customer.payment' ? 'customer_payments' : queuedOperation.kind === 'supplier.payment' ? 'supplier_payments' : queuedOperation.kind === 'inventory.transfer' ? 'inventory_transfers' : queuedOperation.kind === 'inventory.adjust' ? 'inventory_adjustments' : queuedOperation.kind === 'inventory.consume' ? 'service_material_issues' : queuedOperation.kind === 'farm.production' ? 'fish_batches' : queuedOperation.kind === 'farm.mortality' ? 'farm_events' : queuedOperation.kind === 'farm.tank.create' ? 'farm_tanks' : queuedOperation.kind === 'service.job' ? 'service_jobs' : '';
   const entityKey: [string, string, string] | undefined = collection && typeof payload.recordId === 'string' ? [userId, collection, payload.recordId] : undefined;
   const entitySnapshot = entityKey ? await database.scopedEntities.get(entityKey) : undefined;

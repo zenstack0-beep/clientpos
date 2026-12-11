@@ -37,6 +37,27 @@ describe('IndexedDB outbox', () => {
     expect(acknowledged).toMatchObject({ syncState: 'synchronized', invoiceNumber: 'BW-2026-000001' });
   });
 
+  it('stores a CSV import batch and its product projections atomically, then acknowledges every imported row', async () => {
+    const userId = '4c86f803-56c3-4eab-9a5c-7beddb159692';
+    const operationId = '1122ca17-0357-435e-87e1-6c76e01236ec';
+    const productIds = ['fd88a555-02a4-497e-9eb3-18f8e1db0476', 'e495c9ef-2938-42a0-804d-006e73178a5d'];
+    const payload = { recordId: operationId, record: { importId: operationId, rows: productIds.map(recordId => ({ recordId })) } };
+    await commitOfflineOperation({
+      operation: { ...operation, operationId, createdByUserId: userId, kind: 'product.import', divisionId: 'aquarium-shop', payload },
+      projections: productIds.map((id, index) => ({ collection: 'products', id, divisionId: 'aquarium-shop', data: { id, name: `Fish ${index}`, syncState: 'pending' }, serverRevision: 0, updatedAt: 0 }))
+    });
+    expect(projectionTargets('product.import', payload)).toEqual(productIds.map(id => ({ collection: 'products', id })));
+    await applyRemoteSyncPage(userId, [{ collection: 'products', id: productIds[0], divisionId: 'aquarium-shop', revision: 2, updatedAt: Date.now() + 10_000, data: { id: productIds[0], name: 'Cloud copy' } }], {});
+    expect(await decryptPayload((await getLocalDatabase().scopedEntities.get([userId, 'products', productIds[0]]))!.encryptedData)).toMatchObject({ name: 'Fish 0', syncState: 'pending' });
+    await acknowledgeOperation(userId, operationId, { importId: operationId, importedCount: 2 });
+    expect(await getLocalDatabase().outbox.get(operationId)).toBeUndefined();
+    for (const [index, id] of productIds.entries()) {
+      const projection = await getLocalDatabase().scopedEntities.get([userId, 'products', id]);
+      expect(projection?.serverRevision).toBe(1);
+      expect(await decryptPayload(projection!.encryptedData)).toMatchObject({ name: `Fish ${index}`, syncState: 'synchronized' });
+    }
+  });
+
   it('retains conflicts in the outbox rather than dropping them', async () => {
     await commitOfflineOperation({ operation: conflictOperation });
     await markOperationConflicted(conflictOperation.createdByUserId, conflictOperation.operationId, 'Server stock changed');

@@ -38,6 +38,10 @@ Migration 0022 creates indexes and records migration history only. Product edits
 
 Migration 0023 adds indexes and records migration history only. Category create/activate/deactivate commands update the shared catalog configuration with a revision and append an actor event in one transaction. Deactivation preserves category definitions and product assignments. If application code is rolled back, retain the current category configuration and category events; do not reactivate categories, rewrite product categories, or delete history automatically. Offline product operations remain in their encrypted outboxes and must be retained for review. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
 
+## Product CSV import
+
+Migration 0024 adds indexes for import-history lookup and records migration history only; it does not change products. A completed import inserts products and an audit document in one MongoDB transaction. If application code is rolled back, preserve every imported product, its import audit (including source row mappings and skipped reasons), sync receipt, indexes, and migration history. Do not remove products or clear pending/conflicted encrypted import batches automatically. Disable further imports in a later release and resolve each retained batch before any manual correction. The migration is backup-gated and has not been run against any database; no deployment or data write was made.
+
 ## Source recovery
 
 - Pre-replacement source archive: `/private/tmp/retailpro-before-blue-water-20261210.tar.gz` (excluded `.git`, `.env*`, `.aws`, `.vercel`, and `node_modules`).

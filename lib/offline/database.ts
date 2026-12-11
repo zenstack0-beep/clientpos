@@ -7,7 +7,7 @@ export type OperationKind =
   | 'customer.payment' | 'supplier.payment' | 'expense.create'
   | 'inventory.adjust' | 'inventory.transfer' | 'inventory.consume'
   | 'farm.production' | 'farm.mortality' | 'farm.tank.create' | 'farm.sale'
-  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert' | 'product.update';
+  | 'service.job' | 'service.invoice' | 'customer.create' | 'product.upsert' | 'product.update' | 'product.import';
 
 export type CachedEntity = {
   userId: string;
@@ -78,12 +78,17 @@ const userPreparation = new Map<string, Promise<void>>();
 export function projectionTargets(kind: OperationKind, payload: Record<string, unknown>): Array<{ collection: string; id: string }> {
   const recordId = typeof payload.recordId === 'string' ? payload.recordId : '';
   const target: Record<OperationKind, string> = {
-    'customer.create': 'customers', 'product.upsert': 'products', 'product.update': 'products', 'sale.create': 'sales', 'sale.return': 'sale_returns',
+    'customer.create': 'customers', 'product.upsert': 'products', 'product.update': 'products', 'product.import': 'products', 'sale.create': 'sales', 'sale.return': 'sale_returns',
     'purchase.create': 'purchases', 'purchase.return': 'purchase_returns', 'customer.payment': 'customer_payments',
     'supplier.payment': 'supplier_payments', 'expense.create': 'expenses', 'inventory.adjust': 'inventory_adjustments',
     'inventory.transfer': 'inventory_transfers', 'inventory.consume': 'service_material_issues', 'farm.production': 'fish_batches',
     'farm.mortality': 'farm_events', 'farm.tank.create': 'farm_tanks', 'farm.sale': 'farm_sales', 'service.job': 'service_jobs', 'service.invoice': 'service_invoices'
   };
+  if (kind === 'product.import') {
+    const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : null;
+    const rows = Array.isArray(record?.rows) ? record.rows as Array<Record<string, unknown>> : [];
+    return rows.flatMap(row => typeof row.recordId === 'string' ? [{ collection: 'products', id: row.recordId }] : []);
+  }
   const result = recordId ? [{ collection: target[kind], id: recordId }] : [];
   const record = payload.record && typeof payload.record === 'object' ? payload.record as Record<string, unknown> : null;
   if (kind === 'farm.mortality' && typeof record?.batchId === 'string') result.push({ collection: 'fish_batches', id: record.batchId });
