@@ -219,3 +219,8 @@
   .cached-list-pages { margin-block: 9px 3px; }
   .cached-list-pages > span { color: var(--erp-muted); font-size: 13px; }
 }
+
+/* The two-column filter form clips selected option names on narrow phones. */
+@media screen and (max-width: 375px) {
+  .bw-overview .bw-overview-controls { grid-template-columns: minmax(0, 1fr); }
+}
