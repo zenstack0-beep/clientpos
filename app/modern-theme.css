@@ -270,6 +270,9 @@ body:has(.auth-shell) { background: radial-gradient(700px 400px at 90% 0%, #0d94
   .erp-page-slot .form-panel { padding: 16px; border-radius: 16px; }
   .erp-app-shell input:not([type="checkbox"]):not([type="radio"]), .erp-app-shell select, .erp-app-shell textarea { font-size: 16px; } /* stops iOS zoom */
   .erp-page-slot .outline-button, .erp-page-slot .primary-link { min-height: 44px; }
+  .pos-customer-search { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .pos-customer-search input { width: 100%; min-height: 48px; }
+  .pos-customer-search .form-submit { width: 100%; min-height: 44px; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

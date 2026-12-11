@@ -1,11 +1,11 @@
-const CACHE = 'blue-water-shell-v4';
-const SHELL = ['/', '/login', '/setup', '/offline', '/manifest.webmanifest'];
+const CACHE = 'blue-water-shell-v5';
+const SHELL = ['/', '/login', '/setup', '/manifest.webmanifest'];
+let offlineRefresh;
 
 async function cacheOfflinePage(cache) {
-  const response = await fetch('/offline', { cache: 'reload', credentials: 'same-origin' });
+  const response = await fetch('/offline', { cache: 'no-store', credentials: 'same-origin' });
   if (!response.ok) throw new Error('Offline workspace could not be cached.');
-  await cache.put('/offline', response.clone());
-  const html = await response.text();
+  const html = await response.clone().text();
   const assets = new Set();
   for (const match of html.matchAll(/(?:src|href)="([^"]*\/_next\/static\/[^\"]+)"/g)) {
     try {
@@ -13,26 +13,43 @@ async function cacheOfflinePage(cache) {
       if (asset.origin === self.location.origin && asset.pathname.startsWith('/_next/static/')) assets.add(asset.href);
     } catch { /* Ignore malformed asset URLs in the public shell. */ }
   }
+  if (!assets.size) throw new Error('Offline workspace assets were not found.');
   await Promise.all([...assets].map(async asset => {
-    try {
-      const file = await fetch(asset, { credentials: 'same-origin' });
-      if (file.ok) await cache.put(asset, file);
-    } catch { /* The page shell can still use assets already in the runtime cache. */ }
+    if (await cache.match(asset)) return;
+    const file = await fetch(asset, { credentials: 'same-origin' });
+    if (!file.ok) throw new Error('An offline workspace asset could not be cached.');
+    await cache.put(asset, file);
   }));
+  // Keep the previous usable document until the new build's CSS and scripts are cached.
+  await cache.put('/offline', response);
+}
+
+function refreshOfflinePage() {
+  offlineRefresh ??= caches.open(CACHE).then(cacheOfflinePage).finally(() => { offlineRefresh = undefined; });
+  return offlineRefresh;
 }
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(SHELL);
-    await cacheOfflinePage(cache);
+    await refreshOfflinePage();
+    await self.skipWaiting();
   })());
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('blue-water-') && key !== CACHE).map(key => caches.delete(key)))));
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => /^blue-water-shell-v\d+$/.test(key) && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'REFRESH_OFFLINE_SHELL') {
+    event.waitUntil(refreshOfflinePage().catch(() => undefined));
+  }
 });
 
 self.addEventListener('fetch', event => {
@@ -49,9 +66,11 @@ self.addEventListener('fetch', event => {
   }
 
   if (request.mode === 'navigate') {
+    // Never replace the offline document without warming its matching build assets.
+    if (url.pathname === '/offline') event.waitUntil(refreshOfflinePage().catch(() => undefined));
     const safeShellRoute = ['/', '/login', '/setup', '/offline'].includes(url.pathname);
     event.respondWith(fetch(request).then(response => {
-      if (safeShellRoute && response.ok) void caches.open(CACHE).then(cache => cache.put(url.pathname, response.clone()));
+      if (safeShellRoute && url.pathname !== '/offline' && response.ok) void caches.open(CACHE).then(cache => cache.put(url.pathname, response.clone()));
       return response;
     }).catch(async () => {
       const cache = await caches.open(CACHE);
