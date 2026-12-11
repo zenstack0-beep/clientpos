@@ -148,29 +148,29 @@
 
 @media (max-width: 680px) {
   .erp-app-shell { display: flex; flex-direction: column; }
-  .erp-sidebar { position: sticky; z-index: 40; top: 0; width: 100%; height: auto; min-height: 0; padding: 8.5px 12px 0; overflow: visible; }
-  .erp-brand { min-height: 44.5px; padding: 0 3.5px 8.5px; border: 0; }
-  .erp-brand .brand-mark { width: 32.5px; height: 32.5px; font-size: 13px; }
-  .erp-brand b { font-size: 13px; }
-  .erp-brand small { font-size: 11px; }
+  .erp-sidebar { position: sticky; z-index: 40; top: 0; width: 100%; height: auto; min-height: 0; padding: 7.5px 11px 0; overflow: visible; }
+  .erp-brand { min-height: 40.5px; padding: 0 3.5px 7.5px; border: 0; }
+  .erp-brand .brand-mark { width: 29.5px; height: 29.5px; font-size: 11.5px; }
+  .erp-brand b { font-size: 11.5px; }
+  .erp-brand small { font-size: 8.5px; }
   .erp-navigation { display: block; padding: 0; }
   .erp-nav-search, .erp-nav-group > p, .erp-sidebar-footer { display: none; }
-  .erp-nav-groups { display: flex; gap: 3.5px; margin: 0 -12px; padding: 0 9.5px 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .erp-nav-groups { display: flex; gap: 3.5px; margin: 0 -11px; padding: 0 9px 5.5px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .erp-nav-groups::-webkit-scrollbar { display: none; }
   .erp-nav-group { display: contents; }
-  .erp-nav-link { min-height: 38.5px; flex: none; gap: 7px; margin: 0; padding: 0 11px; border-left: 0; border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0; font-size: 12px; }
+  .erp-nav-link { min-height: 35px; flex: none; gap: 6.5px; margin: 0; padding: 0 10px; border-left: 0; border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0; font-size: 10.5px; }
   .erp-nav-link.active { border-bottom-color: #45c8b4; background: #ffffff14; }
-  .erp-nav-link svg { width: 15.5px; }
+  .erp-nav-link svg { width: 14.5px; }
   .erp-nav-empty { display: none; }
-  .erp-toolbar { position: static; min-height: 47px; padding: 0 15.5px; }
-  .erp-workspace-label b { font-size: 12px; }
+  .erp-toolbar { position: static; min-height: 43px; padding: 0 14.5px; }
+  .erp-workspace-label b { font-size: 10.5px; }
   .erp-workspace-label span, .erp-timezone, .erp-toolbar-divider { display: none; }
-  .erp-mobile-user { display: inline; max-width: 92px; overflow: hidden; color: #66788b; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .erp-mobile-user { display: inline; max-width: 92px; overflow: hidden; color: #66788b; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
   .erp-mobile-logout { display: inline-flex; }
-  .erp-page-slot .dashboard-main { min-height: calc(100dvh - 114px); padding: 18px 14.5px 36px; }
-  .erp-page-slot .dashboard-top h1 { font-size: 22px; }
+  .erp-page-slot .dashboard-main { min-height: calc(100dvh - 104.5px); padding: 16.5px 13px 33px; }
+  .erp-page-slot .dashboard-top h1 { font-size: 19px; }
   .erp-page-slot .dashboard-divisions { grid-template-columns: 1fr; }
-  .erp-loading-main { min-height: 60vh; padding: 21.5px 14.5px; }
+  .erp-loading-main { min-height: 60vh; padding: 20px 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -375,8 +375,8 @@
   .erp-page-slot .payment-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .erp-access-shell, .erp-entry-shell { grid-template-columns: 1fr; }
   .erp-access-rail, .erp-entry-sidebar { display: none; }
-  .erp-access-center { padding: 26.5px 17px; }
-  .erp-entry-content { padding: 26.5px 17px; }
+  .erp-access-center { padding: 24px 15.5px; }
+  .erp-entry-content { padding: 24px 15.5px; }
   .erp-entry-welcome { align-items: flex-start; flex-direction: column; }
   .erp-entry-actions { width: 100%; grid-template-columns: 1fr 1fr; align-items: center; }
   .erp-entry-bottom { flex-direction: column; }
@@ -384,14 +384,14 @@
   .erp-offline-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
-  .auth-shell { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 29px; padding: 21.5px 17px; }
-  .auth-shell .auth-card { width: 100%; padding: 27.5px 23px; }
-  .erp-login-card { padding: 27.5px 23px; }
-  .erp-access-toolbar, .erp-entry-toolbar { min-height: 54px; padding-inline: 15.5px; }
+  .auth-shell { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 26.5px; padding: 20px 15.5px; }
+  .auth-shell .auth-card { width: 100%; padding: 25.5px 21px; }
+  .erp-login-card { padding: 25.5px 21px; }
+  .erp-access-toolbar, .erp-entry-toolbar { min-height: 49.5px; padding-inline: 14.5px; }
   .erp-access-toolbar > div span, .erp-entry-toolbar > div span { display: none; }
-  .erp-access-mobile-foot { display: block; padding: 0 17px 19px; color: #8293a1; font-size: 11px; text-align: center; }
+  .erp-access-mobile-foot { display: block; padding: 0 15.5px 17.5px; color: #8293a1; font-size: 9.5px; text-align: center; }
   .erp-entry-module-grid { grid-template-columns: 1fr; }
-  .erp-entry-module { min-height: 120px; }
+  .erp-entry-module { min-height: 110px; }
   .erp-entry-actions { grid-template-columns: 1fr; }
   .erp-entry-footer { flex-wrap: wrap; }
   .erp-offline-summary { grid-template-columns: 1fr; }
@@ -413,12 +413,12 @@
 }
 
 @media (max-width: 680px) {
-  .erp-offline-content { width: 100%; padding: 19px 14.5px 26.5px; }
+  .erp-offline-content { width: 100%; padding: 17.5px 13px 24px; }
   .erp-offline-page-actions { width: 100%; justify-content: stretch; }
   .erp-offline-page-actions > button { flex: 1 1 auto; }
   .erp-offline-footer { padding-inline: 2px; }
   .erp-lock-device span { display: none; }
-  .erp-toolbar-tools { gap: 7px; }
+  .erp-toolbar-tools { gap: 6.5px; }
   .erp-toolbar-tools > .erp-offline-link { display: none; }
   .erp-offline-content .form-panel-head { align-items: flex-start; }
 }

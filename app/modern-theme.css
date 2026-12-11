@@ -282,6 +282,17 @@ body:has(.auth-shell) { background: radial-gradient(700px 400px at 90% 0%, #0d94
    Placed last so it wins over the modern screen theme.
    ========================================================================== */
 @media print {
+  /* Dark mode would print light text on white paper (looks like a blank page): force light colours */
+  .erp-app-shell, .erp-app-shell[data-theme="dark"] {
+    --erp-ink: #111; --erp-muted: #444; --erp-line: #cfd6dc; --erp-canvas: #fff; --erp-panel: #fff;
+    --ink: #111; --muted: #444; --navy: #111; --line: #cfd6dc; --paper: #fff;
+    color-scheme: light !important;
+  }
+  .invoice-paper, .invoice-paper *:not(svg):not(path) { color: #111 !important; opacity: 1 !important; visibility: visible !important; }
+  .invoice-paper small, .invoice-meta span, .invoice-footer, .invoice-policy, .invoice-notes { color: #333 !important; }
+  .erp-app-shell[data-theme="dark"] .invoice-paper, .erp-app-shell[data-theme="dark"] .table-wrap, .erp-app-shell[data-theme="dark"] .table-wrap th, .erp-app-shell[data-theme="dark"] .table-wrap td { background: #fff !important; color: #111 !important; }
+}
+@media print {
   html, body, .erp-app-shell, .erp-page-slot, .erp-page-slot > .dashboard-shell,
   .invoice-shell, .invoice-page, .invoice-paper {
     background: #fff !important; background-image: none !important; color: #111 !important;
