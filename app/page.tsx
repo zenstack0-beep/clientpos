@@ -1,3 +1,4 @@
+import { publicWorkspaceStyle, publicWorkspaceViewport } from './public-workspace-theme';
 import Link from 'next/link';
 import { ArrowRight, Boxes, CalendarDays, Fish, ShoppingCart, Waves } from 'lucide-react';
 import { ConnectionStatus } from './dashboard/connection-status';
@@ -9,8 +10,12 @@ const modules = [
   { id: '04', title: 'Aquarium service', detail: 'Service jobs and maintenance schedule', Icon: CalendarDays }
 ];
 
-export default function HomePage() {
-  return <main className="erp-entry-shell">
+export const dynamic = 'force-dynamic';
+
+export const generateViewport = publicWorkspaceViewport;
+
+export default async function HomePage() {
+  return <main className="erp-entry-shell" style={await publicWorkspaceStyle()}>
     <aside className="erp-entry-sidebar">
       <Link className="erp-brand" href="/" aria-label="Blue Water Aquarium home"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></Link>
       <div className="erp-entry-side-copy"><p className="eyebrow">BUSINESS WORKSPACE</p><h1>Blue Water Aquarium</h1><p>Daily operations for the shop, fish farm and service teams.</p></div>

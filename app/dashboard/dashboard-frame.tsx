@@ -4,9 +4,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ChevronRight, LockKeyhole, PanelsTopLeft } from 'lucide-react';
 import { clearActiveOfflineProfile, saveOfflineProfile } from '@/lib/offline/offline-auth';
+import { workspaceThemeStyle } from '@/lib/settings/workspace-theme';
 import { LogoutButton } from './logout-button';
 import { AppNavigation } from './app-navigation';
 import { ConnectionStatus } from './connection-status';
@@ -24,10 +25,11 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     if (!offlineMode) void saveOfflineProfile(user).catch(() => undefined);
   }, [offlineMode, user]);
   useEffect(() => {
-    document.documentElement.style.setProperty('--erp-accent', brand.settings.themeColor);
-    document.documentElement.style.setProperty('--teal', brand.settings.themeColor);
+    for (const [property, value] of Object.entries(workspaceThemeStyle(brand.settings.themeColor))) {
+      document.documentElement.style.setProperty(property, value);
+    }
     document.documentElement.style.colorScheme = brand.settings.darkMode ? 'dark' : 'light';
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', brand.settings.darkMode ? '#101c29' : brand.settings.themeColor);
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', brand.settings.themeColor);
     document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]').forEach(link => { link.href = businessIconDataUrl(brand.name, brand.settings); });
     const update = (event: Event) => {
       const data = (event as CustomEvent<{ name?: string; settings?: BusinessSettings }>).detail;
@@ -44,7 +46,7 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     await clearActiveOfflineProfile();
     router.replace('/login');
   }
-  return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={{ '--erp-accent': brand.settings.themeColor, '--teal': brand.settings.themeColor } as CSSProperties}>
+  return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={workspaceThemeStyle(brand.settings.themeColor)}>
     <a className="workspace-skip" href="#workspace-content">Skip to content</a>
     <aside className="erp-sidebar">
       <Link className="erp-brand" href="/dashboard" onClick={offlineMode ? event => { event.preventDefault(); onOfflineNavigate?.('/dashboard'); } : undefined} aria-label={`${brand.name} overview`}>

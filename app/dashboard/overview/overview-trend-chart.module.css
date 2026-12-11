@@ -1,12 +1,12 @@
 .chart {
-  --trend-sales: var(--erp-accent);
-  --trend-purchases: #345b91;
+  --trend-sales: var(--workspace-ink, var(--erp-accent));
+  --trend-purchases: color-mix(in srgb, var(--erp-accent) 26%, #694579);
   min-width: 0;
   display: grid;
   gap: 12px;
   margin-top: 12px;
 }
-:global(.erp-app-shell[data-theme="dark"]) .chart { --trend-purchases: #91b9f5; }
+:global(.erp-app-shell[data-theme="dark"]) .chart { --trend-purchases: color-mix(in srgb, var(--erp-accent) 20%, #f0b6e5); }
 .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .series {
   display: inline-flex;
@@ -41,7 +41,7 @@
   color: var(--erp-ink);
   padding: 0 10px;
 }
-.actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--erp-accent); font-weight: 700; cursor: pointer; }
+.actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--workspace-ink, var(--erp-accent)); font-weight: 700; cursor: pointer; }
 .series:focus-visible, .actions button:focus-visible, .actions select:focus-visible { outline: 2px solid var(--erp-accent); outline-offset: 2px; }
 @media (hover: hover) { .series:hover, .actions button:hover { border-color: var(--erp-accent); } }
 @media (max-width: 420px) {

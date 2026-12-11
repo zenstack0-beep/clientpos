@@ -1,3 +1,4 @@
+import { publicWorkspaceStyle, publicWorkspaceViewport } from '../public-workspace-theme';
 import Link from 'next/link';
 import { Boxes, Fish, Waves } from 'lucide-react';
 import { ConnectionStatus } from '@/app/dashboard/connection-status';
@@ -9,8 +10,12 @@ const modules = [
   { label: 'Farm & service', Icon: Waves }
 ];
 
-export default function LoginPage() {
-  return <main className="erp-access-shell">
+export const dynamic = 'force-dynamic';
+
+export const generateViewport = publicWorkspaceViewport;
+
+export default async function LoginPage() {
+  return <main className="erp-access-shell" style={await publicWorkspaceStyle()}>
     <aside className="erp-access-rail">
       <Link className="erp-brand" href="/" aria-label="Blue Water Aquarium home"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></Link>
       <div className="erp-access-intro"><p className="eyebrow">BUSINESS OPERATIONS</p><h2>One workspace for the whole aquarium business.</h2><p>Shop, fish farm and service operations in one connected ERP.</p></div>
