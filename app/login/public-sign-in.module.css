@@ -1,0 +1,14 @@
+:global(.auth-shell).shell {
+  max-width: none;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  gap: 0;
+  padding: clamp(16px, 5vw, 36px);
+}
+:global(.auth-shell).shell .card { width: 100%; max-width: 440px; }
+.heading { display: grid; justify-items: center; text-align: center; gap: 9px; margin-bottom: 20px; }
+.heading h1, .heading p { margin: 0; }
+.heading :global(.brand-mark) { background: var(--erp-accent); color: var(--erp-accent-ink, #fff); }
+.footer { margin: 16px 0 0; text-align: center; }

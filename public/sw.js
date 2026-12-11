@@ -1,4 +1,4 @@
-const CACHE = 'blue-water-shell-v5';
+const CACHE = 'blue-water-shell-v6';
 const SHELL = ['/', '/login', '/setup', '/manifest.webmanifest'];
 let offlineRefresh;
 
