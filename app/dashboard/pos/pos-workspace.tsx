@@ -11,6 +11,7 @@ import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/s
 import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { money, quantity } from '@/lib/financial/decimal';
 import { amountForPosDiscount, allocateMarginSafeBillDiscount, noPosDiscount, POS_MARGIN_ERROR, posMarginHeadroom, validatePosDiscountLimit, type DiscountInput } from '@/modules/shop/pos-discounts';
+import { settlePosTender } from '@/modules/shop/pos-tender';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
 
 type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; discountCost?: string; syncState?: 'pending' };
@@ -147,8 +148,12 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     }
   }
   const total = Decimal.max(0, afterItems.minus(invoiceDiscount));
-  const paid = payments.reduce((sum, payment) => sum.plus(safeDecimal(payment.amount)), new Decimal(0));
-  const due = Decimal.max(0, total.minus(paid));
+  const positivePayments = payments.filter(payment => safeDecimal(payment.amount).gt(0));
+  let tender: ReturnType<typeof settlePosTender> | undefined;
+  let tenderError = '';
+  try { tender = settlePosTender(total, positivePayments); }
+  catch { tenderError = 'Only cash can exceed the unpaid portion of the bill for change. Check the payment amounts.'; }
+  const due = total.minus(tender?.paid ?? total);
 
   useEffect(() => {
     let active = true;
@@ -275,13 +280,14 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     try {
       if (!cart.length || lineItems.length !== cart.length) throw new Error('Add active products to the bill.');
       if (discountError) throw new Error(discountError);
+      if (tenderError) throw new Error(tenderError);
       if (payments.some(payment => payment.method === 'cash' && safeDecimal(payment.amount).gt(0)) && !cashSession) throw new Error('Open a cash register session before accepting cash.');
       const saleId = crypto.randomUUID();
       const sale = {
         saleId, ...(cashSession ? { cashSessionId: cashSession.id } : {}), divisionId: 'aquarium-shop', locationId: 'aquarium-shop', customerId: customerId || undefined,
         items: lineItems.map(line => ({ productId: line.productId, quantity: line.quantity, ...(canDiscount && safeDecimal(line.discount.value).gt(0) ? { discount: discountPayload(line.discount) } : {}) })),
         ...(canDiscount && safeDecimal(discount.value).gt(0) ? { invoiceDiscountSelection: discountPayload(discount) } : {}),
-        payments: payments.filter(payment => safeDecimal(payment.amount).gt(0)),
+        payments: positivePayments,
         originMode: navigator.onLine ? 'online' : 'offline', notes: ''
       };
 
@@ -293,13 +299,14 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         await saveOffline(sale);
         return;
       }
-      const result = await response.json() as { sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; error?: string };
+      const result = await response.json() as { sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string; changeAmount?: string }; error?: string };
       if (!response.ok) {
         if (response.status >= 500) { await saveOffline(sale); return; }
         throw new Error(result.error || 'Sale could not be completed.');
       }
       setPostedInvoiceId(saleId);
-      setNotice(`Bill ${result.sale?.invoiceNumber || ''} saved · ${displayMoney(safeDecimal(result.sale?.totalAmount || total.toFixed(2)))}${safeDecimal(result.sale?.dueAmount || '0').gt(0) ? ` · balance ${displayMoney(safeDecimal(result.sale?.dueAmount || '0'))}` : ''}`);
+      const change = safeDecimal(result.sale?.changeAmount || '0');
+      setNotice(`Bill ${result.sale?.invoiceNumber || ''} saved · ${displayMoney(safeDecimal(result.sale?.totalAmount || total.toFixed(2)))}${safeDecimal(result.sale?.dueAmount || '0').gt(0) ? ` · balance ${displayMoney(safeDecimal(result.sale?.dueAmount || '0'))}` : ''}${change.gt(0) ? ` · change ${displayMoney(change)}` : ''}`);
       setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount(noPosDiscount); setPayments([{ method: 'cash', amount: '0.00' }]);
       router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Sale could not be saved.'); }
@@ -345,12 +352,12 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       <form ref={checkoutRef} className="pos-payments" onSubmit={submit}>
         <div className="pos-section-head"><h3>Payment</h3><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'card', amount: '0.00' }])}>Add split payment</button></div>
         {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option>{selectedCustomer && safeDecimal(selectedCustomer.advance).gt(0) && <option value="customer_advance">Customer advance · LKR {selectedCustomer.advance}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
-        <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : paid.minus(total))}</b></div>
+        {tenderError ? <p className="form-error" role="alert">{tenderError}</p> : <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : tender?.change ?? new Decimal(0))}</b></div>}
         {due.gt(0) && (!customerId || !canCredit) && <p className="pos-hint">A customer and credit permission are required to leave a balance.</p>}
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
         {postedInvoiceId && <Link className="outline-button" href={`/dashboard/sales/${postedInvoiceId}`}>View / print bill</Link>}
-        <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
+        <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
       </form>
     </section>
   </div>;

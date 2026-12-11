@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js';
+import { settlePosTender } from '@/modules/shop/pos-tender';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultBusinessSettings } from '@/lib/settings/business-settings';
@@ -12,8 +14,10 @@ const customerId = 'bc030fd4-c8a4-4ad9-88b7-47fcbf9077c2';
 const actor = { id: 'owner-fixture', role: 'owner' };
 const session = {} as ClientSession;
 const item = { productId, quantity: '1' };
-function fixture(override: Partial<typeof defaultBusinessSettings> = {}) {
-  const insertSale = vi.fn(); const stock = vi.fn();
+const cashSessionId = '2aed2024-2022-4d40-b333-3a15da913e76';
+const deviceId = 'fixture-cash-device';
+function fixture(override: Partial<typeof defaultBusinessSettings> = {}, price = '1500.00') {
+  const insertSale = vi.fn(); const stock = vi.fn(); const journal = vi.fn(); const drawer = vi.fn().mockResolvedValue({ matchedCount: 1 });
   const account = (id: string) => ({ id });
   const collections: Record<string, object> = {
     sales: { findOne: async () => null, insertOne: insertSale }, divisions: { findOne: async () => ({ id: base.divisionId }) },
@@ -24,18 +28,19 @@ function fixture(override: Partial<typeof defaultBusinessSettings> = {}) {
     business_config: { findOne: async () => ({ settings: { ...defaultBusinessSettings, ...override } }) },
     products: { findOne: async () => ({
       id: productId, name: 'Synthetic filter', type: 'equipment', sku: 'TEST-FILTER', unitId: 'each', trackStock: true,
-      retailPrice: M('1500.00'), wholesalePrice: M('1250.00'), cost: M('1.00')
+      retailPrice: M(price), wholesalePrice: M('1250.00'), cost: M('1.00')
     }) },
     stock_balances: { findOne: async () => ({
       _id: productId + '|aquarium-shop', onHand: M('5'), reserved: M('0'), offlineAllocated: M('0'), weightedAverageCost: M('1000')
     }), replaceOne: stock },
     inventory_movements: { insertOne: vi.fn() },
     document_counters: { updateOne: vi.fn(), findOne: async () => ({ value: 1 }) },
-    journal_entries: { findOne: async () => null, insertOne: vi.fn() },
+    journal_entries: { findOne: async () => null, insertOne: journal },
+    cash_sessions: { findOne: async () => ({ id: cashSessionId, locationId: base.locationId, deviceId }), updateOne: drawer },
     chart_of_accounts: { find: (query: { id: { $in: string[] } }) => ({ toArray: async () => query.id.$in.map(account) }) },
   };
   const db = { collection: (name: string) => { if (!collections[name]) throw new Error('Unmocked ' + name); return collections[name]; } } as unknown as Db;
-  return { db, insertSale, stock };
+  return { db, insertSale, stock, journal, drawer };
 }
 
 describe('Shop POS server discount guard', () => {
@@ -68,5 +73,42 @@ describe('Shop POS server discount guard', () => {
     const draft = saleSchema.parse({ ...base, items: [{ ...item, discount: { mode: 'percent', value: '10' } }], invoiceDiscountSelection: { mode: 'amount', value: '1.00' } });
     await expect(createSaleInTransaction(f.db, session, actor, draft)).rejects.toThrow('DISCOUNT_LIMIT_EXCEEDED');
     await expect(createSaleInTransaction(f.db, session, { ...actor, role: 'cashier' }, draft)).rejects.toThrow('DISCOUNT_NOT_AUTHORIZED');
+  });
+});
+
+
+describe('Shop POS cash change', () => {
+  it.each(['online', 'offline'] as const)('posts 1,950 for 2,000 cash and returns exactly 50 change (%s)', async originMode => {
+    const f = fixture({}, '1950');
+    const draft = saleSchema.parse({ ...base, originMode, cashSessionId, items: [item], payments: [{ method: 'cash', amount: '2000' }] });
+    const result = await createSaleInTransaction(f.db, session, { ...actor, deviceId }, draft);
+    expect(result).toMatchObject({ totalAmount: '1950.00', paidAmount: '1950.00', dueAmount: '0.00', changeAmount: '50.00' });
+    const [stored] = f.insertSale.mock.calls[0];
+    expect(String(stored.cashTenderedAmount)).toBe('2000.00');
+    expect(String(stored.cashChangeAmount)).toBe('50.00');
+    expect(String(stored.payments[0].amount)).toBe('1950.00');
+    expect(f.drawer).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $inc: { cashSales: M('1950.00') } }), expect.anything());
+    expect(f.journal.mock.calls[0][0].lines.map((line: { accountId: string; debit: unknown }) => [line.accountId, String(line.debit)])).toContainEqual(['account-1000', '1950.00']);
+  });
+
+  it('deducts change from cash only, including when cash is split across rows', () => {
+    const tender = settlePosTender(new Decimal(1950), [{ method: 'cash', amount: '1000' }, { method: 'card', amount: '900' }, { method: 'cash', amount: '100' }]);
+    expect(tender.payments).toEqual([{ method: 'cash', amount: '1000' }, { method: 'card', amount: '900' }, { method: 'cash', amount: '50.00' }]);
+    expect(tender.change.toFixed(2)).toBe('50.00');
+    expect(tender.appliedCash.toFixed(2)).toBe('1050.00');
+  });
+
+  it('rejects non-cash overpayment and preserves the no-change rule outside Shop POS', () => {
+    for (const method of ['card', 'bank_transfer', 'customer_advance'] as const) {
+      expect(() => settlePosTender(new Decimal(1950), [{ method, amount: '2000' }, { method: 'cash', amount: '100' }])).toThrow('PAYMENT_EXCEEDS_TOTAL');
+    }
+    expect(() => settlePosTender(new Decimal(1950), [{ method: 'cash', amount: '2000' }], false)).toThrow('PAYMENT_EXCEEDS_TOTAL');
+  });
+
+  it('still requires an open register when receiving cash for a sale', async () => {
+    const f = fixture({}, '1950');
+    const draft = saleSchema.parse({ ...base, items: [item], payments: [{ method: 'cash', amount: '2000' }] });
+    await expect(createSaleInTransaction(f.db, session, actor, draft)).rejects.toThrow('CASH_SESSION_REQUIRED');
+    expect(f.insertSale).not.toHaveBeenCalled();
   });
 });

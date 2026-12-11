@@ -7,12 +7,13 @@ import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
+import { settlePosTender } from './pos-tender';
 import { allocateInvoiceDiscount } from './invoice-math';
 import { allocateMarginSafeBillDiscount, amountForPosDiscount, posMarginHeadroom, validatePosDiscountLimit } from './pos-discounts';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 
 type SaleActor = { id: string; role: string; deviceId?: string };
-type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
+type ExistingSale = { id: string; payloadHash: string; createdByUserId: string; invoiceNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128; cashChangeAmount?: Decimal128 };
 type SaleProduct = {
   id: string; name: string; sku: string; barcode?: string; type: string; unitId: string; active: boolean;
   trackStock: boolean; retailPrice: Decimal128; wholesalePrice?: Decimal128; cost?: Decimal128;
@@ -42,7 +43,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const duplicate = await sales.findOne({ id: draft.saleId }, { session });
   if (duplicate) {
     if (duplicate.createdByUserId !== actor.id || duplicate.payloadHash !== saleHash) throw new Error('SALE_ID_CONFLICT');
-    return { saleId: duplicate.id, invoiceNumber: duplicate.invoiceNumber, totalAmount: decimalText(duplicate.totalAmount), paidAmount: decimalText(duplicate.paidAmount), dueAmount: decimalText(duplicate.dueAmount), duplicate: true };
+    return { saleId: duplicate.id, invoiceNumber: duplicate.invoiceNumber, totalAmount: decimalText(duplicate.totalAmount), paidAmount: decimalText(duplicate.paidAmount), dueAmount: decimalText(duplicate.dueAmount), changeAmount: decimalText(duplicate.cashChangeAmount, '0.00'), duplicate: true };
   }
 
   const divisions = database.collection('divisions');
@@ -166,17 +167,18 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const totalAmount = finalLines.reduce((sum, line) => sum.plus(line.netAmount.toString()), new Decimal(0));
   if (totalAmount.lte(0)) throw new Error('SALE_TOTAL_INVALID');
 
+  const tender = settlePosTender(totalAmount, draft.payments, !service && draft.divisionId === 'aquarium-shop');
+  const appliedPayments = tender.payments;
   const customerBalance = customer ? await database.collection<{ customerId: string; balance: Decimal128; advance?: Decimal128 }>('customer_balances').findOne({ customerId: customer.id }, { session }) : null;
-  const advancePayment = draft.payments.filter(payment => payment.method === 'customer_advance').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  const advancePayment = appliedPayments.filter(payment => payment.method === 'customer_advance').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (advancePayment.gt(0)) {
     if (!customer) throw new Error('CUSTOMER_REQUIRED_FOR_ADVANCE');
     const availableAdvance = decimal(customerBalance?.advance?.toString() || '0');
     if (advancePayment.gt(availableAdvance)) throw new Error('CUSTOMER_ADVANCE_INSUFFICIENT');
     await database.collection('customer_balances').updateOne({ customerId: customer.id }, { $inc: { advance: Decimal128.fromString(advancePayment.negated().toFixed(2)) }, $set: { updatedAt: new Date() } }, { session });
   }
-  const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
-  if (paymentsTotal.gt(totalAmount)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
-  const cashAmount = draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
+  const paymentsTotal = tender.paid;
+  const cashAmount = tender.appliedCash;
   let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
   if (cashAmount.gt(0)) {
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
@@ -197,7 +199,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     );
   }
 
-  const payments = draft.payments.map(payment => ({
+  const payments = appliedPayments.map(payment => ({
     id: randomUUID(), method: payment.method, amount: Decimal128.fromString(money(payment.amount).toFixed(2)),
     status: payment.method === 'cash' ? 'recorded' : payment.method === 'customer_advance' ? 'allocated' : 'unverified', recordedAt: new Date()
   }));
@@ -219,6 +221,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     discountAmount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(totalAmount.toFixed(2)),
     paidAmount: Decimal128.fromString(paidAmount.toFixed(2)), dueAmount: Decimal128.fromString(dueAmount.toFixed(2)),
     costOfGoodsSold: Decimal128.fromString(storedCost.toFixed(2)), payments, notes: draft.notes,
+    ...(tender.change.gt(0) ? { cashTenderedAmount: Decimal128.fromString(tender.cashTendered.toFixed(2)), cashChangeAmount: Decimal128.fromString(tender.change.toFixed(2)) } : {}),
     ...(service ? { serviceJobId: service.jobId, serviceJobNumber: service.jobNumber, serviceSite: service.site } : {}),
     createdByUserId: actor.id, originMode: draft.originMode, revision: 1, occurredAt, createdAt: now
   };
@@ -234,7 +237,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   }
 
   const journalLines: Array<{ accountId: string; debit: string; credit: string; divisionId: string; memo?: string }> = [];
-  for (const payment of draft.payments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });
+  for (const payment of appliedPayments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });
   if (dueAmount.gt(0)) journalLines.push({ accountId: 'account-1100', debit: dueAmount.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Customer receivable' });
   journalLines.push({ accountId: 'account-4000', debit: '0.00', credit: totalAmount.toFixed(2), divisionId: draft.divisionId, memo: service ? 'Aquarium service revenue' : 'Net sales' });
   if (storedCost.gt(0)) {
@@ -242,5 +245,5 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     journalLines.push({ accountId: 'account-1200', debit: '0.00', credit: storedCost.toFixed(2), divisionId: draft.divisionId, memo: 'Inventory issued' });
   }
   await appendJournalEntry(database, session, { transactionId: draft.saleId, divisionId: draft.divisionId, occurredAt, description: service ? `Aquarium service invoice ${invoiceNumber} · ${service.jobNumber}` : `Sale ${invoiceNumber}`, lines: journalLines });
-  return { saleId: draft.saleId, invoiceNumber, totalAmount: totalAmount.toFixed(2), paidAmount: paidAmount.toFixed(2), dueAmount: dueAmount.toFixed(2), duplicate: false };
+  return { saleId: draft.saleId, invoiceNumber, totalAmount: totalAmount.toFixed(2), paidAmount: paidAmount.toFixed(2), dueAmount: dueAmount.toFixed(2), changeAmount: tender.change.toFixed(2), duplicate: false };
 }
