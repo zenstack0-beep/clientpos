@@ -43,6 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
     if (code === 'RETURN_ID_CONFLICT' || (cause as { code?: number }).code === 11000) return NextResponse.json({ error: 'This return ID conflicts with an existing return.' }, { status: 409 });
     const errors: Record<string, [string, number]> = {
       RETURN_NOT_AUTHORIZED: ['You are not authorized to process returns.', 403],
+      'Journal references a missing or inactive account.': ['Return could not be recorded. No return was posted.', 409],
       CASH_SESSION_REQUIRED: ['Open your division cash register before refunding cash.', 400],
       CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
       CASH_SESSION_DEVICE_MISMATCH: ['This cash session is assigned to another browser. Use the browser that opened the session.', 409],

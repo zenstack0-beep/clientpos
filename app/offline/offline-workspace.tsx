@@ -215,7 +215,7 @@ export function OfflineWorkspace() {
   const customerForm = hasPermission(profile.role, 'customers.manage') ? <CustomerForm userId={profile.id}/> : null;
   const paymentParties = (kind: 'customer' | 'supplier') => kind === 'customer' ? workspace.customers.map(customer => ({ id: customer.id, name: customer.name, balance: customer.balance })) : workspace.suppliers.map(supplier => ({ id: supplier.id, name: supplier.name, balance: supplier.balance }));
   const purchaseProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, latestCost: product.latestCost }));
-  const adjustmentProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, precision: product.precision }));
+  const adjustmentProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, unitCost: product.latestCost, precision: product.precision }));
   const serviceProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, unitCost: product.latestCost, precision: product.precision }));
   const availableStockByProduct = new Map<string, Decimal>();
   for (const [key, balance] of Object.entries(workspace.balances)) {

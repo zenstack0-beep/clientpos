@@ -166,7 +166,8 @@ export function OverviewDashboard({
   const purchaseHref = drillUrl('/dashboard/purchases', appliedRange, appliedDivisionId, appliedLocationId);
   const inventoryHref = (status: string) => drillUrl('/dashboard/inventory', appliedRange, appliedDivisionId, appliedLocationId, { status });
   const farmHref = drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId);
-  const serviceHref = drillUrl('/dashboard/service', appliedRange, appliedDivisionId, appliedLocationId);
+  const serviceHref = (status: string) => drillUrl('/dashboard/service', appliedRange, appliedDivisionId, appliedLocationId, { status });
+  const farmActivityHref = (activity: string, anchor: string) => drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId, { activity }) + '#' + anchor;
 
   function applyPreset(next: Preset) {
     setPreset(next);
@@ -308,14 +309,14 @@ export function OverviewDashboard({
       {widget('farm', summary.operations.farm ? <div className="bw-overview-stat-row bw-overview-stat-row-three">
         <Drill href={farmHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Live fish</span><b>{textNumber(summary.operations.farm.liveFish)}</b></Drill>
         <Drill href={farmHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Active tanks / ponds</span><b>{textNumber(summary.operations.farm.activeTanks)}</b></Drill>
-        <Drill href={farmHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Production batches</span><b>{textNumber(summary.operations.farm.batches)}</b><small>{textNumber(Number(summary.operations.farm.produced))} fish produced</small></Drill>
-        <Drill href={farmHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Mortality events</span><b>{textNumber(summary.operations.farm.mortalities)}</b><small>{textNumber(Number(summary.operations.farm.mortalityQuantity))} fish recorded</small></Drill>
+        <Drill href={farmActivityHref('production', 'fish-batches')} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Production batches</span><b>{textNumber(summary.operations.farm.batches)}</b><small>{textNumber(Number(summary.operations.farm.produced))} fish produced</small></Drill>
+        <Drill href={farmActivityHref('mortality', 'farm-events')} offline={offline} onOfflineNavigate={onOfflineNavigate}><span>Mortality events</span><b>{textNumber(summary.operations.farm.mortalities)}</b><small>{textNumber(Number(summary.operations.farm.mortalityQuantity))} fish recorded</small></Drill>
       </div> : <p className="bw-overview-empty">No fish-farm records are available in the selected period or current role scope.</p>, 'span-6')}
 
       {widget('service', summary.operations.service ? <div className="bw-overview-service-stats">
-        <Drill href={serviceHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><Clock3 size={16}/><span><b>{textNumber(summary.operations.service.openJobs)}</b><small>Open jobs</small></span></Drill>
-        <Drill href={serviceHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><ArrowDownRight size={16}/><span><b>{textNumber(summary.operations.service.overdueJobs)}</b><small>Past scheduled date</small></span></Drill>
-        <Drill href={serviceHref} offline={offline} onOfflineNavigate={onOfflineNavigate}><CalendarDays size={16}/><span><b>{textNumber(summary.operations.service.upcomingJobs)}</b><small>Due within 7 days</small></span></Drill>
+        <Drill href={serviceHref('open')} offline={offline} onOfflineNavigate={onOfflineNavigate}><Clock3 size={16}/><span><b>{textNumber(summary.operations.service.openJobs)}</b><small>Open jobs</small></span></Drill>
+        <Drill href={serviceHref('overdue')} offline={offline} onOfflineNavigate={onOfflineNavigate}><ArrowDownRight size={16}/><span><b>{textNumber(summary.operations.service.overdueJobs)}</b><small>Past scheduled date</small></span></Drill>
+        <Drill href={serviceHref('upcoming')} offline={offline} onOfflineNavigate={onOfflineNavigate}><CalendarDays size={16}/><span><b>{textNumber(summary.operations.service.upcomingJobs)}</b><small>Due within 7 days</small></span></Drill>
         <p>Service agreements are tracked as terms only; the system does not currently post recurring invoices or service revenue.</p>
       </div> : <p className="bw-overview-empty">Service workload is available to service-authorized roles.</p>, 'span-6')}
 

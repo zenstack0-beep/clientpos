@@ -19,6 +19,14 @@ describe('purchase request validation', () => {
     expect(parsed.originMode).toBe('online');
   });
 
+  it('accepts browser decimal input and treats cleared optional costs as zero', () => {
+    const parsed = purchaseSchema.parse({ ...validPurchase, cashSessionId: undefined, payments: [],
+      freightCost: '', otherLandedCost: ' ', invoiceDiscount: '', items: [{ ...validPurchase.items[0], quantity: '.5' }] });
+    expect(parsed.items[0].quantity).toBe('0.5');
+    expect([parsed.freightCost, parsed.otherLandedCost, parsed.invoiceDiscount]).toEqual(['0.00', '0.00', '0.00']);
+    expect(purchaseSchema.safeParse({ ...validPurchase, items: [{ ...validPurchase.items[0], quantity: '.0001' }] }).success).toBe(false);
+  });
+
   it('rejects zero quantity, card details, and payment values outside the bill', () => {
     expect(purchaseSchema.safeParse({ ...validPurchase, items: [{ ...validPurchase.items[0], quantity: '0' }] }).success).toBe(false);
     expect(purchaseSchema.safeParse({ ...validPurchase, items: [{ ...validPurchase.items[0], unitCost: '-1.00' }] }).success).toBe(false);

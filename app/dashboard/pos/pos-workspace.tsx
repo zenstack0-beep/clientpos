@@ -7,6 +7,7 @@ import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
+import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
 
 type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; syncState?: 'pending' };
@@ -27,43 +28,62 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const [cart, setCart] = useState<CartLine[]>([]), [discount, setDiscount] = useState('0.00');
   const [payments, setPayments] = useState<PaymentLine[]>([{ method: cashSession ? 'cash' : 'bank_transfer', amount: '0.00' }]);
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const selectedCustomer = customers.find(customer => customer.id === customerId);
   const [customerPhone, setCustomerPhone] = useState(''), [registering, setRegistering] = useState(false), [customerMessage, setCustomerMessage] = useState('');
   const [newName, setNewName] = useState(''), [newType, setNewType] = useState<'retail' | 'wholesale'>('retail'), [customerBusy, setCustomerBusy] = useState(false), [customerError, setCustomerError] = useState('');
-  const normalizePhone = (value: string) => {
-    const digits = String(value || '').replace(/\D/g, '');
-    if (digits.startsWith('94') && digits.length === 11) return digits.slice(2);
-    if (digits.startsWith('0') && digits.length === 10) return digits.slice(1);
-    return digits;
-  };
-  function selectCustomerById(id: string) {
-    setCustomerId(id); setRegistering(false); setCustomerPhone(''); setCustomerMessage(''); setCustomerError(''); setNewName('');
-    const chosen = customers.find(customer => customer.id === id);
-    if (!chosen?.advance || safeDecimal(chosen.advance).lte(0)) setPayments(current => current.map(payment => payment.method === 'customer_advance' ? { ...payment, method: 'cash' } : payment));
+  const [onlineCustomer, setOnlineCustomer] = useState<Customer>();
+  const lookupVersion = useRef(0);
+  const [lookingUpCustomer, setLookingUpCustomer] = useState(false);
+  const selectedCustomer = onlineCustomer?.id === customerId ? onlineCustomer : customers.find(customer => customer.id === customerId);
+  function selectCustomer(customer: Customer) {
+    setOnlineCustomer(customer); setCustomerId(customer.id); setRegistering(false); setCustomerPhone(''); setCustomerMessage(''); setCustomerError(''); setNewName('');
+    if (safeDecimal(customer.advance).lte(0)) setPayments(current => current.map(payment => payment.method === 'customer_advance' ? { ...payment, method: 'cash' } : payment));
   }
-  function lookupCustomer() {
+  async function lookupActiveCustomer(phone: string): Promise<Customer | undefined> {
+    const matches = customers.filter(customer => normalizeCustomerPhone(customer.phone || '') === normalizeCustomerPhone(phone));
+    if (!navigator.onLine) {
+      if (matches.length > 1) throw new Error('This customer is unavailable.');
+      return matches[0];
+    }
+    // A phone match from IndexedDB may be stale or still pending sync; only
+    // select an active server customer when the POS is online.
+    const response = await fetch('/api/sales/customer-lookup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ phone })
+    });
+    const result = await response.json() as { customer?: Customer | null; error?: string };
+    if (!response.ok) throw new Error(result.error || 'This customer is unavailable.');
+    return result.customer || undefined;
+  }
+  async function lookupCustomer() {
     setCustomerError(''); setCustomerMessage('');
-    const digits = normalizePhone(customerPhone);
-    if (digits.length < 7) { setCustomerError('Enter a valid phone number (at least 7 digits).'); setRegistering(false); return; }
-    const match = customers.find(customer => normalizePhone(customer.phone || '') === digits);
-    if (match) { selectCustomerById(match.id); return; }
-    setRegistering(true); setNewName(''); setCustomerMessage(`No customer is registered with ${customerPhone.trim()}.`);
+    const version = ++lookupVersion.current;
+    const phone = customerPhone.trim();
+    if (normalizeCustomerPhone(phone).length < 7) { setLookingUpCustomer(false); setCustomerError('Enter a valid phone number (at least 7 digits).'); setRegistering(false); return; }
+    setLookingUpCustomer(true);
+    try {
+      const match = await lookupActiveCustomer(phone);
+      if (version !== lookupVersion.current) return;
+      if (match) { selectCustomer(match); return; }
+      setRegistering(true); setNewName(''); setCustomerMessage(`No customer is registered with ${phone}.`);
+    } catch (cause) {
+      if (version === lookupVersion.current) { setRegistering(false); setCustomerError(cause instanceof Error ? cause.message : 'This customer is unavailable.'); }
+    } finally { if (version === lookupVersion.current) setLookingUpCustomer(false); }
   }
   function changeCustomer() {
-    setCustomerId(''); setCustomerPhone(''); setRegistering(false); setCustomerMessage(''); setCustomerError(''); setNewName('');
+    lookupVersion.current++; setOnlineCustomer(undefined); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setCustomerMessage(''); setCustomerError(''); setNewName('');
     window.setTimeout(() => customerRef.current?.focus(), 0);
   }
   async function registerCustomer() {
     setCustomerError('');
-    const name = newName.trim(), phone = customerPhone.trim(), digits = normalizePhone(phone);
+    const name = newName.trim(), phone = customerPhone.trim(), digits = normalizeCustomerPhone(phone);
     if (digits.length < 7) { setCustomerError('Enter a valid phone number (at least 7 digits).'); return; }
     if (!name) { setCustomerError('Enter the customer name.'); return; }
-    const existing = customers.find(customer => normalizePhone(customer.phone || '') === digits);
-    if (existing) { selectCustomerById(existing.id); return; }
     setCustomerBusy(true);
     const recordId = crypto.randomUUID(), operationId = crypto.randomUUID();
     const record = { name, phone, email: '', type: newType, creditLimit: '0.00', address: '' };
     try {
+      const existing = await lookupActiveCustomer(phone);
+      if (existing) { selectCustomer(existing); return; }
       await commitOfflineOperation({
         operation: { operationId, createdByUserId: userId, schemaVersion: 1, kind: 'customer.create', divisionId: 'aquarium-shop', payload: { recordId, record } },
         projections: [{ collection: 'customers', id: recordId, divisionId: 'aquarium-shop', data: { id: recordId, ...record }, serverRevision: 0, updatedAt: 0 }]
@@ -207,7 +227,9 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+    event.preventDefault();
+    if (lookingUpCustomer || customerBusy) return;
+    setBusy(true); setError(''); setNotice('');
     try {
       if (!cart.length) throw new Error('Add at least one product to the bill.');
       if (payments.some(payment => payment.method === 'cash' && safeDecimal(payment.amount).gt(0)) && !cashSession) throw new Error('Open a cash register session before accepting cash.');
@@ -261,7 +283,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         : <>
           <label htmlFor="pos-customer-phone">Customer phone number <small>(optional — leave empty for a walk-in sale)</small></label>
           <div className="pos-customer-search"><input id="pos-customer-phone" ref={customerRef} type="tel" inputMode="tel" autoComplete="off" value={customerPhone} placeholder="Enter customer phone number" maxLength={20}
-            onChange={event => { setCustomerPhone(event.target.value.replace(/[^\d+\s()-]/g, '')); setRegistering(false); setCustomerMessage(''); setCustomerError(''); }}
+            onChange={event => { lookupVersion.current++; setLookingUpCustomer(false); setCustomerPhone(event.target.value.replace(/[^\d+\s()-]/g, '')); setRegistering(false); setCustomerMessage(''); setCustomerError(''); }}
             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); lookupCustomer(); } }} />
             <button type="button" className="primary-link form-submit" onClick={lookupCustomer}>Find customer</button></div>
           {customerError && !registering && <p className="form-error" role="alert">{customerError}</p>}
@@ -282,7 +304,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         {due.gt(0) && (!customerId || !canCredit) && <p className="pos-hint">A customer and credit permission are required to leave a balance.</p>}
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
-        <button className="primary-link form-submit" disabled={busy || !cart.length}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
+        <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
       </form>
     </section>
   </div>;

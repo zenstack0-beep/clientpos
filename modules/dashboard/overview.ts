@@ -1,3 +1,4 @@
+import { farmQuantity, serviceDashboardFilter } from './operation-filters';
 import Decimal from 'decimal.js';
 import type { Db, Document } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -19,7 +20,6 @@ const allowedDivisions: Record<string, string[]> = {
 const amount = (value: unknown) => String(value === undefined || value === null ? '0' : value);
 const money = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : new Date(String(value || 0)).toISOString();
-const terminalJobStatuses = ['completed', 'cancelled'];
 
 function zeroPeriod() {
   return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', purchaseAmount: '0.00', purchaseCount: 0, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
@@ -142,15 +142,14 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
       database.collection('supplier_balances').aggregate([{ $group: { _id: null, balance: { $sum: '$balance' }, advance: { $sum: '$advance' } } }], { maxTimeMS: 7_000 }).toArray()
     ]) : Promise.resolve([[], []]),
     farm ? database.collection('farm_tanks').aggregate([{ $match: { divisionId: 'fish-farm', status: 'active' } }, { $group: { _id: null, count: { $sum: 1 }, fish: { $sum: '$currentFishCount' } } }], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
-    farm ? database.collection('fish_batches').aggregate([{ $match: { divisionId: 'fish-farm', occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive } } }, { $group: { _id: null, count: { $sum: 1 }, produced: { $sum: '$producedQuantity' } } }], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
-    farm ? database.collection('farm_events').aggregate([{ $match: { divisionId: 'fish-farm', type: 'mortality', occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive } } }, { $group: { _id: null, count: { $sum: 1 }, quantity: { $sum: '$quantity' } } }], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
+    farm ? database.collection('fish_batches').aggregate([{ $match: { divisionId: 'fish-farm', occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive } } }, { $group: { _id: null, count: { $sum: 1 }, produced: farmQuantity('producedQuantity') } }], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
+    farm ? database.collection('farm_events').aggregate([{ $match: { divisionId: 'fish-farm', type: 'mortality', occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive } } }, { $group: { _id: null, count: { $sum: 1 }, quantity: farmQuantity('quantity') } }], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     service ? database.collection('service_jobs').aggregate([
       { $match: { divisionId: 'aquarium-service', ...(user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {}) } },
-      { $group: {
-        _id: null,
-        open: { $sum: { $cond: [{ $not: [{ $in: ['$status', terminalJobStatuses] }] }, 1, 0] } },
-        overdue: { $sum: { $cond: [{ $and: [{ $not: [{ $in: ['$status', terminalJobStatuses] }] }, { $lt: ['$scheduledAt', now] }] }, 1, 0] } },
-        upcoming: { $sum: { $cond: [{ $and: [{ $not: [{ $in: ['$status', terminalJobStatuses] }] }, { $gte: ['$scheduledAt', now] }, { $lte: ['$scheduledAt', new Date(now.getTime() + 7 * 86_400_000)] }] }, 1, 0] } }
+      { $facet: {
+        open: [{ $match: serviceDashboardFilter('open', now) }, { $count: 'count' }],
+        overdue: [{ $match: serviceDashboardFilter('overdue', now) }, { $count: 'count' }],
+        upcoming: [{ $match: serviceDashboardFilter('upcoming', now) }, { $count: 'count' }]
       } }
     ], { maxTimeMS: 5_000 }).toArray() : Promise.resolve([]),
     hasPermission(user.role, 'sales.create') || financial ? database.collection('cash_sessions').countDocuments({ status: 'open', divisionId: { $in: selectedDivisionIds }, ...(user.role === 'cashier' ? { cashierUserId: user.id } : {}) }, { maxTimeMS: 5_000 }) : Promise.resolve(null),
@@ -208,7 +207,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
       inventoryValueByLocation: inventory && hasPermission(user.role, 'accounting.read') ? locations.filter(location => selectedLocationIds.includes(location.id)).map(location => ({ locationId: location.id, name: location.name, value: money(locationValues.get(location.id) || new Decimal(0)) })) : [],
       openCashSessions: openSessions,
       farm: farm ? { activeTanks: Number(tanks.count || 0), liveFish: Number(tanks.fish || 0), batches: Number(batches.count || 0), produced: amount(batches.produced), mortalities: Number(mortalities.count || 0), mortalityQuantity: amount(mortalities.quantity) } : null,
-      service: service ? { openJobs: Number(serviceMetrics.open || 0), overdueJobs: Number(serviceMetrics.overdue || 0), upcomingJobs: Number(serviceMetrics.upcoming || 0) } : null
+      service: service ? { openJobs: Number(serviceMetrics.open?.[0]?.count ?? 0), overdueJobs: Number(serviceMetrics.overdue?.[0]?.count ?? 0), upcomingJobs: Number(serviceMetrics.upcoming?.[0]?.count ?? 0) } : null
     },
     trends: current.daily,
     topProducts: current.products,

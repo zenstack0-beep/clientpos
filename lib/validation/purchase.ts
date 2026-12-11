@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
+// Number inputs can submit a leading-point decimal or an empty optional
+// adjustment. Preserve existing canonical payloads for idempotent replay.
+const decimalInput = (value: unknown) => typeof value === 'string' ? value.trim().replace(/^\.(?=\d)/, '0.') : value;
 const currency = z.string().regex(/^\d{1,12}(?:\.\d{1,2})?$/);
-const positiveCurrency = currency.refine(value => Number(value) > 0);
-const quantity = z.string().regex(/^\d{1,12}(?:\.\d{1,3})?$/).refine(value => Number(value) > 0);
+const unitCost = z.preprocess(decimalInput, currency);
+const positiveCurrency = z.preprocess(decimalInput, currency.refine(value => Number(value) > 0));
+const quantity = z.preprocess(decimalInput, z.string().regex(/^\d{1,12}(?:\.\d{1,3})?$/).refine(value => Number(value) > 0));
+const optionalCost = z.preprocess(value => {
+  const normalized = decimalInput(value);
+  return normalized === '' ? undefined : normalized;
+}, currency.default('0.00'));
 
 export const purchaseSchema = z.object({
   purchaseId: z.string().uuid(),
@@ -10,10 +18,10 @@ export const purchaseSchema = z.object({
   supplierInvoiceNumber: z.string().trim().min(1).max(80),
   divisionId: z.string().min(1).max(64),
   locationId: z.string().min(1).max(64),
-  items: z.array(z.object({ productId: z.string().uuid(), quantity, unitCost: currency }).strict()).min(1).max(100),
-  freightCost: currency.default('0.00'),
-  otherLandedCost: currency.default('0.00'),
-  invoiceDiscount: currency.default('0.00'),
+  items: z.array(z.object({ productId: z.string().uuid(), quantity, unitCost }).strict()).min(1).max(100),
+  freightCost: optionalCost,
+  otherLandedCost: optionalCost,
+  invoiceDiscount: optionalCost,
   cashSessionId: z.string().uuid().optional(),
   payments: z.array(z.object({ method: z.enum(['cash','bank_transfer','supplier_advance']), amount: positiveCurrency }).strict()).max(20).default([]),
   originMode: z.enum(['online','offline']).default('online'),

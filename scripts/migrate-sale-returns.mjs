@@ -22,7 +22,7 @@ if (!process.argv.includes('--backup-verified')) {
         await session.withTransaction(async () => {
           await database.collection('chart_of_accounts').updateOne(
             { id: 'account-4100' },
-            { $setOnInsert: { id: 'account-4100', code: '4100', name: 'Sales returns and allowances', type: 'expense', active: true, system: true, contraRevenue: true, createdAt: new Date(), updatedAt: new Date() } },
+            { $setOnInsert: { _id: 'blue-water-system-account-4100', id: 'account-4100', code: '4100', name: 'Sales returns and allowances', type: 'expense', active: true, system: true, contraRevenue: true, createdAt: new Date(), updatedAt: new Date() } },
             { upsert: true, session }
           );
           await database.collection('schema_migrations').updateOne(

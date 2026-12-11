@@ -13,7 +13,7 @@ export default async function InventoryAdjustmentsPage() {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'inventory.adjust')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot adjust inventory.</p><Link href="/dashboard">Back to overview</Link></section>;
   const [products, locations, balances, config, adjustments] = await Promise.all([
-    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
+    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection('stock_balances').find({}, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
@@ -21,7 +21,7 @@ export default async function InventoryAdjustmentsPage() {
   ]);
   const safeProducts = products.map(row => {
     const unit = config?.units.find(item => item.id === row.unitId);
-    return { id: String(row.id), name: String(row.name), sku: String(row.sku), unitId: String(row.unitId), unitName: unit?.name || String(row.unitId), precision: unit?.precision ?? 3 };
+    return { id: String(row.id), name: String(row.name), sku: String(row.sku), unitId: String(row.unitId), unitName: unit?.name || String(row.unitId), precision: unit?.precision ?? 3, unitCost: new Decimal(text(row.cost)).toFixed(2) };
   });
   const safeLocations = locations.map(row => ({ id: String(row.id), name: String(row.name), divisionIds: Array.isArray(row.divisionIds) ? row.divisionIds.map(String) : [] }));
   const stockByProductLocation: Record<string, { onHand: string; available: string; unitCost: string }> = {};

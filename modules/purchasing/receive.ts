@@ -98,7 +98,7 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
   if (paymentsTotal.gt(inventoryValue)) throw new Error('PAYMENT_EXCEEDS_TOTAL');
   const cashPaymentTotal = money(draft.payments.filter(payment => payment.method === 'cash').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0)));
   let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
-  if (cashPaymentTotal.isPositive()) {
+  if (cashPaymentTotal.gt(0)) {
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
     cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, draft.divisionId, actor.deviceId || '');
     if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
@@ -140,6 +140,6 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     ...draft.payments.map(payment => ({ accountId: payment.method === 'cash' ? 'account-1000' : payment.method === 'bank_transfer' ? 'account-1010' : 'account-1300', debit: '0.00', credit: money(payment.amount).toFixed(2), divisionId: draft.divisionId, memo: payment.method })),
     ...(dueAmount.gt(0) ? [{ accountId: 'account-2000', debit: '0.00', credit: dueAmount.toFixed(2), divisionId: draft.divisionId, memo: 'Supplier payable' }] : [])];
   await appendJournalEntry(database, session, { transactionId: draft.purchaseId, divisionId: draft.divisionId, occurredAt, description: `Goods received ${purchaseNumber}`, lines: journalLines });
-  if (cashSession && cashPaymentTotal.isPositive()) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, deviceId: actor.deviceId || '', field: 'cashPayments', amount: cashPaymentTotal.toFixed(2) });
+  if (cashSession && cashPaymentTotal.gt(0)) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: draft.divisionId, deviceId: actor.deviceId || '', field: 'cashPayments', amount: cashPaymentTotal.toFixed(2) });
   return { purchaseId: draft.purchaseId, purchaseNumber, totalAmount: inventoryValue.toFixed(2), paidAmount: paidAmount.toFixed(2), dueAmount: dueAmount.toFixed(2), duplicate: false };
 }

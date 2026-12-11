@@ -43,12 +43,12 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
     try {
       if (!suppliers.length) throw new Error('Add a supplier before recording a purchase.');
       if (!lines.length) throw new Error('Add at least one product line.');
-      if (cashPaymentTotal.isPositive() && !cashSessionMatchesDivision) throw new Error(`Open a ${divisions.find(division => division.id === divisionId)?.name || 'matching'} cash register session before paying cash for this purchase.`);
+      if (cashPaymentTotal.gt(0) && !cashSessionMatchesDivision) throw new Error(`Open a ${divisions.find(division => division.id === divisionId)?.name || 'matching'} cash register session before paying cash for this purchase.`);
       const purchaseId = crypto.randomUUID();
       const record = {
         purchaseId, supplierId, supplierInvoiceNumber: invoice, divisionId, locationId,
         items: lines.map(line => ({ ...line })), freightCost: freight, otherLandedCost: otherCost, invoiceDiscount: discount,
-        ...(cashPaymentTotal.isPositive() && activeCashSession ? { cashSessionId: activeCashSession.id } : {}),
+        ...(cashPaymentTotal.gt(0) && activeCashSession ? { cashSessionId: activeCashSession.id } : {}),
         payments: payments.filter(payment => Number(payment.amount) > 0), originMode: navigator.onLine ? 'online' : 'offline', notes: ''
       };
       if (!record.supplierId || !record.supplierInvoiceNumber.trim()) throw new Error('Choose a supplier and enter its invoice number.');
@@ -92,7 +92,7 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
     <div className="purchase-estimate"><span>Estimated goods value after landed costs and discount</span><b>LKR {estimate.toFixed(2)}</b></div>
     <div className="purchase-lines-head"><h4>Payments</h4><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'bank_transfer', amount: '0.00' }])}>Add split payment</button></div>
     {payments.map((payment, index) => <div className="purchase-line purchase-payment" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => setPayments(current => current.map((row, i) => i === index ? { ...row, method: event.target.value as PurchasePayment['method'] } : row))}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option>{safeDecimal(suppliers.find(supplier => supplier.id === supplierId)?.advance || '0').gt(0) && <option value="supplier_advance">Supplier advance · LKR {suppliers.find(supplier => supplier.id === supplierId)?.advance}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => setPayments(current => current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))}/>{payments.length > 1 && <button type="button" className="text-button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
-    {cashPaymentTotal.isPositive() && <p className={cashSessionMatchesDivision ? 'purchase-hint' : 'form-error'} role={cashSessionMatchesDivision ? undefined : 'alert'}>{cashSessionMatchesDivision ? `Cash payments of LKR ${cashPaymentTotal.toFixed(2)} will be recorded against your ${divisions.find(division => division.id === divisionId)?.name} drawer session.` : `Open a ${divisions.find(division => division.id === divisionId)?.name} cash register session before recording this cash payment.`}</p>}
+    {cashPaymentTotal.gt(0) && <p className={cashSessionMatchesDivision ? 'purchase-hint' : 'form-error'} role={cashSessionMatchesDivision ? undefined : 'alert'}>{cashSessionMatchesDivision ? `Cash payments of LKR ${cashPaymentTotal.toFixed(2)} will be recorded against your ${divisions.find(division => division.id === divisionId)?.name} drawer session.` : `Open a ${divisions.find(division => division.id === divisionId)?.name} cash register session before recording this cash payment.`}</p>}
     <p className="purchase-hint">Any unpaid balance is posted to supplier payables. Landed costs are included in inventory costing; selling prices are not changed.</p>
     {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-link form-submit" disabled={busy || !products.length || !suppliers.length}>{busy ? 'Receiving…' : 'Receive goods'}</button>
   </form>}</section>;

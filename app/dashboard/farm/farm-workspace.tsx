@@ -13,10 +13,11 @@ function localEventTime(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' });
 }
 
-export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string }) {
+export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; activity?: 'production' | 'mortality' }) {
   const [tanks, setTanks] = useState(initialTanks);
   const [batches, setBatches] = useState(initialBatches);
   const [events, setEvents] = useState(initialEvents);
+  const visibleEvents = activity ? events.filter(event => event.type === activity) : events;
   const [tankEvents, setTankEvents] = useState(initialTankEvents);
   const [kind, setKind] = useState<'farm.production' | 'farm.mortality'>('farm.production');
   const [online, setOnline] = useState(true);
@@ -193,10 +194,10 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       </form>
     </section>
 
-    <section className="table-wrap"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>
+    <section className="table-wrap" id="fish-batches"><h2>Fish batches</h2><table><thead><tr><th>Batch</th><th>Species</th><th>Tank/pond</th><th>Produced</th><th>Remaining</th><th>Costing</th><th>Status</th></tr></thead><tbody>{batches.map(row => <tr key={row.id}><td>{row.batchCode}</td><td>{row.species}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || row.tankLabel || '—' : row.tankLabel || '—'}</td><td>{row.producedQuantity}</td><td>{row.remainingQuantity}</td><td>{row.costingStatus === 'pending-accounting-policy' ? 'Pending policy' : row.costingStatus}</td><td>{row.status}</td></tr>)}</tbody></table>{!batches.length && <p className="table-empty">No fish batches recorded yet.</p>}</section>
 
     <section className="table-wrap"><h2>Tank history</h2><table><thead><tr><th>When</th><th>Tank</th><th>Change</th><th>Status</th><th>Notes</th></tr></thead><tbody>{tankEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.tankName || tanks.find(tank => tank.id === row.tankId)?.name || row.tankId.slice(0, 8)}</td><td>{row.type.replaceAll('.', ' ')}</td><td>{row.previousStatus ? `${row.previousStatus} → ${row.status}` : row.status || '—'}</td><td>{row.notes || '—'}</td></tr>)}</tbody></table>{!tankEvents.length && <p className="table-empty">No tank changes recorded yet.</p>}</section>
 
-    <section className="table-wrap"><h2>Recent farm events</h2><table><thead><tr><th>When</th><th>Event</th><th>Batch</th><th>Tank</th><th>Count</th><th>Reason</th></tr></thead><tbody>{events.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.type}</td><td>{batchLabel(row.batchId)}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || '—' : '—'}</td><td>{row.quantity}</td><td>{row.reason || '—'}</td></tr>)}</tbody></table>{!events.length && <p className="table-empty">No farm events recorded yet.</p>}</section>
+    <section className="table-wrap" id="farm-events"><h2>Recent farm events</h2><table><thead><tr><th>When</th><th>Event</th><th>Batch</th><th>Tank</th><th>Count</th><th>Reason</th></tr></thead><tbody>{visibleEvents.map(row => <tr key={row.id}><td>{localEventTime(row.occurredAt)}</td><td>{row.type}</td><td>{batchLabel(row.batchId)}</td><td>{row.tankId ? tanks.find(tank => tank.id === row.tankId)?.name || '—' : '—'}</td><td>{row.quantity}</td><td>{row.reason || '—'}</td></tr>)}</tbody></table>{!visibleEvents.length && <p className="table-empty">No farm events recorded yet.</p>}</section>
   </>;
 }

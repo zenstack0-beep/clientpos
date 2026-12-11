@@ -4,6 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
+import { ensureInventoryAdjustmentGainAccount } from '@/migrations/0007-inventory-adjustments';
 import { adjustInventory } from './movements';
 import type { AdjustmentDraft } from '@/lib/validation/adjustment';
 
@@ -94,7 +95,10 @@ export async function adjustStockInTransaction(database: Db, session: ClientSess
   }, { session });
 
   const value = money(changed.totalCost);
-  if (value.isPositive()) {
+  if (value.gt(0)) {
+    // Workspaces initialized before migration 0007 may lack this system
+    // account. Create it atomically with the authorized stock posting.
+    if (increases) await ensureInventoryAdjustmentGainAccount(database, session, now);
     await appendJournalEntry(database, session, {
       transactionId: draft.adjustmentId, divisionId: draft.divisionId, occurredAt,
       description: `${increases ? 'Inventory gain' : 'Inventory shrinkage'} ${adjustmentNumber}`,

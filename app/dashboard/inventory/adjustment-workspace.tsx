@@ -8,7 +8,7 @@ import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 
-type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number };
+type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number; unitCost: string };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type AdjustmentRow = { id: string; adjustmentNumber: string; division: string; locationName: string; productName: string; sku: string; quantityDelta: string; unitName: string; totalCost: string; reason: string; occurredAt: string; status: string };
 type Props = { products: Product[]; locations: Location[]; balances: Record<string, { onHand: string; available: string; unitCost: string }>; userId: string; role: string; serverRows: AdjustmentRow[] };
@@ -30,7 +30,7 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, rol
   const locationsForDivision = useMemo(() => locations.filter(location => location.divisionIds.includes(divisionId)), [locations, divisionId]);
   const product = products.find(row => row.id === productId);
   const location = locations.find(row => row.id === locationId);
-  const balance = balances[`${productId}|${locationId}`] || { onHand: '0', available: '0', unitCost: '0' };
+  const balance = balances[`${productId}|${locationId}`] || { onHand: '0', available: '0', unitCost: product?.unitCost ?? '0.00' };
   const balanceKey = `${productId}|${locationId}`;
   const unitCostText = unitCostEdit?.key === balanceKey ? unitCostEdit.value : balance.unitCost;
 

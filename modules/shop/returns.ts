@@ -6,6 +6,7 @@ import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
+import { ensureSaleReturnAccount } from '@/migrations/0009-sale-returns';
 import { calculateReturnAmounts } from './return-math';
 
 type Actor = { id: string; role: string; deviceId?: string };
@@ -103,7 +104,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
     returnCost = returnCost.plus(costAmount);
   }
   refundAmount = money(refundAmount);
-  if (!refundAmount.isPositive()) throw new Error('RETURN_AMOUNT_INVALID');
+  if (!refundAmount.gt(0)) throw new Error('RETURN_AMOUNT_INVALID');
   const occurredAt = new Date(draft.occurredAt || Date.now()), now = new Date();
 
   let receivableApplied = new Decimal(0), advanceIssued = new Decimal(0);
@@ -162,6 +163,9 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
       { accountId: 'account-5000', debit: '0.00', credit: returnCost.toFixed(2), divisionId: sale.divisionId, memo: 'Reverse cost of goods sold' }
     ] : [])
   ];
+  // Older workspaces can lack the standard contra-revenue account. Seed
+  // only a missing system account inside the successful return transaction.
+  await ensureSaleReturnAccount(database, session, now);
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: sale.divisionId, occurredAt, description: `Sale return ${returnNumber} · ${sale.invoiceNumber}`, lines: journalLines });
   if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: sale.divisionId, deviceId: actor.deviceId || '', field: 'cashRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };

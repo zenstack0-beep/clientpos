@@ -73,6 +73,30 @@ describe('aquarium service job workflow', () => {
     expect(serviceJobUpdateSchema.safeParse({ action: 'update', jobId, eventId: createEventId, divisionId: 'aquarium-service', expectedRevision: 1, status: 'cancelled' }).success).toBe(false);
   });
 
+  it('records the existing Technician note as the cancellation reason once, including an offline replay', async () => {
+    const state = emptyState();
+    const database = fakeDatabase(state);
+    const session = {} as ClientSession;
+    await applyServiceJobCommand(database, session, owner, createCommand());
+    const command = {
+      action: 'update', jobId, eventId: 'f27ea302-4614-40a7-a15b-52a2e690f018',
+      divisionId: 'aquarium-service', expectedRevision: 1, status: 'cancelled', originMode: 'offline'
+    };
+    expect(serviceJobUpdateSchema.safeParse({ ...command, note: '  ' }).success).toBe(false);
+    expect(state.service_job_events).toHaveLength(1);
+    const cancelled = serviceJobUpdateSchema.parse({ ...command, note: '  Customer rescheduled externally  ' });
+    expect(await applyServiceJobCommand(database, session, owner, cancelled)).toMatchObject({
+      duplicate: false, job: { status: 'cancelled', revision: 2, latestNote: 'Customer rescheduled externally' }
+    });
+    expect(await applyServiceJobCommand(database, session, owner, cancelled)).toMatchObject({
+      duplicate: true, job: { status: 'cancelled', revision: 2 }
+    });
+    expect(state.service_job_events).toHaveLength(2);
+    expect(state.service_job_events[1]).toMatchObject({
+      eventType: 'status_changed', status: 'cancelled', note: 'Customer rescheduled externally'
+    });
+  });
+
   it('creates an assigned job using the shared customer record and an immutable creation event', async () => {
     const state = emptyState();
     const database = fakeDatabase(state);
