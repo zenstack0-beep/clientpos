@@ -2,6 +2,7 @@
 
 import Decimal from 'decimal.js';
 import Link from 'next/link';
+import { Minus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -29,11 +30,15 @@ const safeDecimal = (value: string) => { try { return new Decimal(value || '0');
 
 const discountPayload = (entry: DiscountInput) => ({ ...entry, value: new Decimal(entry.value).toFixed(2) });
 
-function DiscountControl({ label, selection, update }: { label: string; selection: DiscountInput; update: (value: DiscountInput) => void }) {
-  return <div className="pos-discount-control"><label>{label} type<select value={selection.mode} onChange={event => update({ mode: event.target.value as DiscountInput['mode'], value: '' })}>
-    <option value="amount">Amount (LKR)</option><option value="percent">Percentage (%)</option>
-  </select></label><label>{label} {selection.mode === 'percent' ? '(%)' : '(LKR)'}<input type="number" min="0" max={selection.mode === 'percent' ? '100' : undefined} step="0.01" value={selection.value}
-    onChange={event => update({ ...selection, value: event.target.value })} placeholder="0.00" /></label></div>;
+function DiscountControl({ label, selection, update, scope }: { label: string; selection: DiscountInput; update: (value: DiscountInput) => void; scope: 'item' | 'invoice' }) {
+  return <div className={`bw-pos-compact-discount bw-pos-compact-discount--${scope}`} role="group" aria-label={label}>
+    <span aria-hidden="true">{scope === 'item' ? 'Disc' : 'Bill discount'}</span>
+    <input aria-label={`${label} value`} type="number" inputMode="decimal" min="0" max={selection.mode === 'percent' ? '100' : undefined} step="0.01" value={selection.value}
+      onChange={event => update({ ...selection, value: event.target.value })} placeholder="0.00" />
+    <select aria-label={`${label} type`} value={selection.mode} onChange={event => update({ mode: event.target.value as DiscountInput['mode'], value: '' })}>
+      <option value="amount">LKR</option><option value="percent">%</option>
+    </select>
+  </div>;
 }
 
 export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit, discountLimit = 100 }: Props) {
@@ -364,8 +369,27 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       </div>
       <div className="bw-pos-bill-lines" role="region" aria-label="Bill items and discounts" tabIndex={0}>
-      <div className="pos-cart">{lineItems.map(line => <article className="pos-cart-line" key={line.productId}><div className="pos-cart-heading"><div><b>{line.product.name}</b><small>{line.product.sku} · {line.price === null ? priceMissing : `${displayMoney(safeDecimal(line.price))} / ${line.product.unitName}`}</small></div><button type="button" className="text-button" aria-label={`Remove ${line.product.name}`} onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}>Remove</button></div><div className="pos-cart-controls"><label>Qty<input aria-label={`${line.product.name} quantity`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/></label><strong>{line.price === null ? '—' : displayMoney(line.amount.minus(line.itemDiscount))}</strong></div>{canDiscount && <DiscountControl label={`Discount for ${line.product.name}`} selection={line.discount} update={value => setCart(current => current.map(row => row.productId === line.productId ? { ...row, discount: value } : row))}/>}</article>)}{!cart.length && <p className="pos-empty">Select products to start a bill.</p>}</div>
-      {canDiscount && <><DiscountControl label="Invoice discount" selection={discount} update={setDiscount}/><p className="pos-hint">Invoice percentage applies after item discounts. Discounts cannot exceed the available profit.</p></>}
+      <div className="pos-cart">
+        {lineItems.map(line => <article className="pos-cart-line bw-pos-item" key={line.productId}>
+          <div className="bw-pos-item-row">
+            <b className="bw-pos-item-name" title={line.product.sku}>{line.product.name}</b>
+            <strong className="bw-pos-item-amount">{line.price === null ? '—' : displayMoney(line.amount.minus(line.itemDiscount))}</strong>
+            <button type="button" className="bw-pos-item-remove" aria-label={`Remove ${line.product.name}`} title="Remove item" onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}><X size={15} aria-hidden="true"/></button>
+          </div>
+          <div className="bw-pos-line-controls">
+            <div className="bw-pos-qty-controls" role="group" aria-label={`Quantity for ${line.product.name}`}>
+              <button type="button" aria-label={`Decrease ${line.product.name} quantity`} disabled={safeDecimal(line.quantity).lte(1)} onClick={() => setCart(current => current.map(row => row.productId === line.productId && safeDecimal(row.quantity).gt(1) ? { ...row, quantity: safeDecimal(row.quantity).minus(1).toString() } : row))}><Minus size={13} aria-hidden="true"/></button>
+              <input className="bw-pos-item-qty" aria-label={`${line.product.name} quantity`} type="number" inputMode="decimal" min="0.001" step="0.001" value={line.quantity}
+                onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/>
+              <button type="button" aria-label={`Increase ${line.product.name} quantity`} onClick={() => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: safeDecimal(row.quantity).plus(1).toString() } : row))}><Plus size={13} aria-hidden="true"/></button>
+            </div>
+            <small className="bw-pos-item-unit">{line.price === null ? priceMissing : `${displayMoney(safeDecimal(line.price))} / ${line.product.unitName}`}</small>
+            {canDiscount && <DiscountControl scope="item" label={`Discount for ${line.product.name}`} selection={line.discount} update={value => setCart(current => current.map(row => row.productId === line.productId ? { ...row, discount: value } : row))}/>}
+          </div>
+        </article>)}
+        {!cart.length && <p className="pos-empty">Select products to start a bill.</p>}
+      </div>
+      {canDiscount && <DiscountControl scope="invoice" label="Bill discount" selection={discount} update={setDiscount}/>}
       {discountError && <p className="form-error" role="alert">{discountError}</p>}
       </div>
       <div className="pos-totals"><div><span>Subtotal</span><b>{displayMoney(subtotal)}</b></div>{canDiscount && <><div><span>Item discounts</span><b>− {displayMoney(itemDiscountTotal)}</b></div><div><span>Invoice discount</span><b>− {displayMoney(invoiceDiscount)}</b></div></>}<div className="pos-total"><span>Total</span><b>{displayMoney(total)}</b></div></div>
