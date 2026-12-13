@@ -46,7 +46,7 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
     await clearActiveOfflineProfile();
     router.replace('/login');
   }
-  return <div className={`erp-app-shell${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={workspaceThemeStyle(brand.settings.themeColor)}>
+  return <div className={`erp-app-shell pos-main-layout${offlineMode ? ' erp-offline-app' : ''}`} data-theme={brand.settings.darkMode ? 'dark' : 'light'} style={workspaceThemeStyle(brand.settings.themeColor)}>
     <a className="workspace-skip" href="#workspace-content">Skip to content</a>
     <aside className="erp-sidebar">
       <Link className="erp-brand" href="/dashboard" onClick={offlineMode ? event => { event.preventDefault(); onOfflineNavigate?.('/dashboard'); } : undefined} aria-label={`${brand.name} overview`}>
@@ -72,7 +72,7 @@ export function DashboardFrame({ user, children, offlineMode = false, selectedHr
 }
 
 export function DashboardFrameFallback() {
-  return <div className="erp-app-shell" aria-busy="true" aria-label="Loading workspace">
+  return <div className="erp-app-shell pos-main-layout" aria-busy="true" aria-label="Loading workspace">
     <aside className="erp-sidebar erp-sidebar-loading"><div className="erp-brand"><span className="brand-mark">BW</span><span><b>Blue Water</b><small>AQUARIUM ERP</small></span></div><p>Opening secure workspace…</p><div className="erp-loading-nav"><i /><i /><i /><i /></div></aside>
     <main className="erp-loading-main"><div className="erp-loading-line short" /><div className="erp-loading-line title" /><div className="erp-loading-cards"><i /><i /><i /></div><div className="erp-loading-table"><i /><i /><i /><i /><i /></div></main>
   </div>;

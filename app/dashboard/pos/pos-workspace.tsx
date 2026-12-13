@@ -317,21 +317,6 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
 
   return <div className="pos-layout">
     <section className="pos-products">
-      <div className="pos-section-head"><div><p className="eyebrow">AQUARIUM SHOP</p><h2>Products</h2></div><span className="pos-stock-label">Main shop stock</span></div>
-      <label className="pos-search">Search by name, SKU or barcode<input ref={searchRef} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => {
-        if (event.key !== 'Enter') return;
-        const scanned = matchScannedProduct(products, search);
-        if (!scanned) return;
-        event.preventDefault(); addProduct(scanned); setSearch(''); setNotice(`${scanned.name} added by scan.`);
-      }} autoFocus placeholder="Type to search or scan a barcode" /><small>Shortcuts: / or Ctrl/⌘+K search · F2 customer · Ctrl/⌘+Enter complete</small></label>
-      {categories.length > 1 && <label className="pos-category-filter">Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
-      <div className="pos-product-grid">{filteredProducts.map(product => <button type="button" className="pos-product-card" key={product.id} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{displayMoney(safeDecimal(selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>)}</div>
-      {filteredProducts.length === 0 && <p className="table-empty">No matching products.</p>}
-    </section>
-    <section className="pos-checkout">
-      <div className="pos-section-head"><div><p className="eyebrow">CURRENT BILL</p><h2>New sale</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
-      <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
-      {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       <div className="pos-customer pos-customer-lookup">
         {selectedCustomer ? <div className="pos-customer-chip"><div><small>Billing for</small><b>{selectedCustomer.companyName ? `${selectedCustomer.companyName} · ` : ''}{selectedCustomer.name}</b><small>{selectedCustomer.phone || 'No phone'} · {selectedCustomer.type}{safeDecimal(selectedCustomer.advance).gt(0) ? ` · advance LKR ${selectedCustomer.advance}` : ''}</small></div><button type="button" className="outline-button" onClick={changeCustomer}>Change customer</button></div>
         : <>
@@ -348,6 +333,23 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
             <div className="pos-customer-register-actions"><button type="button" className="primary-link form-submit" disabled={customerBusy} onClick={() => void registerCustomer()}>{customerBusy ? 'Saving…' : 'Register customer'}</button><button type="button" className="outline-button" disabled={customerBusy} onClick={() => { setRegistering(false); setCustomerError(''); }}>Cancel</button></div></div>}
         </>}
       </div>
+      <div className="pos-section-head"><div><p className="eyebrow">AQUARIUM SHOP</p><h2>Products</h2></div><span className="pos-stock-label">Main shop stock</span></div>
+      <div className="bw-pos-main-catalog-filters">
+      <label className="pos-search">Search by name, SKU or barcode<input ref={searchRef} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => {
+        if (event.key !== 'Enter') return;
+        const scanned = matchScannedProduct(products, search);
+        if (!scanned) return;
+        event.preventDefault(); addProduct(scanned); setSearch(''); setNotice(`${scanned.name} added by scan.`);
+      }} autoFocus placeholder="Type to search or scan a barcode" /><small>Shortcuts: / or Ctrl/⌘+K search · F2 customer · Ctrl/⌘+Enter complete</small></label>
+      {categories.length > 1 && <label className="pos-category-filter">Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
+      </div>
+      <div className="pos-product-grid">{filteredProducts.map(product => <button type="button" className="pos-product-card" key={product.id} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{displayMoney(safeDecimal(selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>)}</div>
+      {filteredProducts.length === 0 && <p className="table-empty">No matching products.</p>}
+    </section>
+    <section className="pos-checkout">
+      <div className="pos-section-head"><div><p className="eyebrow">CURRENT BILL</p><h2>Current Bill</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
+      <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
+      {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       <div className="pos-cart">{lineItems.map(line => <article className="pos-cart-line" key={line.productId}><div className="pos-cart-heading"><div><b>{line.product.name}</b><small>{line.product.sku} · {displayMoney(safeDecimal(line.price))} / {line.product.unitName}</small></div><button type="button" className="text-button" aria-label={`Remove ${line.product.name}`} onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}>Remove</button></div><div className="pos-cart-controls"><label>Qty<input aria-label={`${line.product.name} quantity`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/></label><strong>{displayMoney(line.amount.minus(line.itemDiscount))}</strong></div>{canDiscount && <DiscountControl label={`Discount for ${line.product.name}`} selection={line.discount} update={value => setCart(current => current.map(row => row.productId === line.productId ? { ...row, discount: value } : row))}/>}</article>)}{!cart.length && <p className="pos-empty">Select products to start a bill.</p>}</div>
       {canDiscount && <><DiscountControl label="Invoice discount" selection={discount} update={setDiscount}/><p className="pos-hint">Invoice percentage applies after item discounts. Discounts cannot exceed the available profit.</p></>}
       <div className="pos-totals"><div><span>Subtotal</span><b>{displayMoney(subtotal)}</b></div>{canDiscount && <><div><span>Item discounts</span><b>− {displayMoney(itemDiscountTotal)}</b></div><div><span>Invoice discount</span><b>− {displayMoney(invoiceDiscount)}</b></div></>}<div className="pos-total"><span>Total</span><b>{displayMoney(total)}</b></div></div>

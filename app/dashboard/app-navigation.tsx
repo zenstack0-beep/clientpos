@@ -12,34 +12,28 @@ import { hasPermission } from '@/lib/auth/permissions';
 const groups = [
   {
     label: 'Workspace',
-    links: [{ label: 'Dashboard', href: '/dashboard', Icon: LayoutDashboard, any: ['business.read'] }]
-  },
-  {
-    label: 'Aquarium shop',
     links: [
-      { label: 'Shop POS', href: '/dashboard/pos', Icon: ShoppingCart, any: ['sales.create'] },
-      { label: 'Sales history', href: '/dashboard/sales', Icon: ReceiptText, any: ['sales.read.all', 'sales.read.own'] },
-      { label: 'Cash registers', href: '/dashboard/cash-registers', Icon: Wallet, any: ['cash.drawer.move'] },
-      { label: 'Customers', href: '/dashboard/customers', Icon: UsersRound, any: ['customers.read'] }
+      { label: 'Dashboard', href: '/dashboard', Icon: LayoutDashboard, any: ['business.read'] },
+      { label: 'Point of Sale', href: '/dashboard/pos', Icon: ShoppingCart, any: ['sales.create'] },
+      { label: 'Sales & Returns', href: '/dashboard/sales', Icon: ReceiptText, any: ['sales.read.all', 'sales.read.own'] },
+      { label: 'Farm Dashboard', href: '/dashboard/farm', Icon: Fish, any: ['farm.manage'] },
+      { label: 'Service Dashboard', href: '/dashboard/service', Icon: Wrench, any: ['service.manage'] }
     ]
   },
   {
-    label: 'Warehouse',
+    label: 'Inventory and purchasing',
     links: [
-      { label: 'Inventory', href: '/dashboard/inventory', Icon: Boxes, any: ['inventory.read'] },
       { label: 'Products', href: '/dashboard/products', Icon: Store, any: ['products.read'] },
+      { label: 'Inventory', href: '/dashboard/inventory', Icon: Boxes, any: ['inventory.read'] },
       { label: 'Purchases', href: '/dashboard/purchases', Icon: PackageCheck, any: ['purchases.manage'] },
       { label: 'Suppliers', href: '/dashboard/suppliers', Icon: Truck, any: ['suppliers.manage'] }
     ]
   },
   {
-    label: 'Fish Farm',
-    links: [{ label: 'Farm dashboard', href: '/dashboard/farm', Icon: Fish, any: ['farm.manage'] }]
-  },
-  {
-    label: 'Aquarium Service',
+    label: 'Operations',
     links: [
-      { label: 'Service dashboard', href: '/dashboard/service', Icon: Wrench, any: ['service.manage'] },
+      { label: 'Customers', href: '/dashboard/customers', Icon: UsersRound, any: ['customers.read'] },
+      { label: 'Cash registers', href: '/dashboard/cash-registers', Icon: Wallet, any: ['cash.drawer.move'] },
       { label: 'Service calendar', href: '/dashboard/service/calendar', Icon: CalendarDays, any: ['service.manage'] }
     ]
   },
@@ -141,7 +135,7 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
     <nav className="erp-mobile-navigation" aria-label="Mobile navigation">
       {mobileQuickLinks.map(({ label, href, Icon }) => {
         const active = currentPath === href || (href !== '/dashboard' && !!currentPath?.startsWith(`${href}/`));
-        return <Link key={href} href={href} onClick={event => navigateWhenOffline(event, href)} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}><Icon size={19}/><span>{href === '/dashboard' ? 'Home' : label === 'Shop POS' ? 'POS' : label}</span></Link>;
+        return <Link key={href} href={href} onClick={event => navigateWhenOffline(event, href)} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}><Icon size={19}/><span>{href === '/dashboard' ? 'Home' : href === '/dashboard/pos' ? 'POS' : label}</span></Link>;
       })}
       <button ref={moreRef} type="button" className={mobileMoreOpen ? 'active' : undefined} aria-expanded={mobileMoreOpen} aria-controls="erp-mobile-module-drawer" onClick={() => { if (!mobileMoreOpen) setDrawerQuery(''); setMobileMoreOpen(value => !value); }}><MoreHorizontal size={20}/><span>More</span></button>
     </nav>

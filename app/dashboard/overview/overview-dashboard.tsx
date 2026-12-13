@@ -241,9 +241,10 @@ export function OverviewDashboard({
   const defaultLowStockLabel = operationalCounts?.lowStockCount === 0 ? 'Stock thresholds are in range' : 'Check replenishment needs';
   const lastUpdated = summary ? new Date(summary.generatedAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : 'No cloud snapshot saved';
 
-  return <section className="bw-overview">
+  const simpleShop = !!summary && !offline && appliedDivisionId === 'aquarium-shop';
+  const reports = <section className="bw-overview">
     <header className="bw-overview-heading">
-      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p><h1>{appliedDivisionId === 'aquarium-shop' ? 'Main shop dashboard' : 'Business overview'}</h1><p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
+      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p>{simpleShop ? <h2>Shop reports</h2> : <h1>{appliedDivisionId === 'aquarium-shop' ? 'Main shop dashboard' : 'Business overview'}</h1>}<p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
       <div className="bw-overview-heading-actions">
         <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
         <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
@@ -386,5 +387,21 @@ export function OverviewDashboard({
     {offline && offlineFacts && <section className="bw-overview-local-facts"><header><h2>Available on this device</h2><span>Cached and locally recorded operational data</span></header><div className="bw-overview-facts-grid"><article><span>Cached products</span><b>{textNumber(offlineFacts.products)}</b></article><article><span>Cached customers</span><b>{textNumber(offlineFacts.customers)}</b></article><article><span>Queued local transactions</span><b>{textNumber(offlineFacts.pendingOperations)}</b></article><article><span>Sync items to review</span><b>{textNumber(offlineFacts.conflictOperations)}</b></article><article><span>Low stock</span><b>{textNumber(offlineFacts.lowStock)}</b></article><article><span>Out of stock</span><b>{textNumber(offlineFacts.outOfStock)}</b></article>{offlineFacts.stockValue !== null && <article><span>Cached stock value</span><b>{moneyText(offlineFacts.stockValue)}</b></article>}</div></section>}
 
     <footer className="bw-overview-footer"><span>Cloud-confirmed records are current as of the timestamp above.</span><span>Balances are point-in-time values; period filters apply to transaction and operating activity where supported.</span></footer>
+  </section>;
+
+  if (!simpleShop) return reports;
+  return <section className="bw-pos-main-dashboard" aria-label="Shop dashboard">
+    <header className="bw-pos-main-dashboard-heading">
+      <div><h1>Main shop dashboard</h1><p>{appliedRange.from === appliedRange.to ? appliedRange.from : `${appliedRange.from} to ${appliedRange.to}`}</p></div>
+      {hasPermission(role, 'sales.create') && <Drill href="/dashboard/pos" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-action"><ShoppingCart size={18} aria-hidden="true"/> New Sale</Drill>}
+    </header>
+    <div className="bw-pos-main-stats" aria-label="Shop summary">
+      {financial?.shopSalesIncluded && <>
+        <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat bw-pos-main-stat-primary"><span>Shop sales</span><b>{moneyText(financial.salesAmount)}</b></Drill>
+        <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat"><span>Transactions</span><b>{textNumber(financial.salesCount)}</b></Drill>
+      </>}
+      {typeof summary.operations.lowStockCount === 'number' && <Drill href={inventoryHref('low')} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat"><span>Low-stock items</span><b>{textNumber(summary.operations.lowStockCount)}</b></Drill>}
+    </div>
+    <details className="bw-pos-main-report"><summary>Detailed reports and filters</summary>{reports}</details>
   </section>;
 }

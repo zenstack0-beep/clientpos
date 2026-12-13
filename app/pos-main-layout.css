@@ -1,0 +1,42 @@
+/* Adopt the supplied POS Main workspace structure without importing its palette. */
+.pos-main-layout .erp-nav-groups .erp-nav-group > p { display: none; }
+.pos-main-layout .erp-nav-groups .erp-nav-group { margin: 0; padding: 0; }
+.pos-main-layout .erp-nav-groups .erp-nav-link { min-height: 40px; padding: 9px 12px; margin-bottom: 2px; border-radius: 10px; }
+.pos-main-layout .erp-toolbar { min-height: 54px; }
+.pos-main-layout .erp-brand { border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+.bw-pos-main-dashboard { width: 100%; color: var(--erp-ink); }
+.bw-pos-main-dashboard-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; margin-bottom: 16px; }
+.bw-pos-main-dashboard-heading h1 { color: var(--erp-ink); font-size: clamp(1.375rem, 2.4vw, 1.75rem); margin: 0; font-weight: 750; }
+.bw-pos-main-dashboard-heading p { margin: 4px 0 0; color: var(--erp-muted); }
+.bw-pos-main-action { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 9px 17px; border: 0; border-radius: 10px; background: var(--workspace-primary, var(--erp-accent)); color: var(--workspace-on-fill, white); font-weight: 750; }
+.bw-pos-main-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 14px; }
+.bw-pos-main-stat { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--erp-line); border-radius: 14px; background: var(--erp-panel); color: var(--erp-ink); }
+.bw-pos-main-stat > span { color: var(--erp-muted); font-size: .9rem; }
+.bw-pos-main-stat > b { font-size: 1.375rem; }
+.bw-pos-main-stat-primary { background: var(--workspace-primary, var(--erp-accent)); color: var(--workspace-on-fill, white); border-color: transparent; }
+.bw-pos-main-stat-primary > span { color: inherit; }
+.bw-pos-main-report { margin-top: 16px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--erp-line); background: var(--erp-panel); }
+.bw-pos-main-report > summary { cursor: pointer; font-weight: 700; }
+.bw-pos-main-report[open] > summary { margin-bottom: 15px; }
+.pos-main-layout .pos-products > .pos-customer { margin: 0 0 12px; }
+.pos-main-layout .pos-checkout, .pos-main-layout .pos-products { border-radius: 14px; }
+@media (min-width: 1051px) {
+  .pos-main-layout .pos-layout { grid-template-columns: minmax(0, 1fr) clamp(340px, 33%, 410px); align-items: start; }
+}
+.pos-main-layout .erp-nav-groups .erp-nav-link.active {
+  background: var(--workspace-primary, var(--erp-accent));
+  color: var(--workspace-on-fill, white);
+  border-left-color: transparent;
+}
+.pos-main-layout .erp-nav-groups .erp-nav-link.active svg { color: inherit; }
+.pos-main-layout .erp-page-slot .dashboard-main { padding-top: 22px; }
+.pos-main-layout .erp-page-slot :is(.form-panel, .table-wrap, .module-intro, .service-job-card, .bw-overview-widget) { border-radius: 14px; }
+.bw-pos-main-catalog-filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.bw-pos-main-catalog-filters > .pos-search { flex: 3 1 240px; min-width: 0; }
+.bw-pos-main-catalog-filters > .pos-category-filter { flex: 1 1 130px; min-width: 0; }
+.pos-main-layout .pos-product-card { border-radius: 12px; }
+@media (min-width: 1051px) {
+  .erp-app-shell.pos-main-layout { grid-template-columns: 240px minmax(0, 1fr); }
+  .pos-main-layout .erp-page-slot .dashboard-main { padding-right: 22px; padding-left: 22px; }
+  .pos-main-layout .pos-products .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+}
