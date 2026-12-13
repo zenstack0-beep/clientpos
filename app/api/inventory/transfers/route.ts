@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const messages: Record<string, { message: string; status: number }> = {
       TRANSFER_NOT_AUTHORIZED: { message: 'Your role cannot transfer inventory.', status: 403 },
       DIVISION_UNAVAILABLE: { message: 'This business division is unavailable.', status: 400 },
-      LOCATION_UNAVAILABLE: { message: 'Both locations must be active in the selected division.', status: 400 },
+      LOCATION_UNAVAILABLE: { message: 'Choose active locations that belong to their respective divisions.', status: 400 },
       PRODUCT_UNAVAILABLE: { message: 'This product is unavailable or does not track stock.', status: 400 },
       PRODUCT_UNIT_UNAVAILABLE: { message: 'The product unit is not configured.', status: 400 },
       TRANSFER_LOCATIONS_MUST_DIFFER: { message: 'Choose two different locations.', status: 400 },

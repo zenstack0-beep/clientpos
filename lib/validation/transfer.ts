@@ -5,6 +5,7 @@ const positiveQuantity = z.string().regex(/^\d{1,12}(?:\.\d{1,3})?$/).refine(val
 export const transferSchema = z.object({
   transferId: z.string().uuid(),
   divisionId: z.string().min(1).max(64),
+  destinationDivisionId: z.string().min(1).max(64).optional(),
   sourceLocationId: z.string().min(1).max(64),
   destinationLocationId: z.string().min(1).max(64),
   productId: z.string().uuid(),

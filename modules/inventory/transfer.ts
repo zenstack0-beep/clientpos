@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
+import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { transferStock } from './movements';
 import type { TransferDraft } from '@/lib/validation/transfer';
 
@@ -29,10 +30,14 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
     return { transferId: duplicate.id, transferNumber: duplicate.transferNumber, quantity: amountText(duplicate.quantity), totalCost: amountText(duplicate.totalCost), duplicate: true };
   }
   if (draft.sourceLocationId === draft.destinationLocationId) throw new Error('TRANSFER_LOCATIONS_MUST_DIFFER');
-  const division = await database.collection('divisions').findOne({ id: draft.divisionId, active: true }, { session, projection: { _id: 0, id: 1 } });
-  if (!division) throw new Error('DIVISION_UNAVAILABLE');
-  const locations = await database.collection<{ id: string; name: string; active: boolean; divisionIds: string[] }>('inventory_locations').find({ id: { $in: [draft.sourceLocationId, draft.destinationLocationId] }, active: true, divisionIds: draft.divisionId }, { session, projection: { _id: 0, id: 1, name: 1, active: 1, divisionIds: 1 } }).toArray();
-  if (locations.length !== 2) throw new Error('LOCATION_UNAVAILABLE');
+  const destinationDivisionId = draft.destinationDivisionId ?? draft.divisionId;
+  const divisionIds = [...new Set([draft.divisionId, destinationDivisionId])];
+  const divisions = await database.collection('divisions').countDocuments({ id: { $in: divisionIds }, active: true }, { session });
+  if (divisions !== divisionIds.length) throw new Error('DIVISION_UNAVAILABLE');
+  const locations = await database.collection<{ id: string; name: string; active: boolean; divisionIds: string[] }>('inventory_locations').find({ id: { $in: [draft.sourceLocationId, draft.destinationLocationId] }, active: true }, { session, projection: { _id: 0, id: 1, name: 1, active: 1, divisionIds: 1 } }).toArray();
+  const sourceLocation = locations.find(location => location.id === draft.sourceLocationId && location.divisionIds.includes(draft.divisionId));
+  const destinationLocation = locations.find(location => location.id === draft.destinationLocationId && location.divisionIds.includes(destinationDivisionId));
+  if (!sourceLocation || !destinationLocation) throw new Error('LOCATION_UNAVAILABLE');
   const product = await database.collection<{ id: string; name: string; sku: string; unitId: string; trackStock: boolean; active: boolean }>('products').findOne({ id: draft.productId, active: true, trackStock: true }, { session, projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, trackStock: 1, active: 1 } });
   if (!product) throw new Error('PRODUCT_UNAVAILABLE');
   const config = await database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session, projection: { units: 1 } });
@@ -82,7 +87,7 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
     const side = movement.kind === 'transfer-out' ? 'out' : 'in';
     await database.collection('inventory_movements').insertOne({
       id: randomUUID(), operationId: draft.transferId, lineId: `0:${side}`, productId: product.id,
-      divisionId: draft.divisionId, locationId: movement.locationId, kind: movement.kind,
+      divisionId: side === 'out' ? draft.divisionId : destinationDivisionId, locationId: movement.locationId, kind: movement.kind,
       quantityDelta: Decimal128.fromString(movement.quantityDelta), unitCost: Decimal128.fromString(movement.unitCost),
       totalCost: Decimal128.fromString(movement.totalCost), transferId: draft.transferId,
       sourceType: 'inventory-transfer', sourceId: draft.transferId, occurredAt, createdAt: now
@@ -95,10 +100,15 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
   const counter = await counters.findOne({ _id: counterId }, { session });
   if (!counter) throw new Error('TRANSFER_NUMBER_UNAVAILABLE');
   const transferNumber = `BWT-${occurredAt.getUTCFullYear()}-${String(counter.value).padStart(6, '0')}`;
-  const sourceLocation = locations.find(location => location.id === draft.sourceLocationId)!;
-  const destinationLocation = locations.find(location => location.id === draft.destinationLocationId)!;
+  if (destinationDivisionId !== draft.divisionId && transferValue.gt(0)) {
+    const value = transferValue.toFixed(2);
+    await appendJournalEntry(database, session, { transactionId: draft.transferId, divisionId: draft.divisionId, occurredAt, description: `Stock transfer ${transferNumber}`, lines: [
+      { accountId: 'account-1200', debit: '0.00', credit: value, divisionId: draft.divisionId, memo: 'Stock transferred out' },
+      { accountId: 'account-1200', debit: value, credit: '0.00', divisionId: destinationDivisionId, memo: 'Stock transferred in' }
+    ] });
+  }
   await transfers.insertOne({
-    id: draft.transferId, transferNumber, payloadHash, divisionId: draft.divisionId,
+    id: draft.transferId, transferNumber, payloadHash, divisionId: draft.divisionId, destinationDivisionId,
     sourceLocationId: sourceLocation.id, sourceLocationName: sourceLocation.name,
     destinationLocationId: destinationLocation.id, destinationLocationName: destinationLocation.name,
     productId: product.id, productName: product.name, sku: product.sku, unitId: product.unitId,

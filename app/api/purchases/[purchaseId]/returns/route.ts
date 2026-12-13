@@ -47,7 +47,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
       PURCHASE_RETURN_LINE_UNAVAILABLE: ['A return line does not exist on the original purchase.', 400],
       PURCHASE_RETURN_QUANTITY_EXCEEDS_RECEIVED: ['The return quantity exceeds the quantity remaining on this purchase line.', 409],
       PURCHASE_RETURN_EXCEEDS_REFUNDABLE_TENDER: ['The cash or bank refund exceeds the original amount paid by that method.', 409],
-      PURCHASE_RETURN_STOCK_UNAVAILABLE: ['Available stock is insufficient for this supplier return.', 409],
+      PURCHASE_RETURN_STOCK_UNAVAILABLE: ['Not enough stock at the original receiving location. If the items were moved, transfer them back before recording this supplier return.', 409],
       PURCHASE_RETURN_STOCK_RECONCILIATION_REQUIRED: ['Inventory value needs reconciliation before this return.', 409],
       PURCHASE_RETURN_STOCK_VALUE_RECONCILIATION_REQUIRED: ['Inventory value needs reconciliation before this return.', 409],
       PURCHASE_RETURN_COST_RECONCILIATION_REQUIRED: ['The original purchase cost snapshot needs review before this return.', 409],

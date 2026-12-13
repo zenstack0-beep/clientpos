@@ -10,7 +10,7 @@ import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/s
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; latestCost: string };
 type Supplier = { id: string; name: string; advance: string };
 type Location = { id: string; name: string; divisionIds: string[] };
-type PurchaseLine = { productId: string; quantity: string; unitCost: string };
+type PurchaseLine = { productId: string; quantity: string; unitCost: string; distribute?: Partial<Record<string, string>> };
 type PurchasePayment = { method: 'cash' | 'bank_transfer' | 'supplier_advance'; amount: string };
 type Props = { products: Product[]; suppliers: Supplier[]; locations: Location[]; userId: string; activeCashSession?: { id: string; divisionId: string } };
 const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-farm', name: 'Fish Farm' }, { id: 'aquarium-service', name: 'Aquarium Service' }];
@@ -44,10 +44,15 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
       if (!suppliers.length) throw new Error('Add a supplier before recording a purchase.');
       if (!lines.length) throw new Error('Add at least one product line.');
       if (cashPaymentTotal.gt(0) && !cashSessionMatchesDivision) throw new Error(`Open a ${divisions.find(division => division.id === divisionId)?.name || 'matching'} cash register session before paying cash for this purchase.`);
+      const items = lines.map(({ distribute, ...line }) => {
+        const allocations = locationId === 'main-warehouse' ? Object.entries(distribute ?? {}).filter(([, value]) => safeDecimal(value || '').gt(0)).map(([locationId, value]) => ({ locationId, quantity: value! })) : [];
+        if (allocations.reduce((sum, allocation) => sum.plus(safeDecimal(allocation.quantity)), new Decimal(0)).gt(safeDecimal(line.quantity))) throw new Error('Allocated quantities cannot exceed the received quantity.');
+        return { ...line, ...(allocations.length ? { allocations } : {}) };
+      });
       const purchaseId = crypto.randomUUID();
       const record = {
         purchaseId, supplierId, supplierInvoiceNumber: invoice, divisionId, locationId,
-        items: lines.map(line => ({ ...line })), freightCost: freight, otherLandedCost: otherCost, invoiceDiscount: discount,
+        items, freightCost: freight, otherLandedCost: otherCost, invoiceDiscount: discount,
         ...(cashPaymentTotal.gt(0) && activeCashSession ? { cashSessionId: activeCashSession.id } : {}),
         payments: payments.filter(payment => Number(payment.amount) > 0), originMode: navigator.onLine ? 'online' : 'offline', notes: ''
       };
@@ -87,7 +92,13 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
   return <section className="form-panel"><div className="form-panel-head"><div><h3>Goods receiving</h3><p>Purchases update stock at weighted average cost and post inventory and payable journals.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div><button type="button" className="outline-button" onClick={() => setOpen(!open)}>{open ? 'Close' : 'Receive purchase'}</button></div>{open && <form className="purchase-form" onSubmit={submit}>
     <div className="purchase-fields"><label>Supplier<select value={supplierId} onChange={event => { const id = event.target.value; setSupplierId(id); if (!safeDecimal(suppliers.find(supplier => supplier.id === id)?.advance || '0').gt(0)) setPayments(current => current.map(payment => payment.method === 'supplier_advance' ? { ...payment, method: 'cash' } : payment)); }} required><option value="">Select supplier</option>{suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}{safeDecimal(supplier.advance).gt(0) ? ` · advance LKR ${supplier.advance}` : ''}</option>)}</select></label><label>Supplier invoice<input value={invoice} onChange={event => setInvoice(event.target.value)} required maxLength={80}/></label><label>Division<select value={divisionId} onChange={event => { const value = event.target.value; setDivisionId(value); const first = locations.find(location => location.divisionIds.includes(value)); setLocationId(first?.id || ''); }}>{divisions.map(division => <option value={division.id} key={division.id}>{division.name}</option>)}</select></label><label>Receive into<select value={locationId} onChange={event => setLocationId(event.target.value)} required>{availableLocations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label></div>
     <div className="purchase-lines-head"><h4>Items received</h4><button className="outline-button" type="button" disabled={!products.length} onClick={addLine}>Add item</button></div>
-    {lines.map((line, index) => <div className="purchase-line" key={index}><select aria-label={`Product ${index + 1}`} value={line.productId} onChange={event => changeProduct(index, event.target.value)}>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><input aria-label={`Quantity ${index + 1}`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => changeLine(index, { quantity: event.target.value })}/><input aria-label={`Unit cost ${index + 1}`} type="number" min="0" step="0.01" value={line.unitCost} onChange={event => changeLine(index, { unitCost: event.target.value })}/><button type="button" className="text-button" onClick={() => setLines(current => current.filter((_, row) => row !== index))}>Remove</button></div>)}
+    {lines.map((line, index) => <div key={index}><div className="purchase-line"><select aria-label={`Product ${index + 1}`} value={line.productId} onChange={event => changeProduct(index, event.target.value)}>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select><input aria-label={`Quantity ${index + 1}`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => changeLine(index, { quantity: event.target.value })}/><input aria-label={`Unit cost ${index + 1}`} type="number" min="0" step="0.01" value={line.unitCost} onChange={event => changeLine(index, { unitCost: event.target.value })}/><button type="button" className="text-button" onClick={() => setLines(current => current.filter((_, row) => row !== index))}>Remove</button></div>
+      {locationId === 'main-warehouse' && <fieldset className="purchase-fields">
+        <legend>Distribute item {index + 1} (optional)</legend>
+        {divisions.filter(place => locations.some(location => location.id === place.id)).map(place => <label key={place.id}>{place.name}<input aria-label={`${place.name} quantity for item ${index + 1}`} type="number" min="0" step="0.001" value={line.distribute?.[place.id] ?? ''} placeholder="0" onChange={event => changeLine(index, { distribute: { ...line.distribute, [place.id]: event.target.value } })}/></label>)}
+        <label>Main Warehouse remainder<output>{safeDecimal(line.quantity).minus(Object.values(line.distribute ?? {}).reduce((sum, value) => sum.plus(safeDecimal(value || '')), new Decimal(0))).toString()}</output></label>
+      </fieldset>}
+    </div>)}
     <div className="purchase-fields purchase-costs"><label>Freight cost<input type="number" min="0" step="0.01" value={freight} onChange={event => setFreight(event.target.value)}/></label><label>Other landed costs<input type="number" min="0" step="0.01" value={otherCost} onChange={event => setOtherCost(event.target.value)}/></label><label>Invoice discount<input type="number" min="0" step="0.01" value={discount} onChange={event => setDiscount(event.target.value)}/></label></div>
     <div className="purchase-estimate"><span>Estimated goods value after landed costs and discount</span><b>LKR {estimate.toFixed(2)}</b></div>
     <div className="purchase-lines-head"><h4>Payments</h4><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'bank_transfer', amount: '0.00' }])}>Add split payment</button></div>

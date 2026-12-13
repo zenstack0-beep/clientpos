@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -16,14 +16,12 @@ const divisions = [{ id: 'aquarium-shop', name: 'Aquarium Shop' }, { id: 'fish-f
 
 export function TransferWorkspace({ products, locations, availableStock, userId, role, serverRows, includePending }: Props) {
   const router = useRouter();
-  const [divisionId, setDivisionId] = useState('aquarium-shop');
-  const [sourceLocationId, setSourceLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop'))?.id || '');
-  const [destinationLocationId, setDestinationLocationId] = useState(locations.find(row => row.divisionIds.includes('aquarium-shop') && row.id !== sourceLocationId)?.id || '');
+  const [sourceLocationId, setSourceLocationId] = useState(locations.find(row => row.id === 'main-warehouse')?.id || '');
+  const [destinationLocationId, setDestinationLocationId] = useState(locations.find(row => row.id === 'aquarium-shop')?.id || '');
   const [productId, setProductId] = useState(products[0]?.id || '');
   const [amount, setAmount] = useState('1');
   const [rows, setRows] = useState(serverRows);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const locationsForDivision = useMemo(() => locations.filter(location => location.divisionIds.includes(divisionId)), [locations, divisionId]);
   const product = products.find(row => row.id === productId);
   const sourceLocation = locations.find(row => row.id === sourceLocationId);
   const destinationLocation = locations.find(row => row.id === destinationLocationId);
@@ -55,20 +53,18 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
     return () => { window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refreshLocalRows); };
   }, [refreshLocalRows]);
 
-  function changeDivision(nextDivision: string) {
-    const available = locations.filter(location => location.divisionIds.includes(nextDivision));
-    setDivisionId(nextDivision); setSourceLocationId(available[0]?.id || ''); setDestinationLocationId(available.find(row => row.id !== available[0]?.id)?.id || '');
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      if (!product || !sourceLocation || !destinationLocation) throw new Error('Choose a product and two locations in the selected division.');
+      if (!product || !sourceLocation || !destinationLocation) throw new Error('Choose a product and two locations.');
       if (sourceLocationId === destinationLocationId) throw new Error('Choose two different locations.');
       const quantity = new Decimal(amount);
       if (!quantity.isFinite() || quantity.lte(0) || quantity.decimalPlaces() > product.precision) throw new Error(`Enter a positive quantity using up to ${product.precision} decimal places.`);
+      const divisionId = sourceLocation.divisionIds.length === 1 ? sourceLocation.divisionIds[0] : sourceLocation.divisionIds.find(id => destinationLocation.divisionIds.includes(id)) ?? sourceLocation.divisionIds[0];
+      const destinationDivisionId = destinationLocation.divisionIds.includes(divisionId) ? divisionId : destinationLocation.divisionIds[0];
+      if (!divisionId || !destinationDivisionId) throw new Error('The selected locations need a business division.');
       const transferId = crypto.randomUUID();
-      const record = { transferId, divisionId, sourceLocationId, destinationLocationId, productId, quantity: quantity.toFixed(product.precision), originMode: navigator.onLine ? 'online' : 'offline', notes: '' };
+      const record = { transferId, divisionId, ...(destinationDivisionId !== divisionId ? { destinationDivisionId } : {}), sourceLocationId, destinationLocationId, productId, quantity: quantity.toFixed(product.precision), originMode: navigator.onLine ? 'online' : 'offline', notes: '' };
 
       const saveOffline = async () => {
         const localRow: TransferRow = {
@@ -105,14 +101,13 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
     <section className="form-panel">
       <div className="form-panel-head"><div><h3>Move stock between locations</h3><p>Transfer preserves the source weighted-average cost. Both location balances and movement records commit together.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div></div>
       <form className="entity-form transfer-form" onSubmit={submit}>
-        <label>Division<select value={divisionId} onChange={event => changeDivision(event.target.value)}>{divisions.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
-        <label>From location<select value={sourceLocationId} onChange={event => setSourceLocationId(event.target.value)} required>{locationsForDivision.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
-        <label>To location<select value={destinationLocationId} onChange={event => setDestinationLocationId(event.target.value)} required>{locationsForDivision.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
+        <label>From location<select value={sourceLocationId} onChange={event => { const id = event.target.value; setSourceLocationId(id); if (id === destinationLocationId) setDestinationLocationId(locations.find(row => row.id !== id)?.id || ''); }} required>{locations.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
+        <label>To location<select value={destinationLocationId} onChange={event => setDestinationLocationId(event.target.value)} required>{locations.filter(row => row.id !== sourceLocationId).map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <label>Product<select value={productId} onChange={event => setProductId(event.target.value)} required>{products.map(row => <option value={row.id} key={row.id}>{row.name} · {row.sku}</option>)}</select></label>
         <label>Quantity ({product?.unitName || 'unit'})<input type="number" min="0" step={product?.precision === 0 ? '1' : product?.precision === 1 ? '0.1' : product?.precision === 2 ? '0.01' : '0.001'} value={amount} onChange={event => setAmount(event.target.value)} required /></label>
         <div className="full-field transfer-availability">Available at source: <b>{sourceAvailable.toFixed(product?.precision ?? 3)} {product?.unitName || ''}</b></div>
         {error && <p className="form-error full-field" role="alert">{error}</p>}
-        <div className="full-field transfer-actions"><p>Offline transfers stay pending and do not reserve stock. The server rechecks available stock before moving it.</p><button className="form-submit" disabled={busy || !products.length || locationsForDivision.length < 2}>{busy ? 'Moving…' : 'Transfer stock'}</button></div>
+        <div className="full-field transfer-actions"><p>Offline transfers stay pending and do not reserve stock. The server rechecks available stock before moving it.</p><button className="form-submit" disabled={busy || !products.length || locations.length < 2}>{busy ? 'Moving…' : 'Transfer stock'}</button></div>
       </form>
     </section>
     <div className="table-wrap"><table><thead><tr><th>Transfer</th><th>Product</th><th>From</th><th>To</th><th>Quantity</th><th>Value</th><th>Status</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><b>{row.transferNumber}</b><small>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK') : ''}</small></td><td><b>{row.productName}</b><small>{row.sku}</small></td><td>{row.sourceLocationName}</td><td>{row.destinationLocationName}</td><td>{row.quantity} {row.unitName}</td><td>{row.totalCost === '—' ? '—' : `LKR ${row.totalCost}`}</td><td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.status}</td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-empty">No stock transfers yet.</p>}</div>

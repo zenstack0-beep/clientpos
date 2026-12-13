@@ -1,3 +1,5 @@
+import { hasPermission } from '@/lib/auth/permissions';
+import { transferStockInTransaction } from '@/modules/inventory/transfer';
 import { createHash, randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
@@ -11,7 +13,7 @@ import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/bu
 type PurchaseActor = { id: string; role: string; deviceId?: string };
 type ExistingPurchase = { id: string; payloadHash: string; createdByUserId: string; purchaseNumber: string; totalAmount: Decimal128; paidAmount: Decimal128; dueAmount: Decimal128 };
 type PurchaseProduct = { id: string; name: string; sku: string; unitId: string; active: boolean; trackStock: boolean; cost?: Decimal128 };
-type DraftLine = { product: PurchaseProduct; quantity: Decimal; unitCost: Decimal; baseAmount: Decimal };
+type DraftLine = { allocations: { locationId: string; quantity: string }[]; product: PurchaseProduct; quantity: Decimal; unitCost: Decimal; baseAmount: Decimal };
 type StockBalanceDocument = { _id: string; productId: string; locationId: string; onHand?: Decimal128; reserved?: Decimal128; offlineAllocated?: Decimal128; weightedAverageCost?: Decimal128; stockValue?: Decimal128; revision?: number; createdAt?: Date; updatedAt?: Date };
 
 function payloadHash(draft: PurchaseDraft): string { return createHash('sha256').update(JSON.stringify(draft)).digest('hex'); }
@@ -44,7 +46,18 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     const quantityValue = quantity(row.quantity, unit.precision);
     const unitCost = money(row.unitCost);
     if (quantityValue.lte(0) || unitCost.isNegative()) throw new Error('INVALID_PURCHASE_LINE');
-    draftLines.push({ product, quantity: quantityValue, unitCost, baseAmount: money(quantityValue.times(unitCost)) });
+    const allocations = row.allocations ?? [];
+    if (allocations.length) {
+      if (!hasPermission(actor.role, 'inventory.transfer')) throw new Error('TRANSFER_NOT_AUTHORIZED');
+      if (draft.locationId !== 'main-warehouse' || new Set(allocations.map(row => row.locationId)).size !== allocations.length) throw new Error('INVALID_PURCHASE_ALLOCATION');
+      const total = allocations.reduce((sum, destination) => {
+        const amount = decimal(destination.quantity);
+        if (amount.lte(0) || amount.decimalPlaces() > unit.precision) throw new Error('INVALID_PURCHASE_ALLOCATION');
+        return sum.plus(amount);
+      }, new Decimal(0));
+      if (total.gt(quantityValue)) throw new Error('INVALID_PURCHASE_ALLOCATION');
+    }
+    draftLines.push({ allocations, product, quantity: quantityValue, unitCost, baseAmount: money(quantityValue.times(unitCost)) });
   }
   const goodsAmount = draftLines.reduce((sum, line) => sum.plus(line.baseAmount), new Decimal(0));
   const invoiceDiscount = money(draft.invoiceDiscount);
@@ -90,9 +103,18 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     }, { session });
     await products.updateOne({ id: row.product.id }, { $set: { cost: Decimal128.fromString(row.unitCost.toFixed(2)), latestPurchaseCost: Decimal128.fromString(row.unitCost.toFixed(2)), updatedAt: now } }, { session });
     inventoryValue = inventoryValue.plus(movementTotal);
+    for (const allocation of row.allocations) {
+      await transferStockInTransaction(database, session, actor, {
+        transferId: randomUUID(), divisionId: draft.divisionId, destinationDivisionId: allocation.locationId,
+        sourceLocationId: draft.locationId, destinationLocationId: allocation.locationId,
+        productId: row.product.id, quantity: allocation.quantity, occurredAt: occurredAt.toISOString(), originMode: draft.originMode,
+        notes: `Goods receiving · ${draft.supplierInvoiceNumber}`
+      });
+    }
     storedLines.push({ productId: row.product.id, name: row.product.name, sku: row.product.sku, unitId: row.product.unitId,
       quantity: Decimal128.fromString(row.quantity.toFixed(3)), purchaseUnitCost: Decimal128.fromString(row.unitCost.toFixed(2)),
-      landedUnitCost: Decimal128.fromString(landedUnitCost.toFixed(8)), totalCost: Decimal128.fromString(movementTotal.toFixed(2)) });
+      landedUnitCost: Decimal128.fromString(landedUnitCost.toFixed(8)), totalCost: Decimal128.fromString(movementTotal.toFixed(2)),
+      ...(row.allocations.length ? { allocations: row.allocations } : {}) });
   }
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(inventoryValue)) throw new Error('PAYMENT_EXCEEDS_TOTAL');

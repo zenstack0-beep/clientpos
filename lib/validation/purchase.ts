@@ -18,7 +18,7 @@ export const purchaseSchema = z.object({
   supplierInvoiceNumber: z.string().trim().min(1).max(80),
   divisionId: z.string().min(1).max(64),
   locationId: z.string().min(1).max(64),
-  items: z.array(z.object({ productId: z.string().uuid(), quantity, unitCost }).strict()).min(1).max(100),
+  items: z.array(z.object({ productId: z.string().uuid(), quantity, unitCost, allocations: z.array(z.object({ locationId: z.enum(['aquarium-shop', 'fish-farm', 'aquarium-service']), quantity }).strict()).min(1).max(3).optional() }).strict()).min(1).max(100),
   freightCost: optionalCost,
   otherLandedCost: optionalCost,
   invoiceDiscount: optionalCost,
