@@ -1,6 +1,7 @@
 'use client';
 
 import Decimal from 'decimal.js';
+import styles from './purchase-layout.module.css';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -94,7 +95,12 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
     finally { setBusy(false); }
   }
 
-  return <section className="form-panel"><div className="form-panel-head"><div><h3>Goods receiving</h3><p>Purchases update stock at weighted average cost and post inventory and payable journals.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div><button type="button" className="outline-button" onClick={() => setOpen(!open)}>{open ? 'Close' : 'Receive purchase'}</button></div>{open && <form className="purchase-form" onSubmit={submit}>
+  return <section>
+    <header className={styles.header}><h1>{open ? 'New purchase / receive stock' : 'Purchases & Goods Receiving'}</h1>
+      <button type="button" className={open ? 'outline-button' : 'primary-link'} onClick={() => setOpen(!open)}>{open ? 'Close' : '+ New purchase / receive stock'}</button>
+    </header>
+    {notice && <p className="sync-notice" role="status">{notice}</p>}
+    {open && <form className="purchase-form form-panel" onSubmit={submit}>
     <div className="purchase-fields"><label>Supplier<select value={supplierId} onChange={event => { const id = event.target.value; setSupplierId(id); if (!safeDecimal(suppliers.find(supplier => supplier.id === id)?.advance || '0').gt(0)) setPayments(current => current.map(payment => payment.method === 'supplier_advance' ? { ...payment, method: 'cash' } : payment)); }} required><option value="">Select supplier</option>{suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}{safeDecimal(supplier.advance).gt(0) ? ` · advance LKR ${supplier.advance}` : ''}</option>)}</select></label><label>Supplier invoice<input value={invoice} onChange={event => setInvoice(event.target.value)} required maxLength={80}/></label><label>Receive into<select value={locationId} onChange={event => { setLocationId(event.target.value); setSelectedDivisionId(''); }} required><option value="">Select receiving location</option>{availableLocations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>{eligibleDivisions.length > 1 && <label>Record purchase under<select aria-describedby="purchase-division-help" value={selectedDivisionId} onChange={event => setSelectedDivisionId(event.target.value)} required><option value="">Select division</option>{eligibleDivisions.map(division => <option key={division.id} value={division.id}>{division.name}</option>)}</select></label>}</div>
     {eligibleDivisions.length > 1 && <p id="purchase-division-help" className="purchase-hint">This is a shared location. Choose which division records the supplier invoice and any payment.{locationId === 'main-warehouse' && ' Stock can still be split between locations below.'}</p>}
     <div className="purchase-lines-head"><h4>Items received</h4><button className="outline-button" type="button" disabled={!products.length} onClick={addLine}>Add item</button></div>

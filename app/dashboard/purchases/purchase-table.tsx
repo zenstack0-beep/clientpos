@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import styles from './purchase-layout.module.css';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 
@@ -47,5 +48,16 @@ export function PurchaseTable({ serverRows, userId, role, filters, includePendin
     window.addEventListener('bw-local-data-updated', refresh);
     return () => { window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refresh); };
   }, [refresh]);
-  return <div className="table-wrap"><table><thead><tr><th>Purchase</th><th>Supplier invoice</th><th>Supplier</th><th>Division</th><th>Total</th><th>Paid</th><th>Balance / status</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><b>{row.status === 'pending-sync' ? row.purchaseNumber : <Link href={`/dashboard/purchases/${row.id}`}>{row.purchaseNumber}</Link>}</b><small>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK') : ''}</small></td><td>{row.supplierInvoiceNumber || '—'}</td><td>{row.supplierName || '—'}</td><td>{row.division || '—'}</td><td>{row.totalAmount}</td><td>{row.paidAmount}</td><td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.dueAmount}</td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-empty">No purchases received yet.</p>}</div>;
+  return <div className="table-wrap"><table>
+    <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Invoice</th><th className={styles.numeric}>Total</th><th className={styles.numeric}>Paid</th><th>Balance / status</th><th>Action</th></tr></thead>
+    <tbody>{rows.map(row => <tr key={row.id}>
+      <td><b>{row.purchaseNumber}</b>{row.status === 'void' && <small className={styles.voided}>VOID</small>}</td>
+      <td className={styles.date}>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK', { timeZone: 'Asia/Colombo' }) : '—'}</td>
+      <td>{row.supplierName || '—'}{row.division && <small>{row.division}</small>}</td><td>{row.supplierInvoiceNumber || '—'}</td>
+      <td className={styles.numeric}>{row.totalAmount === '—' ? '—' : 'LKR ' + row.totalAmount}</td>
+      <td className={styles.numeric}>{row.paidAmount === '—' ? '—' : 'LKR ' + row.paidAmount}</td>
+      <td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.status === 'void' ? 'Voided' : 'LKR ' + row.dueAmount}</td>
+      <td>{row.status !== 'pending-sync' && <Link className="outline-button" href={`/dashboard/purchases/${encodeURIComponent(row.id)}`} aria-label={`View purchase ${row.purchaseNumber}`}>View</Link>}</td>
+    </tr>)}</tbody>
+  </table>{rows.length === 0 && <p className="table-empty">No purchases received yet.</p>}</div>;
 }

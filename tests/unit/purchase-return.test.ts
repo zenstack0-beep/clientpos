@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { availablePurchaseRefundTenders } from '@/modules/purchasing/refund-method';
 import type { ClientSession, Db } from 'mongodb';
 import { ensurePurchaseReturnVarianceAccount } from '@/migrations/0010-purchase-returns';
+import { createPurchaseReturnInTransaction } from '@/modules/purchasing/returns';
 import { purchaseReturnSchema } from '@/lib/validation/purchase-return';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from '@/modules/purchasing/return-math';
 
@@ -22,6 +23,16 @@ describe('purchase return validation and amount allocation', () => {
     expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_advance' }).success).toBe(false);
     expect(purchaseReturnSchema.safeParse({ ...base, refundMethod: 'supplier_credit', cashSessionId: undefined }).success).toBe(true);
     expect(purchaseReturnSchema.safeParse({ ...base, lines: [{ lineIndex: 0, quantity: '1' }, { lineIndex: 0, quantity: '1' }] }).success).toBe(false);
+  });
+
+  it('restricts a void to the owner and an online supplier-credit reversal', async () => {
+    const intent = { ...base, voidPurchase: true, refundMethod: 'supplier_credit', cashSessionId: undefined };
+    const draft = purchaseReturnSchema.parse(intent);
+    expect(purchaseReturnSchema.safeParse({ ...intent, originMode: 'offline' }).success).toBe(false);
+    expect(purchaseReturnSchema.safeParse({ ...intent, refundMethod: 'bank_transfer' }).success).toBe(false);
+    const database = { collection: vi.fn() } as unknown as Db;
+    await expect(createPurchaseReturnInTransaction(database, {} as ClientSession, { id: 'manager', role: 'manager' }, draft)).rejects.toThrow('PURCHASE_VOID_NOT_AUTHORIZED');
+    expect(database.collection).not.toHaveBeenCalled();
   });
 
   it('ignores exhausted and zero-value tenders when choosing the purchase-return payment method', () => {

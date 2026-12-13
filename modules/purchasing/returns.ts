@@ -10,8 +10,8 @@ import { purchaseReturnSchema, type PurchaseReturnDraft } from '@/lib/validation
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from './return-math';
 
 type Actor = { id: string; role: string; deviceId?: string };
-type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: Decimal128; landedUnitCost: Decimal128; totalCost: Decimal128 };
-type PurchaseRecord = { id: string; divisionId: string; locationId: string; supplierId: string; supplierName: string; purchaseNumber: string; items: PurchaseLine[]; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
+type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: Decimal128; landedUnitCost: Decimal128; totalCost: Decimal128; allocations?: Array<{ locationId: string; quantity: string }> };
+type PurchaseRecord = { id: string; divisionId: string; locationId: string; supplierId: string; supplierName: string; purchaseNumber: string; items: PurchaseLine[]; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }>; status?: string; void?: boolean };
 type ReturnLine = { lineIndex: number; quantity: Decimal128; totalCost: Decimal128; stockCost: Decimal128 };
 type LineAggregate = { _id: number; quantity: Decimal128; totalCost: Decimal128 };
 type TenderAggregate = { _id: string; refundAmount: Decimal128; payableApplied: Decimal128 };
@@ -23,6 +23,8 @@ const text = (value: unknown, fallback = '0') => value && typeof value === 'obje
 
 export async function createPurchaseReturnInTransaction(database: Db, session: ClientSession, actor: Actor, draft: PurchaseReturnDraft) {
   if (!hasPermission(actor.role, 'purchases.manage')) throw new Error('PURCHASE_RETURN_NOT_AUTHORIZED');
+  if (draft.voidPurchase && actor.role !== 'owner') throw new Error('PURCHASE_VOID_NOT_AUTHORIZED');
+  if (draft.voidPurchase && (draft.refundMethod !== 'supplier_credit' || draft.originMode !== 'online' || draft.occurredAt)) throw new Error('PURCHASE_VOID_INVALID');
   const returns = database.collection('purchase_returns'), bodyHash = payloadHash(draft);
   const duplicate = await returns.findOne<{ id: string; payloadHash: string; createdByUserId: string; returnNumber: string; refundAmount: Decimal128 }>({ id: draft.returnId }, { session });
   if (duplicate) {
@@ -31,6 +33,15 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
   }
   const purchase = await database.collection<PurchaseRecord>('purchases').findOne({ id: draft.purchaseId, divisionId: draft.divisionId }, { session });
   if (!purchase) throw new Error('PURCHASE_RETURN_SOURCE_UNAVAILABLE');
+  if (purchase.status === 'void' || purchase.void === true) throw new Error('PURCHASE_ALREADY_VOID');
+  if (draft.voidPurchase) {
+    if (await returns.findOne({ purchaseId: purchase.id }, { session, projection: { _id: 1 } })) throw new Error('PURCHASE_VOID_PRIOR_RETURN');
+    if (!purchase.items.length || draft.lines.length !== purchase.items.length ||
+        new Set(draft.lines.map(line => line.lineIndex)).size !== purchase.items.length ||
+        !draft.lines.every(line => purchase.items[line.lineIndex] && decimal(line.quantity).eq(purchase.items[line.lineIndex].quantity.toString()))) {
+      throw new Error('PURCHASE_VOID_INVALID');
+    }
+  }
   let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
   if (draft.refundMethod === 'cash') {
     if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
@@ -67,37 +78,55 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
       previouslyReturnedQuantity: text(previous?.quantity), receivedCost: source.totalCost.toString(),
       previouslyReturnedCost: text(previous?.totalCost)
     });
-    const stockId = `${source.productId}|${purchase.locationId}`;
-    const balances = database.collection<BalanceDocument>('stock_balances');
-    const balance = await balances.findOne({ _id: stockId }, { session });
-    const onHand = decimal(text(balance?.onHand));
-    const reserved = decimal(text(balance?.reserved));
-    const offlineAllocated = decimal(text(balance?.offlineAllocated));
-    if (onHand.minus(reserved).minus(offlineAllocated).lt(requested)) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
-    if (onHand.lte(0)) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
-    const currentValue = decimal(balance?.stockValue ? text(balance.stockValue) : money(onHand.times(text(balance?.weightedAverageCost))).toFixed(2));
-    const inventoryReturn = calculateInventoryReturnCost({ onHandQuantity: onHand.toString(), requestedQuantity: requested.toString(), stockValue: currentValue.toString() });
-    const stockCost = inventoryReturn.stockCost;
-    const nextQuantity = inventoryReturn.remainingQuantity;
-    const nextValue = inventoryReturn.remainingStockValue;
-    if (nextQuantity.isZero() && nextValue.gt('0.01')) throw new Error('PURCHASE_RETURN_STOCK_VALUE_RECONCILIATION_REQUIRED');
-    const nextAverage = nextQuantity.isZero() ? new Decimal(0) : nextValue.div(nextQuantity).toDecimalPlaces(8, Decimal.ROUND_HALF_UP);
-    const stockUpdate = await balances.updateOne({ _id: stockId }, { $set: {
-      productId: source.productId, locationId: purchase.locationId,
-      onHand: Decimal128.fromString(nextQuantity.toFixed(unit.precision)), reserved: Decimal128.fromString(reserved.toString()),
-      offlineAllocated: Decimal128.fromString(offlineAllocated.toString()), weightedAverageCost: Decimal128.fromString(nextAverage.toFixed(8)),
-      stockValue: Decimal128.fromString(money(nextValue).toFixed(2)), revision: Number(balance?.revision || 0) + 1,
-      updatedAt: now
-    } }, { session });
-    if (stockUpdate.matchedCount !== 1) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
-    await database.collection('inventory_movements').insertOne({
-      id: randomUUID(), operationId: draft.returnId, lineId: String(item.lineIndex), productId: source.productId,
-      divisionId: purchase.divisionId, locationId: purchase.locationId, kind: 'purchase-return',
-      quantityDelta: Decimal128.fromString(requested.negated().toFixed(unit.precision)),
-      unitCost: Decimal128.fromString(stockCost.div(requested).toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8)), totalCost: Decimal128.fromString(stockCost.toFixed(2)),
-      sourceType: 'purchase-return', sourceId: draft.returnId, occurredAt, createdAt: now
-    }, { session });
-    savedLines.push({ lineIndex: item.lineIndex, quantity: Decimal128.fromString(requested.toFixed(unit.precision)), totalCost: Decimal128.fromString(returnCost.toFixed(2)), stockCost: Decimal128.fromString(stockCost.toFixed(2)) });
+    const allocations = draft.voidPurchase ? source.allocations ?? [] : [];
+    const assigned = new Set<string>();
+    let atReceiving = requested;
+    const stockLocations = allocations.map(allocation => {
+      if (!['aquarium-shop', 'fish-farm', 'aquarium-service'].includes(allocation.locationId) ||
+          allocation.locationId === purchase.locationId || assigned.has(allocation.locationId)) throw new Error('PURCHASE_VOID_INVALID');
+      const assignedQuantity = quantity(allocation.quantity, unit.precision);
+      if (!assignedQuantity.gt(0)) throw new Error('PURCHASE_VOID_INVALID');
+      assigned.add(allocation.locationId);
+      atReceiving = atReceiving.minus(assignedQuantity);
+      return { locationId: allocation.locationId, divisionId: allocation.locationId, quantity: assignedQuantity };
+    });
+    if (atReceiving.lt(0)) throw new Error('PURCHASE_VOID_INVALID');
+    if (atReceiving.gt(0)) stockLocations.unshift({ locationId: purchase.locationId, divisionId: purchase.divisionId, quantity: atReceiving });
+    let totalStockCost = new Decimal(0);
+    for (const stockLocation of stockLocations) {
+      const stockId = `${source.productId}|${stockLocation.locationId}`;
+      const balances = database.collection<BalanceDocument>('stock_balances');
+      const balance = await balances.findOne({ _id: stockId }, { session });
+      const onHand = decimal(text(balance?.onHand));
+      const reserved = decimal(text(balance?.reserved));
+      const offlineAllocated = decimal(text(balance?.offlineAllocated));
+      if (onHand.minus(reserved).minus(offlineAllocated).lt(stockLocation.quantity)) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
+      if (onHand.lte(0)) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
+      const currentValue = decimal(balance?.stockValue ? text(balance.stockValue) : money(onHand.times(text(balance?.weightedAverageCost))).toFixed(2));
+      const inventoryReturn = calculateInventoryReturnCost({ onHandQuantity: onHand.toString(), requestedQuantity: stockLocation.quantity.toString(), stockValue: currentValue.toString() });
+      const stockCost = inventoryReturn.stockCost;
+      totalStockCost = totalStockCost.plus(stockCost);
+      const nextQuantity = inventoryReturn.remainingQuantity;
+      const nextValue = inventoryReturn.remainingStockValue;
+      if (nextQuantity.isZero() && nextValue.gt('0.01')) throw new Error('PURCHASE_RETURN_STOCK_VALUE_RECONCILIATION_REQUIRED');
+      const nextAverage = nextQuantity.isZero() ? new Decimal(0) : nextValue.div(nextQuantity).toDecimalPlaces(8, Decimal.ROUND_HALF_UP);
+      const stockUpdate = await balances.updateOne({ _id: stockId }, { $set: {
+        productId: source.productId, locationId: stockLocation.locationId,
+        onHand: Decimal128.fromString(nextQuantity.toFixed(unit.precision)), reserved: Decimal128.fromString(reserved.toString()),
+        offlineAllocated: Decimal128.fromString(offlineAllocated.toString()), weightedAverageCost: Decimal128.fromString(nextAverage.toFixed(8)),
+        stockValue: Decimal128.fromString(money(nextValue).toFixed(2)), revision: Number(balance?.revision || 0) + 1,
+        updatedAt: now
+      } }, { session });
+      if (stockUpdate.matchedCount !== 1) throw new Error('PURCHASE_RETURN_STOCK_UNAVAILABLE');
+      await database.collection('inventory_movements').insertOne({
+        id: randomUUID(), operationId: draft.returnId, lineId: draft.voidPurchase ? `${item.lineIndex}:${stockLocation.locationId}` : String(item.lineIndex), productId: source.productId,
+        divisionId: stockLocation.divisionId, locationId: stockLocation.locationId, kind: 'purchase-return',
+        quantityDelta: Decimal128.fromString(stockLocation.quantity.negated().toFixed(unit.precision)),
+        unitCost: Decimal128.fromString(stockCost.div(stockLocation.quantity).toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8)), totalCost: Decimal128.fromString(stockCost.toFixed(2)),
+        sourceType: 'purchase-return', sourceId: draft.returnId, occurredAt, createdAt: now
+      }, { session });
+    }
+    savedLines.push({ lineIndex: item.lineIndex, quantity: Decimal128.fromString(requested.toFixed(unit.precision)), totalCost: Decimal128.fromString(returnCost.toFixed(2)), stockCost: Decimal128.fromString(totalStockCost.toFixed(2)) });
     refundAmount = refundAmount.plus(returnCost);
   }
   refundAmount = money(refundAmount);
@@ -145,7 +174,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     divisionId: purchase.divisionId, locationId: purchase.locationId, supplierId: purchase.supplierId, supplierName: purchase.supplierName,
     refundMethod: draft.refundMethod, refundStatus, refundAmount: Decimal128.fromString(refundAmount.toFixed(2)), payableApplied: Decimal128.fromString(payableApplied.toFixed(2)),
     ...(cashSession ? { cashSessionId: cashSession.id } : {}),
-    supplierAdvance: Decimal128.fromString(supplierAdvance.toFixed(2)), lines: savedLines, reason: draft.reason, notes: draft.notes,
+    supplierAdvance: Decimal128.fromString(supplierAdvance.toFixed(2)), ...(draft.voidPurchase && { voidPurchase: true }), lines: savedLines, reason: draft.reason, notes: draft.notes,
     originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });
   const stockCost = savedLines.reduce((sum, line) => sum.plus(line.stockCost.toString()), new Decimal(0));
@@ -160,7 +189,13 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
     ...(variance.lt(0) ? [{ accountId: 'account-5200', debit: variance.abs().toFixed(2), credit: '0.00', divisionId: purchase.divisionId, memo: 'Purchase return cost variance' }] : [])
   ];
   if (!variance.isZero()) await ensurePurchaseReturnVarianceAccount(database, session, now);
-  await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: purchase.divisionId, occurredAt, description: `Purchase return ${returnNumber} · ${purchase.purchaseNumber}`, lines: journalLines });
+  await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: purchase.divisionId, occurredAt, description: `${draft.voidPurchase ? 'Purchase void' : 'Purchase return'} ${returnNumber} · ${purchase.purchaseNumber}`, lines: journalLines });
+  if (draft.voidPurchase) {
+    const marked = await database.collection('purchases').updateOne({ id: purchase.id, status: { $ne: 'void' }, void: { $ne: true } }, {
+      $set: { status: 'void', voidedAt: now, voidedBy: actor.id, voidReason: draft.reason, voidReturnId: draft.returnId, updatedAt: now }
+    }, { session });
+    if (marked.matchedCount !== 1) throw new Error('PURCHASE_ALREADY_VOID');
+  }
   if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: purchase.divisionId, deviceId: actor.deviceId || '', field: 'cashPurchaseRefunds', amount: refundAmount.toFixed(2) });
   return { returnId: draft.returnId, returnNumber, refundAmount: refundAmount.toFixed(2), duplicate: false };
 }

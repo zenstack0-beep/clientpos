@@ -42,12 +42,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
     const code = (cause as Error).message;
     if (code === 'PURCHASE_RETURN_ID_CONFLICT' || (cause as { code?: number }).code === 11000) return NextResponse.json({ error: 'This return ID conflicts with an existing return.' }, { status: 409 });
     const errors: Record<string, [string, number]> = {
+      PURCHASE_VOID_NOT_AUTHORIZED: ['Only the owner can void a purchase.', 403],
+      PURCHASE_ALREADY_VOID: ['This purchase was already voided.', 409],
+      PURCHASE_VOID_PRIOR_RETURN: ['This purchase already has a return. Use supplier returns to handle the remaining items.', 409],
+      PURCHASE_VOID_INVALID: ['A void must reverse all original lines together as supplier credit.', 400],
       PURCHASE_RETURN_NOT_AUTHORIZED: ['You are not authorized to return purchases.', 403],
       PURCHASE_RETURN_SOURCE_UNAVAILABLE: ['The original purchase is unavailable.', 404],
       PURCHASE_RETURN_LINE_UNAVAILABLE: ['A return line does not exist on the original purchase.', 400],
       PURCHASE_RETURN_QUANTITY_EXCEEDS_RECEIVED: ['The return quantity exceeds the quantity remaining on this purchase line.', 409],
       PURCHASE_RETURN_EXCEEDS_REFUNDABLE_TENDER: ['The cash or bank refund exceeds the original amount paid by that method.', 409],
-      PURCHASE_RETURN_STOCK_UNAVAILABLE: ['Not enough stock at the original receiving location. If the items were moved, transfer them back before recording this supplier return.', 409],
+      PURCHASE_RETURN_STOCK_UNAVAILABLE: [parsed.data.voidPurchase ? 'Not enough stock at one of the original receipt locations. If the items were moved, transfer them back before voiding.' : 'Not enough stock at the original receiving location. If the items were moved, transfer them back before recording this supplier return.', 409],
       PURCHASE_RETURN_STOCK_RECONCILIATION_REQUIRED: ['Inventory value needs reconciliation before this return.', 409],
       PURCHASE_RETURN_STOCK_VALUE_RECONCILIATION_REQUIRED: ['Inventory value needs reconciliation before this return.', 409],
       PURCHASE_RETURN_COST_RECONCILIATION_REQUIRED: ['The original purchase cost snapshot needs review before this return.', 409],
