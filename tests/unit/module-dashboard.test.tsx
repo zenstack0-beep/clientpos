@@ -1,0 +1,62 @@
+import type { Db } from 'mongodb';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ModuleDashboard } from '@/app/dashboard/overview/module-dashboard';
+import { loadOverviewSummary } from '@/modules/dashboard/overview';
+
+vi.mock('@/modules/dashboard/overview', () => ({ loadOverviewSummary: vi.fn() }));
+
+const load = vi.mocked(loadOverviewSummary);
+const findOne = vi.fn();
+const database = { collection: vi.fn(() => ({ findOne })) } as unknown as Db;
+const owner = { id: 'owner-test', name: 'Test Owner', role: 'owner' };
+const tech = { id: 'tech-test', name: 'Test Technician', role: 'service_technician' };
+function fixture(financial = true) {
+  return {
+    range: { from: '2026-12-01', to: '2026-12-13' },
+    operations: {
+      farm: { activeTanks: 2, liveFish: 42, batches: 3, produced: '18', mortalityQuantity: '1' },
+      service: { openJobs: 4, upcomingJobs: 2, overdueJobs: 1 }
+    },
+    financial: financial ? { serviceFinance: { netInvoiced: '12000.00', netPayments: '7500.00', outstanding: '4500.00' } } : null
+  } as Awaited<ReturnType<typeof load>>;
+}
+
+describe('module dashboards', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    findOne.mockResolvedValue(null);
+  });
+
+  it('shows Farm figures only and passes the Farm activity dates to the report', async () => {
+    load.mockResolvedValueOnce(fixture());
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm', from: '2026-12-01', to: '2026-12-13' }));
+    expect(load).toHaveBeenCalledWith(database, owner, { divisionId: 'fish-farm', from: '2026-12-01', to: '2026-12-13', locationId: null });
+    expect(html).toContain('Fish Farm dashboard');
+    expect(html).toContain('>42<');
+    expect(html).not.toContain('Service income');
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('shows Service income, payments, balance and jobs, not Shop or Farm figures', async () => {
+    load.mockResolvedValueOnce(fixture());
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'aquarium-service' }));
+    expect(load).toHaveBeenCalledWith(database, owner, { divisionId: 'aquarium-service', from: null, to: null, locationId: null });
+    for (const value of ['12,000.00', '7,500.00', '4,500.00', 'Open jobs']) expect(html).toContain(value);
+    expect(html).not.toContain('Fish produced');
+  });
+
+  it('keeps Service financial figures out of technician views', async () => {
+    load.mockResolvedValueOnce(fixture(false));
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: tech, divisionId: 'aquarium-service' }));
+    expect(html).toContain('Open jobs');
+    expect(html).not.toContain('Service income');
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('leaves the existing tools available if dashboard data fails', async () => {
+    load.mockRejectedValueOnce(new Error('report unavailable'));
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm' }));
+    expect(html).toContain('You can still use the tools below');
+  });
+});

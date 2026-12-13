@@ -115,6 +115,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
       const selectedTank = activity === 'farm.production' ? tanks.find(tank => tank.id === (record as { tankId: string }).tankId) : undefined;
 
       if (!online) {
+        const updatedAt = Date.parse(now);
         if (activity === 'farm.mortality') {
           const mortality = record as { batchId: string; quantity: string };
           const batch = batchForMortality;
@@ -122,7 +123,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           const updated = { ...batch, remainingQuantity: String(Number(batch.remainingQuantity) - Number(mortality.quantity)), status: Number(batch.remainingQuantity) === Number(mortality.quantity) ? 'depleted' : 'active' };
           const relatedTank = batch.tankId ? tanks.find(tank => tank.id === batch.tankId) : undefined;
           const updatedTank = relatedTank ? { ...relatedTank, currentFishCount: Math.max(0, relatedTank.currentFishCount - Number(mortality.quantity)) } : undefined;
-          const projections = [{ collection: 'fish_batches', id: updated.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt: Date.now(), data: updated }, { collection: 'farm_events', id, divisionId: 'fish-farm', serverRevision: 0, updatedAt: Date.now(), data: record }, ...(updatedTank ? [{ collection: 'farm_tanks', id: updatedTank.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt: Date.now(), data: updatedTank }] : [])];
+          const projections = [{ collection: 'fish_batches', id: updated.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: updated }, { collection: 'farm_events', id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: record }, ...(updatedTank ? [{ collection: 'farm_tanks', id: updatedTank.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: updatedTank }] : [])];
           await commitOfflineOperation({ operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: activity, divisionId: 'fish-farm', payload: { recordId: id, record } }, projections });
           if (updatedTank) setTanks(rows => rows.map(tank => tank.id === updatedTank.id ? updatedTank : tank));
           setBatches(rows => rows.map(row => row.id === updated.id ? updated : row));
@@ -131,7 +132,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           if (!selectedTank || selectedTank.status !== 'active') throw new Error('Choose an active tank loaded on this device.');
           const batch: Batch = { id: production.batchId, batchCode: production.batchCode, species: production.species, tankId: production.tankId, tankLabel: selectedTank.name, producedQuantity: production.quantity, remainingQuantity: production.quantity, costingStatus: 'pending-accounting-policy', status: 'active', occurredAt: now };
           const updatedTank = { ...selectedTank, currentFishCount: selectedTank.currentFishCount + Number(production.quantity) };
-          await commitOfflineOperation({ operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: activity, divisionId: 'fish-farm', payload: { recordId: id, record } }, projections: [{ collection: 'fish_batches', id, divisionId: 'fish-farm', serverRevision: 0, updatedAt: Date.now(), data: batch }, { collection: 'farm_tanks', id: updatedTank.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt: Date.now(), data: updatedTank }] });
+          await commitOfflineOperation({ operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: activity, divisionId: 'fish-farm', payload: { recordId: id, record } }, projections: [{ collection: 'fish_batches', id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: batch }, { collection: 'farm_tanks', id: updatedTank.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: updatedTank }] });
           setBatches(rows => [batch, ...rows]);
           setTanks(rows => rows.map(tank => tank.id === selectedTank.id ? updatedTank : tank));
         }

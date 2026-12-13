@@ -243,7 +243,7 @@ export function OverviewDashboard({
 
   return <section className="bw-overview">
     <header className="bw-overview-heading">
-      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p><h1>Business overview</h1><p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
+      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p><h1>{appliedDivisionId === 'aquarium-shop' ? 'Main shop dashboard' : 'Business overview'}</h1><p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
       <div className="bw-overview-heading-actions">
         <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
         <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
@@ -295,7 +295,7 @@ export function OverviewDashboard({
             </form>}
           </div>
           <div className="bw-overview-kpis">
-            <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Sales and service invoices</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
+            <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>{appliedDivisionId === 'aquarium-shop' ? 'Shop sales' : 'Sales and service invoices'}</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
             {financial.serviceFinance && <Drill href={drillUrl('/dashboard/sales', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
               <span>Aquarium Service income</span><b>{moneyText(financial.serviceFinance.netInvoiced)}</b>
               <small>{textNumber(financial.serviceFinance.count)} invoices in range · net of returns</small>
