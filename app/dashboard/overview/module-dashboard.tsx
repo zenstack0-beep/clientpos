@@ -1,9 +1,9 @@
 import type { Db } from 'mongodb';
+import { DashboardMetricCards, type DashboardMetric } from './dashboard-metric-cards';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 import { loadOverviewSummary, type OverviewUser } from '@/modules/dashboard/overview';
 
 type Module = 'fish-farm' | 'aquarium-service';
-type Metric = { label: string; value: number | string; hint?: string };
 
 export async function ModuleDashboard({ database, user, divisionId, from = null, to = null }: {
   database: Db; user: OverviewUser; divisionId: Module; from?: string | null; to?: string | null;
@@ -19,7 +19,7 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
 
   const { farm, service } = summary.operations;
   const finance = summary.financial?.serviceFinance;
-  const metrics: Metric[] = [];
+  const metrics: DashboardMetric[] = [];
   if (isFarm && farm) {
     metrics.push(
       { label: 'Active tanks and ponds', value: farm.activeTanks, hint: 'Current' },
@@ -49,8 +49,6 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
   if (!metrics.length) return null;
   return <section className="bw-overview-widget" aria-label={heading}>
     <header className="bw-overview-widget-head"><h2>{heading}</h2><small>{summary.range.from} to {summary.range.to}</small></header>
-    <div className="bw-overview-kpis">
-      {metrics.map(({ label, value, hint }) => <div key={label} className="bw-overview-kpi"><span>{label}</span><b>{typeof value === 'number' ? value.toLocaleString('en-LK') : value}</b><small>{hint}</small></div>)}
-    </div>
+    <DashboardMetricCards metrics={metrics}/>
   </section>;
 }

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ChevronLeft, Boxes } from 'lucide-react';
+import { Boxes } from 'lucide-react';
 import Decimal from 'decimal.js';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -7,6 +7,7 @@ import { inventoryHistoryFilter, inventoryHistoryProjection } from '@/modules/in
 
 import { pagination } from '@/lib/pagination';
 import { ListPagination } from '../list-pagination';
+import { DashboardMetricCards } from '../overview/dashboard-metric-cards';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ const divisionScope: Record<string, string[]> = {
   service_technician: ['aquarium-service']
 };
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ locationId?: string; status?: string; divisionId?: string; from?: string; to?: string; page?: string; movementPage?: string }> }) {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ locationId?: string; status?: string; q?: string; divisionId?: string; from?: string; to?: string; page?: string; movementPage?: string }> }) {
   const { user, database } = await requireUser();
   if (!hasPermission(user.role, 'inventory.read')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot view inventory.</p><Link href="/dashboard">Back to overview</Link></section>;
   const scope = divisionScope[user.role] || [];
@@ -35,7 +36,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const movementPaging = pagination(params.movementPage, await movementRecords.countDocuments(movementFilter));
   const [balances, products, config, movementRows] = await Promise.all([
     database.collection('stock_balances').find({ locationId: { $in: locationIds } }, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1, stockValue: 1, revision: 1 } }).toArray(),
-    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, category: 1, unitId: 1, minimumStock: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
+    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, category: 1, unitId: 1, minimumStock: 1, trackStock: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
     movementRecords.find(movementFilter, {
       projection: inventoryHistoryProjection(showCost),
@@ -47,25 +48,38 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     const id = String(balance.productId), entries = balancesByProduct.get(id) || [];
     entries.push(balance); balancesByProduct.set(id, entries);
   }
-  const rows = products.map(product => {
+  const locationNames = new Map(visibleLocations.map(location => [String(location.id), String(location.name)]));
+  const quantityText = (value: Decimal) => value.toFixed(3).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const rows = products.filter(product => product.trackStock === true || balancesByProduct.has(String(product.id))).map(product => {
     const entries = balancesByProduct.get(String(product.id)) || [];
-    const onHand = entries.reduce((sum, row) => sum.plus(String(row.onHand || '0')), new Decimal(0));
-    const reserved = entries.reduce((sum, row) => sum.plus(String(row.reserved || '0')), new Decimal(0));
-    const allocations = entries.reduce((sum, row) => sum.plus(String(row.offlineAllocated || '0')), new Decimal(0));
-    const available = Decimal.max(0, onHand.minus(reserved).minus(allocations));
+    const breakdown = entries.map(entry => {
+      const onHand = new Decimal(String(entry.onHand ?? '0'));
+      const available = Decimal.max(0, onHand.minus(String(entry.reserved ?? '0')).minus(String(entry.offlineAllocated ?? '0')));
+      return { id: String(entry.locationId), name: locationNames.get(String(entry.locationId)) ?? 'Permitted location', onHand, available };
+    }).filter(entry => !entry.onHand.isZero()).sort((a, b) => a.name.localeCompare(b.name));
+    const onHand = breakdown.reduce((sum, row) => sum.plus(row.onHand), new Decimal(0));
+    const available = breakdown.reduce((sum, row) => sum.plus(row.available), new Decimal(0));
     const value = entries.reduce((sum, row) => sum.plus(String(row.stockValue || '0')), new Decimal(0));
     const minimum = new Decimal(String(product.minimumStock || '0'));
     const low = minimum.gt(0) && available.lte(minimum);
-    return { id: String(product.id), name: String(product.name), sku: String(product.sku), category: String(product.category), unit: config?.units.find(unit => unit.id === product.unitId)?.name || String(product.unitId), onHand: onHand.toFixed(3), available: available.toFixed(3), value: value.toFixed(2), low };
+    return { id: String(product.id), name: String(product.name), sku: String(product.sku), category: String(product.category ?? 'Uncategorized'), unit: config?.units.find(unit => unit.id === product.unitId)?.name || String(product.unitId), onHand, available, breakdown, value, low };
   });
   const totalValue = rows.reduce((sum, row) => sum.plus(row.value), new Decimal(0));
   const lowCount = rows.filter(row => row.low).length;
-  const filteredRows = params.status === 'low' ? rows.filter(row => row.low) : params.status === 'out' ? rows.filter(row => new Decimal(row.available).lte(0)) : rows;
+  const query = typeof params.q === 'string' ? params.q.trim().slice(0, 100) : '';
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const status = ['in','low','out'].includes(params.status || '') ? params.status : '';
+  const filteredRows = rows.filter(row => {
+    const searchable = `${row.name} ${row.sku} ${row.category}`.toLowerCase();
+    return words.every(word => searchable.includes(word)) &&
+      (status === 'in' ? row.available.gt(0) : status === 'low' ? row.low : status === 'out' ? row.available.lte(0) : selectedLocation ? !row.onHand.isZero() : true);
+  });
+  const stocked = filteredRows.filter(row => row.onHand.gt(0)).length;
+  const stockedLocations = new Set(filteredRows.flatMap(row => row.breakdown.filter(location => location.onHand.gt(0)).map(location => location.id))).size;
   const paging = pagination(params.page, filteredRows.length);
   const stockPage = filteredRows.slice(paging.offset, paging.offset + paging.pageSize);
   const allLocationLabel = selectedLocation?.name || 'All permitted locations';
   const productNames = new Map(products.map(product => [String(product.id), String(product.name)]));
-  const locationNames = new Map(visibleLocations.map(location => [String(location.id), String(location.name)]));
   const movementHistory = movementRows.map(movement => ({
     id: String(movement.id), kind: String(movement.kind),
     product: productNames.get(String(movement.productId)) || `Product ${String(movement.productId).slice(0, 8)}`,
@@ -74,5 +88,33 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     sourceId: String(movement.sourceId || '').slice(0, 8), occurredAt: movement.occurredAt instanceof Date ? movement.occurredAt : new Date(String(movement.occurredAt)),
     ...(showCost ? { unitCost: String(movement.unitCost || '0'), totalCost: String(movement.totalCost || '0') } : {})
   }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><p className="eyebrow">LOCATION STOCK BALANCES</p><h1>Inventory</h1></div><span className="user-chip">{user.name}</span></header>{hasPermission(user.role, 'inventory.transfer') && <p className="inventory-transfer-link"><Link href="/dashboard/inventory/transfers">Move stock between locations</Link></p>}{hasPermission(user.role, 'inventory.adjust') && <p className="inventory-transfer-link"><Link href="/dashboard/inventory/adjustments">Adjust or count stock</Link></p>}<div className="inventory-summary"><div><span>Location scope</span><b>{allLocationLabel}</b></div><div><span>Low stock items</span><b>{lowCount}</b></div>{showCost && <div><span>Inventory valuation</span><b>LKR {totalValue.toFixed(2)}</b></div>}</div><form className="inventory-filter" method="get">{selectedDivision && <input type="hidden" name="divisionId" value={selectedDivision}/>}{params.from && <input type="hidden" name="from" value={params.from}/>}{params.to && <input type="hidden" name="to" value={params.to}/>}<label>Location<select name="locationId" defaultValue={selectedLocation?.id || ''}><option value="">All permitted locations</option>{visibleLocations.map(location => <option value={String(location.id)} key={String(location.id)}>{String(location.name)}</option>)}</select></label><label>Status<select name="status" defaultValue={params.status || ''}><option value="">All products</option><option value="low">Low stock</option><option value="out">Out of stock</option></select></label><button className="outline-button">Filter</button></form><div className="table-wrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>On hand</th><th>Available</th>{showCost && <th>Value</th>}<th>Status</th></tr></thead><tbody>{stockPage.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.unit}</small></td><td>{row.sku}</td><td>{row.category}</td><td>{row.onHand}</td><td>{row.available}</td>{showCost && <td>LKR {row.value}</td>}<td>{row.low ? <span className="stock-low">Low stock</span> : <span className="stock-ok">In range</span>}</td></tr>)}</tbody></table>{filteredRows.length === 0 && <p className="table-empty">No products match this inventory filter.</p>}</div><ListPagination pathname="/dashboard/inventory" params={params} paging={paging} label="Stock balances"/><section className="movement-history" id="stock-movements"><div className="movement-history-head"><div><p className="eyebrow">CLOUD-CONFIRMED STOCK LEDGER</p><h2>Stock movement history</h2></div><span>{allLocationLabel}</span></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Location</th><th>Type / reference</th><th>Quantity</th>{showCost && <><th>Unit cost</th><th>Total cost</th></>}</tr></thead><tbody>{movementHistory.map(movement => <tr key={movement.id}><td>{Number.isNaN(movement.occurredAt.getTime()) ? 'Unknown' : movement.occurredAt.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td><td>{movement.product}</td><td>{movement.location}</td><td><b>{movement.kind.replaceAll('-', ' ')}</b><small>{movement.source}{movement.sourceId ? ` · ${movement.sourceId}` : ''}</small></td><td className={movement.quantity.startsWith('-') ? 'movement-negative' : 'movement-positive'}>{movement.quantity}</td>{showCost && <><td>LKR {movement.unitCost}</td><td>LKR {movement.totalCost}</td></>}</tr>)}</tbody></table>{movementHistory.length === 0 && <p className="table-empty">No stock movements recorded for these locations.</p>}</div><ListPagination pathname="/dashboard/inventory" params={params} paging={movementPaging} pageKey="movementPage" anchor="stock-movements" label="Stock movements"/></section><p className="inventory-footnote"><Boxes size={14}/> Balances are projections from immutable receipts, issues, transfers, returns, and audited adjustments.</p></section></div>;
+  return <div className="dashboard-shell"><section className="dashboard-main dashboard-main-wide inventory-compact-page">
+    <h1 className="bw-pos-sr-only">Inventory</h1>
+    <section className="inventory-stock-workspace" data-inventory-layout="toolbar-v2" aria-label="Inventory stock">
+      <form className="inventory-filter" method="get">
+        {selectedDivision && <input type="hidden" name="divisionId" value={selectedDivision}/>}
+        {params.from && <input type="hidden" name="from" value={params.from}/>}
+        {params.to && <input type="hidden" name="to" value={params.to}/>}
+        <div className="inventory-filter-fields"><label>Search stock<input type="search" name="q" defaultValue={query} placeholder="Item name, SKU or category" maxLength={100}/></label>
+        <label>Location<select name="locationId" defaultValue={selectedLocation?.id || ''}><option value="">All permitted locations</option>{visibleLocations.map(location => <option value={String(location.id)} key={String(location.id)}>{String(location.name)}</option>)}</select></label>
+        <label>Status<select name="status" defaultValue={status || ''}><option value="">All stock items</option><option value="in">Available</option><option value="low">Low stock</option><option value="out">None available</option></select></label></div>
+        <div className="inventory-filter-actions"><button className="outline-button" type="submit">Filter stock</button><Link className="outline-button" href={selectedDivision ? `/dashboard/inventory?divisionId=${encodeURIComponent(selectedDivision)}` : '/dashboard/inventory'}>Clear filters</Link></div>
+      </form>
+      <DashboardMetricCards label="Stock summary" metrics={[
+        { label: 'Items with stock', value: stocked, hint: 'Matching items' },
+        { label: 'Locations with stock', value: stockedLocations, hint: 'For matching items' },
+        { label: 'Low stock items', value: lowCount, hint: 'In selected location scope' },
+        ...(showCost ? [{ label: 'Inventory value', value: `LKR ${totalValue.toFixed(2)}`, hint: 'In selected location scope' }] : [])
+      ]}/>
+      {(hasPermission(user.role, 'inventory.transfer') || hasPermission(user.role, 'inventory.adjust')) && <div className="inventory-compact-actions" role="group" aria-label="Stock actions">
+        {hasPermission(user.role, 'inventory.transfer') && <Link className="outline-button" href="/dashboard/inventory/transfers">Move stock between locations</Link>}
+        {hasPermission(user.role, 'inventory.adjust') && <Link className="outline-button" href="/dashboard/inventory/adjustments">Adjust or count stock</Link>}
+      </div>}
+      <div className="table-wrap inventory-stock-table" tabIndex={0} role="region" aria-label="Scrollable stock table"><table aria-label="Stock by location"><thead><tr><th>Product</th><th>SKU</th><th>Stock locations</th><th>On hand</th><th>Available</th>{showCost && <th>Value</th>}<th>Status</th></tr></thead>
+        <tbody>{stockPage.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.category} · {row.unit}</small></td><td>{row.sku}</td><td>
+          {row.breakdown.length ? <ul className="inventory-location-list">{row.breakdown.map(place => <li key={place.id}><b>{place.name}</b><small>{quantityText(place.onHand)} on hand · {quantityText(place.available)} available</small></li>)}</ul> : <span>No stock in this view</span>}
+        </td><td>{quantityText(row.onHand)}</td><td>{quantityText(row.available)}</td>{showCost && <td>LKR {row.value.toFixed(2)}</td>}<td>{row.available.lte(0) ? <span className="stock-low">None available</span> : row.low ? <span className="stock-low">Low stock</span> : <span className="stock-ok">Available</span>}</td></tr>)}</tbody>
+      </table>{filteredRows.length === 0 && <p className="table-empty">No items match these filters.</p>}</div>
+      <ListPagination pathname="/dashboard/inventory" params={params} paging={paging} label="Stock balances"/>
+    </section><section className="movement-history" id="stock-movements"><div className="movement-history-head"><div><p className="eyebrow">CLOUD-CONFIRMED STOCK LEDGER</p><h2>Stock movement history</h2></div><span>{allLocationLabel}</span></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Location</th><th>Type / reference</th><th>Quantity</th>{showCost && <><th>Unit cost</th><th>Total cost</th></>}</tr></thead><tbody>{movementHistory.map(movement => <tr key={movement.id}><td>{Number.isNaN(movement.occurredAt.getTime()) ? 'Unknown' : movement.occurredAt.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td><td>{movement.product}</td><td>{movement.location}</td><td><b>{movement.kind.replaceAll('-', ' ')}</b><small>{movement.source}{movement.sourceId ? ` · ${movement.sourceId}` : ''}</small></td><td className={movement.quantity.startsWith('-') ? 'movement-negative' : 'movement-positive'}>{movement.quantity}</td>{showCost && <><td>LKR {movement.unitCost}</td><td>LKR {movement.totalCost}</td></>}</tr>)}</tbody></table>{movementHistory.length === 0 && <p className="table-empty">No stock movements recorded for these locations.</p>}</div><ListPagination pathname="/dashboard/inventory" params={params} paging={movementPaging} pageKey="movementPage" anchor="stock-movements" label="Stock movements"/></section><p className="inventory-footnote"><Boxes size={14}/> Balances are projections from immutable receipts, issues, transfers, returns, and audited adjustments.</p></section></div>;
 }

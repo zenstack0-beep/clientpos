@@ -118,3 +118,45 @@
   .erp-app-shell .pos-layout .bw-pos-qty-controls > .bw-pos-item-qty,
   .erp-app-shell .pos-layout .bw-pos-compact-discount > :is(input,select) { min-height: 34px; height: 34px; font-size: 1rem; }
 }
+
+/* Read-only inventory locator: keep multiple location balances easy to scan. */
+.inventory-location-list { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.inventory-location-list li { border-inline-start: 2px solid var(--erp-line, #e0e8e8); padding-inline-start: 8px; }
+.inventory-location-list li small { display: block; white-space: nowrap; }
+.inventory-filter input[type="search"] { min-width: min(220px, 100%); }
+
+/* Keep filters and stock actions in separate rows at every container width. */
+.inventory-stock-workspace { display: grid; gap: 14px; min-width: 0; }
+.inventory-stock-workspace > * { min-width: 0; max-width: 100%; margin: 0; }
+.inventory-compact-page .inventory-filter {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0;
+  padding: 10px; border: 1px solid var(--erp-line); border-radius: var(--workspace-radius, 10px); background: var(--erp-panel);
+}
+.inventory-filter-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px 12px; align-items: end;
+}
+.inventory-compact-page .inventory-filter label,
+.inventory-compact-page .inventory-filter :is(input,select) { min-width: 0; width: 100%; box-sizing: border-box; }
+.inventory-compact-page .inventory-filter-fields :is(input,select) { min-height: 42px; height: 42px; }
+.inventory-filter-actions,
+.inventory-compact-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.inventory-filter-actions { justify-content: flex-end; border-top: 1px solid var(--erp-line); padding-top: 9px; }
+.inventory-compact-actions { justify-content: center; padding: 4px 0; position: static; }
+.inventory-compact-page :is(.inventory-compact-actions,.inventory-filter-actions) > .outline-button {
+  display: inline-flex; position: static; align-items: center; justify-content: center;
+  flex: 0 1 auto; box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0;
+  min-height: 42px; height: auto; padding: 7px 12px; text-align: center; white-space: normal; line-height: 1.25; overflow-wrap: anywhere;
+}
+.inventory-compact-page .bw-overview-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); align-items: stretch;
+}
+.inventory-stock-table { overflow-x: auto; overscroll-behavior-x: contain; }
+.inventory-stock-table > table { min-width: 600px; }
+@media (max-width: 500px) {
+  .inventory-stock-workspace { gap: 11px; }
+  .inventory-filter-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .inventory-filter-fields > label:first-child { grid-column: 1 / -1; }
+  .inventory-compact-page .bw-overview-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .inventory-compact-page .inventory-filter-actions > .outline-button { flex: 1 1 0; }
+  .inventory-compact-page .inventory-compact-actions > .outline-button { flex: 1 1 100%; }
+}
