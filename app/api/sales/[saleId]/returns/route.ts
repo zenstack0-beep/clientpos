@@ -48,6 +48,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
       CASH_SESSION_UNAVAILABLE: ['The cash session is closed, belongs to another cashier, or is for another division.', 409],
       CASH_SESSION_DEVICE_MISMATCH: ['This cash session is assigned to another browser. Use the browser that opened the session.', 409],
       CASH_REFUND_REQUIRES_ONLINE: ['Cash refunds must be posted while connected so the refund and drawer update together.', 409],
+      RETURN_SALE_REVERSED: ['This invoice was voided or adjusted and cannot be returned.', 409],
       RETURN_SALE_UNAVAILABLE: ['The original sale is unavailable.', 404],
       RETURN_LINE_UNAVAILABLE: ['A return line does not exist on the original invoice.', 400],
       RETURN_QUANTITY_EXCEEDS_SOLD: ['The return quantity exceeds the quantity remaining on this invoice line.', 409],

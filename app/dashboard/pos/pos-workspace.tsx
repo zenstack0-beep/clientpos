@@ -13,6 +13,7 @@ import { posPriceTier, resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { money, quantity } from '@/lib/financial/decimal';
 import { amountForPosDiscount, allocateMarginSafeBillDiscount, noPosDiscount, POS_MARGIN_ERROR, posMarginHeadroom, validatePosDiscountLimit, type DiscountInput } from '@/modules/shop/pos-discounts';
+import type { AdjustmentSeed } from '@/modules/shop/sale-adjustment-draft';
 import { settlePosTender } from '@/modules/shop/pos-tender';
 import { CounterResume, COUNTER_BROWSER_CHECK } from '@/app/dashboard/cash-registers/counter-resume';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
@@ -22,7 +23,7 @@ type Customer = { id: string; phone?: string; name: string; companyName: string;
 type CartLine = { productId: string; quantity: string; discount: DiscountInput };
 type PricedCartLine = CartLine & { product: Product; price: string | null; amount: Decimal; knownCost: Decimal | null; itemDiscount: Decimal; invalid: string };
 type PaymentLine = { method: 'cash' | 'card' | 'bank_transfer' | 'customer_advance'; amount: string };
-type Props = { products: Product[]; customers: Customer[]; units?: Array<{ id: string; name: string; precision?: number }>; role: string; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean; discountLimit?: number };
+type Props = { products: Product[]; customers: Customer[]; units?: Array<{ id: string; name: string; precision?: number }>; role: string; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean; discountLimit?: number; adjustment?: AdjustmentSeed };
 
 const paymentNames = { cash: 'Cash', card: 'Card terminal', bank_transfer: 'Bank transfer', customer_advance: 'Customer advance' };
 const displayMoney = (value: Decimal) => `LKR ${value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)}`;
@@ -41,14 +42,16 @@ function DiscountControl({ label, selection, update, scope }: { label: string; s
   </div>;
 }
 
-export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit, discountLimit = 100 }: Props) {
+export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit, discountLimit = 100, adjustment }: Props) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null), customerRef = useRef<HTMLInputElement>(null), checkoutRef = useRef<HTMLFormElement>(null);
   const [products, setProducts] = useState(serverProducts), [customers, setCustomers] = useState(serverCustomers);
-  const [search, setSearch] = useState(''), [category, setCategory] = useState(''), [customerId, setCustomerId] = useState('');
-  const [cart, setCart] = useState<CartLine[]>([]), [discount, setDiscount] = useState<DiscountInput>(noPosDiscount);
-  const [payments, setPayments] = useState<PaymentLine[]>([{ method: cashSession ? 'cash' : 'bank_transfer', amount: '0.00' }]);
+  const [search, setSearch] = useState(''), [category, setCategory] = useState(''), [customerId, setCustomerId] = useState(adjustment?.customerId || '');
+  const [cart, setCart] = useState<CartLine[]>(adjustment?.items || []), [discount, setDiscount] = useState<DiscountInput>(noPosDiscount);
+  const [payments, setPayments] = useState<PaymentLine[]>(adjustment?.payments.length ? adjustment.payments : [{ method: cashSession ? 'cash' : 'bank_transfer', amount: '0.00' }]);
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [adjustmentReason, setAdjustmentReason] = useState('');
+  const adjustmentAttempt = useRef<{ fingerprint: string; saleId: string; reversalId: string } | null>(null);
   const [postedInvoiceId, setPostedInvoiceId] = useState<string>();
   const [customerPhone, setCustomerPhone] = useState(''), [registering, setRegistering] = useState(false), [customerMessage, setCustomerMessage] = useState('');
   const [newName, setNewName] = useState(''), [newType, setNewType] = useState<'retail' | 'wholesale'>('retail'), [customerBusy, setCustomerBusy] = useState(false), [customerError, setCustomerError] = useState('');
@@ -169,6 +172,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const due = total.minus(tender?.paid ?? total);
 
   useEffect(() => {
+    if (adjustment) return; // Reissues must use the live catalogue, not cached/offline edits.
     let active = true;
     const hydrateLocalCatalogue = async () => {
       try {
@@ -228,7 +232,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     void hydrateLocalCatalogue();
     window.addEventListener('bw-local-data-updated', hydrateLocalCatalogue);
     return () => { active = false; window.removeEventListener('bw-local-data-updated', hydrateLocalCatalogue); };
-  }, [serverProducts, serverCustomers, units, userId, role, canDiscount]);
+  }, [serverProducts, serverCustomers, units, userId, role, canDiscount, adjustment]);
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -292,22 +296,42 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (lookingUpCustomer || customerBusy) return;
+    if (busy || lookingUpCustomer || customerBusy) return;
     setBusy(true); setError(''); setNotice(''); setPostedInvoiceId(undefined);
     try {
       if (!cart.length || lineItems.length !== cart.length) throw new Error('Add active products to the bill.');
       if (discountError) throw new Error(discountError);
       if (tenderError) throw new Error(tenderError);
       if (payments.some(payment => payment.method === 'cash' && safeDecimal(payment.amount).gt(0)) && !cashSession) throw new Error('Open a cash register session before accepting cash.');
-      const saleId = crypto.randomUUID();
-      const sale = {
-        saleId, ...(cashSession ? { cashSessionId: cashSession.id } : {}), divisionId: 'aquarium-shop', locationId: 'aquarium-shop', customerId: customerId || undefined,
+      const saleDraft = { ...(cashSession && (!adjustment || adjustment.hadCash || positivePayments.some(payment => payment.method === 'cash')) ? { cashSessionId: cashSession.id } : {}), divisionId: 'aquarium-shop', locationId: 'aquarium-shop', customerId: customerId || undefined,
         items: lineItems.map(line => ({ productId: line.productId, quantity: line.quantity, ...(canDiscount && safeDecimal(line.discount.value).gt(0) ? { discount: discountPayload(line.discount) } : {}) })),
         ...(canDiscount && safeDecimal(discount.value).gt(0) ? { invoiceDiscountSelection: discountPayload(discount) } : {}),
         payments: positivePayments,
-        originMode: navigator.onLine ? 'online' : 'offline', notes: ''
+        originMode: navigator.onLine ? 'online' : 'offline', notes: adjustment?.notes || ''
       };
 
+      if (adjustment) {
+        if (!navigator.onLine) throw new Error('Reconnect before adjusting a posted bill. Adjustments are never queued offline.');
+        const reason = adjustmentReason.trim();
+        if (reason.length < 3) throw new Error('Enter a reason for the adjustment.');
+        const expectedTotal = total.toFixed(2);
+        const fingerprint = JSON.stringify({ saleDraft, reason, expectedTotal });
+        const previous = adjustmentAttempt.current;
+        const attempt = previous?.fingerprint === fingerprint ? previous : { fingerprint, saleId: crypto.randomUUID(), reversalId: crypto.randomUUID() };
+        adjustmentAttempt.current = attempt;
+        let response: Response;
+        try {
+          response = await fetch(`/api/sales/${adjustment.id}/adjust`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(saleDraft.cashSessionId ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify({ reason, expectedTotal, reversalId: attempt.reversalId, sale: { ...saleDraft, saleId: attempt.saleId } }) });
+        } catch { throw new Error('Could not confirm the adjustment. Retry without changing the form or check Sales & Returns.'); }
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.sale?.saleId) throw new Error(result?.error || 'Could not confirm the adjustment. Retry without changing the form.');
+        router.push(`/dashboard/sales/${result.sale.saleId}?${new URLSearchParams({ returnTo: adjustment.returnTo })}`);
+        router.refresh();
+        return;
+      }
+
+      const saleId = crypto.randomUUID();
+      const sale = { ...saleDraft, saleId };
       if (!navigator.onLine) { await saveOffline(sale); return; }
       let response: Response;
       try {
@@ -364,7 +388,8 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     </section>
     <section className="pos-checkout" aria-labelledby="pos-bill-heading">
       <div className="bw-pos-bill-head">
-      <div className="pos-section-head"><div><h2 id="pos-bill-heading">Current Bill</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
+      <div className="pos-section-head"><div><h2 id="pos-bill-heading">{adjustment ? 'Adjust bill' : 'Current Bill'}</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
+      {adjustment && <p className="pos-hint"><strong>{adjustment.invoiceNumber}</strong> · Online only. A new invoice replaces the original only after saving succeeds. Current catalogue prices apply; saved discounts are carried into item lines. <Link href={`/dashboard/sales/${adjustment.id}?${new URLSearchParams({ returnTo: adjustment.returnTo })}`}>Cancel adjustment</Link></p>}
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
       {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       </div>
@@ -402,10 +427,11 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         {tenderError ? <p className="form-error" role="alert">{tenderError}</p> : <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : tender?.change ?? new Decimal(0))}</b></div>}
         {due.gt(0) && (!customerId || !canCredit) && <p className="pos-hint">A customer and credit permission are required to leave a balance.</p>}
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
+        {adjustment && <label>Reason for adjustment<input required minLength={3} maxLength={240} value={adjustmentReason} onChange={event => setAdjustmentReason(event.target.value)}/></label>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
         {postedInvoiceId && <Link className="outline-button" href={`/dashboard/sales/${postedInvoiceId}`}>View / print bill</Link>}
         </div>
-        <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
+        <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving…' : adjustment ? 'Save adjustment' : 'Complete sale'}</button>
       </form>
     </section>
   </div>;

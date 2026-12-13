@@ -10,6 +10,8 @@ type LedgerDocument = {
   receiptNumber?: string;
   totalAmount?: { toString(): string } | string;
   paidAmount?: { toString(): string } | string;
+  dueAmount?: { toString(): string } | string;
+  reversal?: { reversalId: string; kind: 'void' | 'adjust'; occurredAt: Date };
   amount?: { toString(): string } | string;
   balance?: { toString(): string } | string;
   advance?: { toString(): string } | string;
@@ -58,13 +60,20 @@ function appendLaterPayment(entries: AccountActivityInput[], row: LedgerDocument
 
 export async function readCustomerStatement(database: Db, customerId: string) {
   const [sales, receipts, credits, summary] = await Promise.all([
-    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, reversal: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('customer_payments').find({ customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('sale_returns').find({ customerId, refundMethod: 'customer_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, refundMethod: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('customer_balances').findOne({ customerId }, { projection: { _id: 0, balance: 1, advance: 1 } })
   ]);
   const entries: AccountActivityInput[] = [];
-  sales.forEach(sale => appendInvoiceActivities(entries, sale, 'sale'));
+  sales.forEach(sale => {
+    appendInvoiceActivities(entries, sale, 'sale');
+    if (sale.reversal && decimal(value(sale.dueAmount)).gt(0)) entries.push({
+      id: sale.reversal.reversalId, occurredAt: sale.reversal.occurredAt, createdAt: sale.reversal.occurredAt,
+      reference: sale.invoiceNumber || sale.id, description: sale.reversal.kind === 'adjust' ? 'Invoice reversed for replacement' : 'Invoice voided',
+      direction: 'decrease', amount: value(sale.dueAmount)
+    });
+  });
   receipts.forEach(receipt => appendLaterPayment(entries, receipt, 'customer'));
   credits.forEach(credit => entries.push({ id: credit.id, occurredAt: timestamp(credit.occurredAt), createdAt: timestamp(credit.createdAt), reference: credit.returnNumber || credit.id, description: 'Sales return credit', direction: 'decrease', amount: value(credit.refundAmount) }));
   const currentReceivable = value(summary?.balance), currentAdvance = value(summary?.advance);

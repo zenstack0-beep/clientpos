@@ -65,7 +65,7 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
   add({ collection: 'suppliers', permission: 'suppliers.manage', filter: { active: true }, project: document => selected(document, ['id', 'name', 'companyName', 'phone', 'email', 'address', 'active', 'createdAt', 'updatedAt']) });
   add({ collection: 'sales', permission: 'sales.read.own', filter: hasPermission(reader.role, 'sales.read.all') ? {} : { createdByUserId: reader.id }, project: (document, actor) => {
     if (!hasPermission(actor.role, 'sales.read.all') && document.createdByUserId !== actor.id) return null;
-    return selected(document, ['id', 'invoiceNumber', 'divisionId', 'locationId', 'customerName', 'totalAmount', 'paidAmount', 'dueAmount', 'createdByUserId', 'occurredAt', 'createdAt', 'status', 'revision']);
+    return selected(document, ['id', 'invoiceNumber', 'divisionId', 'locationId', 'customerName', 'totalAmount', 'paidAmount', 'dueAmount', 'createdByUserId', 'occurredAt', 'createdAt', 'updatedAt', 'status', 'void', 'reversal', 'revision']);
   } });
   add({ collection: 'purchases', permission: 'purchases.manage', project: document => selected(document, ['id', 'purchaseNumber', 'supplierInvoiceNumber', 'supplierName', 'divisionId', 'locationId', 'totalAmount', 'paidAmount', 'dueAmount', 'occurredAt', 'createdAt', 'status', 'revision']) });
   add({ collection: 'purchase_returns', permission: 'purchases.manage', project: document => selected(document, ['id', 'purchaseId', 'returnNumber', 'divisionId', 'locationId', 'supplierId', 'supplierName', 'refundMethod', 'refundStatus', 'refundAmount', 'occurredAt', 'createdAt', 'status', 'revision']) });

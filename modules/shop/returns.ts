@@ -12,7 +12,7 @@ import { calculateReturnAmounts } from './return-math';
 type Actor = { id: string; role: string; deviceId?: string };
 type SaleLine = { productId: string; name: string; quantity: Decimal128; netAmount: Decimal128; stockUnitCost: Decimal128; costOfGoodsSold: Decimal128; unitId?: string; trackStock?: boolean };
 type ReturnLine = { lineIndex: number; restock?: boolean; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
-type SaleRecord = { id: string; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
+type SaleRecord = { id: string; void?: boolean; status?: string; reversal?: unknown; returnOperationVersion?: number; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
 type ReturnLineAggregate = { _id: number; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type ReturnTenderAggregate = { _id: string; refundAmount: Decimal128; receivableApplied: Decimal128 };
 
@@ -31,6 +31,12 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   }
   const sale = await database.collection<SaleRecord>('sales').findOne({ id: draft.saleId, divisionId: draft.divisionId }, { session });
   if (!sale) throw new Error('RETURN_SALE_UNAVAILABLE');
+  // Serialize returns with full invoice reversals, including credit/non-stock returns.
+  const guarded = await database.collection<SaleRecord>('sales').updateOne(
+    { id: sale.id, divisionId: sale.divisionId, reversal: { $exists: false }, void: { $ne: true }, status: { $ne: 'void' } },
+    { $inc: { returnOperationVersion: 1 } }, { session }
+  );
+  if (guarded.matchedCount !== 1) throw new Error('RETURN_SALE_REVERSED');
   let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
   if (draft.refundMethod === 'cash') {
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');

@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Edit3, Undo2 } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { PrintButton } from '../print-button';
 import Decimal from 'decimal.js';
+import { VoidSaleForm } from './void-sale-form';
+import { revisionUnavailable, type SaleRevisionSnapshot } from '@/modules/shop/sale-adjustment-draft';
 import { SaleReturnForm } from './return-form';
 import { overviewDivisionScope } from '@/modules/dashboard/overview';
 import { invoicePaymentLabel } from '@/modules/shop/invoice-math';
@@ -16,7 +18,7 @@ import styles from './bill-document.module.css';
 export const dynamic = 'force-dynamic';
 
 type SaleDocument = {
-  status?: string; void?: boolean;
+  status?: string; void?: boolean; cashSessionId?: string | null; reversal?: { kind: 'void' | 'adjust'; replacementSaleId?: string }; replacesSaleId?: string;
   id: string; invoiceNumber: string; divisionId: string; locationId: string; customerName: string; customerId?: string | null; items: Array<Record<string, unknown>>;
   subtotalAmount: { toString(): string }; discountAmount: { toString(): string }; totalAmount: { toString(): string };
   paidAmount: { toString(): string }; dueAmount: { toString(): string }; payments: Array<{ method: string; amount: { toString(): string }; status: string }>;
@@ -38,7 +40,8 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
   const listPath = service ? '/dashboard/service/invoices' : '/dashboard/sales';
   const fromHistory = typeof query.returnTo === 'string' && (query.returnTo === listPath || query.returnTo.startsWith(listPath + '?')) ? query.returnTo : listPath;
   const returnHref = '/dashboard/sales/' + encodeURIComponent(saleId) + '?' + new URLSearchParams({ return: '1', returnTo: fromHistory }).toString() + '#return-items';
-  const canReturn = hasPermission(user.role, 'sales.refund') && sale.status !== 'void' && sale.void !== true;
+  const reversed = Boolean(sale.reversal || sale.status === 'void' || sale.void);
+  const canReturn = hasPermission(user.role, 'sales.refund') && !reversed;
   const business = await database.collection<{ _id: string; name?: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { name: 1, settings: 1 } });
   const settings = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
   const [returns, allocations, catalog, cashSession] = await Promise.all([
@@ -48,7 +51,7 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
     hasPermission(user.role, 'sales.create') ? database.collection<{ id: string; divisionId: string; registerName: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: sale.divisionId, status: 'open' }, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1 } }) : Promise.resolve(null)
   ]);
   const allocated = allocations.reduce((sum, row) => sum.plus(row.amount.toString()), new Decimal(0));
-  const outstanding = Decimal.max(0, new Decimal(sale.dueAmount.toString()).minus(allocated)).toFixed(2);
+  const outstanding = reversed ? '0.00' : Decimal.max(0, new Decimal(sale.dueAmount.toString()).minus(allocated)).toFixed(2);
   const receiptIds = [...new Set(allocations.flatMap(row => row.paymentId ? [row.paymentId] : []))];
   const laterPayments = receiptIds.length ? await database.collection<{ id: string; receiptNumber?: string; method: string; status: string }>('customer_payments')
     .find({ id: { $in: receiptIds }, customerId: sale.customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, method: 1, status: 1 } }).toArray() : [];
@@ -81,19 +84,27 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
     discountAmount: String(item.discountAmount), netAmount: String(item.netAmount)
   }));
   const format = resolveBillFormat(settings.invoiceType);
-  const status = invoicePaymentLabel(outstanding, hasUnverifiedPayment);
+  const status = reversed ? sale.reversal?.kind === 'adjust' ? 'ADJUSTED' : 'VOID' : invoicePaymentLabel(outstanding, hasUnverifiedPayment);
+  const hadCash = sale.payments.some(row => row.method === 'cash');
+  const revisionReason = !service && canReturn ? revisionUnavailable({ ...sale, items: sale.items as SaleRevisionSnapshot['items'] }, returns.length > 0, allocations.length > 0)
+    || (hadCash && (!cashSession || cashSession.id !== sale.cashSessionId) ? 'The original cash drawer must still be open in your account to adjust or void this sale.' : '') : '';
+  const showRevision = !service && canReturn && !revisionReason;
+  const adjustHref = '/dashboard/pos?' + new URLSearchParams({ adjust: sale.id, returnTo: fromHistory }).toString();
   const titleCase = (value: string) => value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
   return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page">
     <div className={`${styles.toolbar} no-print`}>
       <Link className="page-back-link" href={fromHistory}><ChevronLeft size={15}/> {service ? "Service invoices" : "Sales & Returns"}</Link>
       <strong>Invoice {sale.invoiceNumber}</strong>
     </div>
-    {hasUnverifiedPayment && <p className={`${styles.staffNote} no-print`}>Staff only: payment verification pending.</p>}
+    {reversed && <p className={`${styles.staffNote} no-print`}><strong>{status}.</strong> Original invoice retained for reference.
+      {sale.reversal?.replacementSaleId && <> <Link className="table-link" href={`/dashboard/sales/${sale.reversal.replacementSaleId}`}>Open replacement invoice</Link></>}</p>}
+    {sale.replacesSaleId && <p className={`${styles.staffNote} no-print`}><Link className="table-link" href={`/dashboard/sales/${sale.replacesSaleId}`}>View original invoice</Link></p>}
+    {!reversed && hasUnverifiedPayment && <p className={`${styles.staffNote} no-print`}>Staff only: payment verification pending.</p>}
     <BillDocument format={format} businessName={business?.name || 'Blue Water Aquarium'} settings={settings}
       division={service ? 'Aquarium service' : 'Aquarium shop'} invoiceNumber={sale.invoiceNumber}
       date={new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}
       customer={sale.customerName} site={sale.serviceSite || sale.locationId.replaceAll('-', ' ')} jobNumber={sale.serviceJobNumber}
-      status={status} paymentUnverified={hasUnverifiedPayment} items={items} subtotal={sale.subtotalAmount.toString()}
+      status={status} paymentUnverified={!reversed && hasUnverifiedPayment} items={items} subtotal={sale.subtotalAmount.toString()}
       invoiceDiscount={sale.discountAmount.toString()} total={sale.totalAmount.toString()} paidAtIssue={sale.paidAmount.toString()}
       outstanding={outstanding} notes={sale.notes}
       payments={[...sale.payments.map((row, index) => ({ id: `sale-${index}`, label: titleCase(row.method), status: row.status, amount: row.amount.toString() })),
@@ -101,9 +112,12 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
       returns={returns.map(row => ({ id: String(row.id), label: `${String(row.returnNumber)} · ${titleCase(String(row.refundMethod))}`, status: String(row.refundStatus), amount: String(row.refundAmount) }))}/>
     <div className={`${styles.invoiceActions} no-print`} aria-label="Invoice actions">
       <Link className="outline-button" href={fromHistory}>Close</Link>
-      {showReturn && <Link className="outline-button" href={returnHref}>Return items</Link>}
+      {showRevision && <Link className="outline-button" href={adjustHref} prefetch={false}><Edit3 size={15} aria-hidden="true"/> Adjust bill</Link>}
+      {showRevision && <VoidSaleForm saleId={sale.id} invoiceNumber={sale.invoiceNumber} userId={user.id} hadCash={hadCash} cashSessionId={hadCash ? cashSession?.id : undefined}/>}
+      {showReturn && <Link className="outline-button" href={returnHref}><Undo2 size={15} aria-hidden="true"/> Return items</Link>}
       <PrintButton label="Reprint"/>
     </div>
+    {revisionReason && <p className={`${styles.staffNote} no-print`}>Adjust / Void unavailable: {revisionReason}</p>}
     {showReturn && <div className={`${styles.invoiceReturn} no-print`}><SaleReturnForm key={query.return === '1' ? 'open' : 'closed'} initiallyOpen={query.return === '1'} saleId={sale.id} divisionId={sale.divisionId}
       customerId={typeof sale.customerId === 'string' ? sale.customerId : undefined} userId={user.id} lines={returnLines} tenders={tenders} cashSession={safeCashSession}/></div>}
   </section></div>;

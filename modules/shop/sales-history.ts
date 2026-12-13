@@ -10,7 +10,7 @@ export type SalesHistoryDivision = 'aquarium-shop' | 'aquarium-service';
 
 type HistoryUser = { id: string; role: string; name: string };
 export const historySort = { createdAt: -1, _id: -1 } as const;
-export const historyProjection = { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, occurredAt: 1, serviceJobNumber: 1, createdByUserId: 1, payments: 1, status: 1, void: 1 };
+export const historyProjection = { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, occurredAt: 1, serviceJobNumber: 1, createdByUserId: 1, payments: 1, status: 1, void: 1, reversal: 1 };
 
 const text = (value: unknown, maximum = 100) => typeof value === 'string' ? value.trim().slice(0, maximum) : '';
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -54,15 +54,15 @@ export async function hydrateSalesHistory(database: Db, user: HistoryUser, sales
   const hasReturn = new Set(returns.map(row => row.saleId));
   return sales.map(sale => {
     const id = String(sale.id), voided = sale.status === 'void' || sale.void === true;
-    const balance = Decimal.max(0, decimal(String(sale.dueAmount ?? '0')).minus(allocatedBySale.get(id) || 0));
-    const status = voided ? 'Void' : balance.gt(0) ? 'Balance due' : 'Completed';
+    const balance = voided ? new Decimal(0) : Decimal.max(0, decimal(String(sale.dueAmount ?? '0')).minus(allocatedBySale.get(id) || 0));
+    const status = voided ? sale.reversal?.kind === 'adjust' ? 'Adjusted' : 'Void' : balance.gt(0) ? 'Balance due' : 'Completed';
     return {
       id, invoiceNumber: String(sale.invoiceNumber), customerName: String(sale.customerName || 'Walk-in'),
       date: sale.occurredAt ? new Date(String(sale.occurredAt)).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : '',
       cashier: sale.createdByUserId === user.id ? user.name : cashiersById.get(String(sale.createdByUserId)) || '—',
       total: decimal(String(sale.totalAmount ?? '0')).toFixed(2), paidAtIssue: decimal(String(sale.paidAmount ?? '0')).toFixed(2),
       paid: decimal(String(sale.paidAmount ?? '0')).plus(paidAfterSale.get(id) || 0).toFixed(2), balance: balance.toFixed(2),
-      status, returned: hasReturn.has(id), unverified: Array.isArray(sale.payments) && sale.payments.some(payment => payment.status === 'unverified'),
+      status, returned: hasReturn.has(id), unverified: !voided && Array.isArray(sale.payments) && sale.payments.some(payment => payment.status === 'unverified'),
       serviceJobNumber: typeof sale.serviceJobNumber === 'string' ? sale.serviceJobNumber : ''
     };
   });

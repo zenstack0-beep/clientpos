@@ -114,3 +114,14 @@
 
 .invoiceActions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; max-width:940px; margin:0 auto 16px; }
 .invoiceReturn { max-width:940px; margin:0 auto 16px; scroll-margin-top:80px; }
+
+.invoiceActions > a { display:inline-flex; align-items:center; gap:5px; }
+.voidAction { min-width:0; }
+.voidAction > summary { color:#a7262a; cursor:pointer; }
+.voidAction[open] { flex:1 1 100%; order:1; }
+.voidForm { display:grid; gap:10px; max-width:480px; padding:14px; margin-top:8px; border:1px solid var(--line,#ccd8da); border-radius:10px; }
+.voidForm p { margin:0; }
+.voidForm label:not(.voidConfirm) { display:grid; gap:5px; }
+.voidForm input:not([type="checkbox"]) { min-width:0; width:100%; }
+.voidConfirm { display:flex; align-items:flex-start; gap:8px; }
+.voidForm button { justify-self:start; }
