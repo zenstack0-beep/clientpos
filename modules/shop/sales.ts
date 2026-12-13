@@ -7,6 +7,7 @@ import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtAverageCost } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
+import { resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { settlePosTender } from './pos-tender';
 import { allocateInvoiceDiscount } from './invoice-math';
 import { allocateMarginSafeBillDiscount, amountForPosDiscount, posMarginHeadroom, validatePosDiscountLimit } from './pos-discounts';
@@ -85,7 +86,8 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     if (!unit) throw new Error('PRODUCT_UNIT_UNAVAILABLE');
     const itemQuantity = quantity(requested.quantity, unit.precision);
     if (itemQuantity.lte(0)) throw new Error('INVALID_QUANTITY');
-    const chosenPrice = customer?.type === 'wholesale' && product.wholesalePrice ? product.wholesalePrice.toString() : product.retailPrice.toString();
+    const chosenPrice = guardShopMargin ? resolvePosUnitPrice(product, customer?.type) : customer?.type === 'wholesale' && product.wholesalePrice ? product.wholesalePrice.toString() : product.retailPrice.toString();
+    if (chosenPrice === null) throw new Error(customer?.type === 'wholesale' ? 'WHOLESALE_PRICE_UNAVAILABLE' : 'PRODUCT_PRICE_UNAVAILABLE');
     const unitPrice = money(chosenPrice);
     const gross = money(itemQuantity.times(unitPrice));
     const itemDiscount = requested.discount ? amountForPosDiscount(requested.discount, gross) : money(requested.discountAmount);

@@ -66,6 +66,8 @@ export async function POST(request: Request) {
     const clientErrors: Record<string, string> = {
       DIVISION_UNAVAILABLE: 'This business division is unavailable.', LOCATION_UNAVAILABLE: 'This location is unavailable for the selected division.',
       CUSTOMER_UNAVAILABLE: 'This customer is unavailable.', CATALOG_CONFIGURATION_UNAVAILABLE: 'Catalogue settings are incomplete.',
+      WHOLESALE_PRICE_UNAVAILABLE: 'A product has no wholesale price. Remove it or ask a manager to set its wholesale price.',
+      PRODUCT_PRICE_UNAVAILABLE: 'A product has no valid retail price.',
       PRODUCT_UNAVAILABLE: 'A product is unavailable or inactive.', PRODUCT_UNIT_UNAVAILABLE: 'A product unit is not configured.',
       INVALID_QUANTITY: 'A product quantity is invalid.', INVALID_DISCOUNT: 'A discount is invalid for this invoice.',
       DISCOUNT_NOT_AUTHORIZED: 'Your role cannot apply discounts.', BELOW_COST_NOT_AUTHORIZED: 'Your role cannot approve a below-cost sale.',

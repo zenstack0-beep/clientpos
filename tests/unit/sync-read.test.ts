@@ -49,6 +49,18 @@ describe('synchronization read authorization', () => {
     expect(projectSyncEntity(managerProducts, product, manager, 1)?.data).toMatchObject({ supplierId: 'supplier-1', supplierName: 'Aqua Wholesale' });
   });
 
+  it('syncs checkout prices to cashiers without revealing costs or giving non-sellers a wholesale price', async () => {
+    const product = { id: 'product-1', retailPrice: '15.00', wholesalePrice: '12.00', cost: '9.00', active: true, revision: 1 };
+    for (const role of ['cashier', 'farm_operator']) {
+      const reader = parseSyncReader({ id: 'test', role });
+      const policy = (await getSyncReadPlan(database(), reader)).find(item => item.collection === 'products')!;
+      const entity = projectSyncEntity(policy, product, reader, 1);
+      if (role === 'cashier') expect(entity?.data).toHaveProperty('wholesalePrice', '12.00');
+      else expect(entity?.data).not.toHaveProperty('wholesalePrice');
+      expect(entity?.data).not.toHaveProperty('cost');
+    }
+  });
+
   it('sends category activation state and revision in the catalogue configuration projection', async () => {
     const reader = parseSyncReader({ id: 'cashier-1', role: 'cashier' });
     const plan = await getSyncReadPlan(database(), reader);

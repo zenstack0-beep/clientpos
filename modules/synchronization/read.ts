@@ -53,7 +53,8 @@ function policies(reader: SyncReader, inventoryLocationIds: string[]): SyncReadP
   add({ collection: 'products', permission: 'products.read', project: (document, actor) => {
     const fields = ['id', 'name', 'sku', 'barcode', 'description', 'brand', 'category', 'type', 'unitId', 'retailPrice', 'minimumStock', 'trackStock', 'active', 'revision', 'createdAt', 'updatedAt'];
     if (hasPermission(actor.role, 'suppliers.manage')) fields.push('supplierId', 'supplierName');
-    if (hasPermission(actor.role, 'accounting.read')) fields.push('cost', 'wholesalePrice');
+    if (hasPermission(actor.role, 'accounting.read')) fields.push('cost');
+    if (hasPermission(actor.role, 'accounting.read') || hasPermission(actor.role, 'sales.create')) fields.push('wholesalePrice');
     return selected(document, fields);
   } });
   add({ collection: 'customers', permission: 'customers.read', project: (document, actor) => {

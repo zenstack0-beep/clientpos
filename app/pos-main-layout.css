@@ -44,3 +44,40 @@
 .bw-shop-period > .bw-finance-period { margin: 0; padding: 0; border: 0; background: transparent; }
 .bw-shop-period .bw-finance-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .bw-shop-period .bw-finance-presets button { min-height: 38px; }
+
+/* Compact POS keeps the two working panes visible without changing checkout. */
+.bw-pos-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.erp-page-slot .dashboard-main.bw-compact-pos-page { padding: 10px clamp(10px, 1.3vw, 20px) 14px; }
+.bw-compact-pos-page .pos-layout { gap: 12px; }
+.bw-compact-pos-page .pos-products, .bw-compact-pos-page .pos-checkout { padding: 10px 13px; }
+.bw-compact-pos-page .pos-section-head { margin: 0 0 6px; }
+.bw-compact-pos-page .pos-section-head h2 { font: 700 1.1rem/1.25 Inter, system-ui, sans-serif; }
+.bw-compact-pos-page .pos-customer { margin: 0 0 8px; gap: 4px; }
+.bw-compact-pos-page .pos-search, .bw-compact-pos-page .pos-category-filter { margin: 0 0 8px; gap: 4px; }
+.bw-compact-pos-page .pos-search input, .bw-compact-pos-page .pos-category-filter select { min-height: 37px; height: 37px; }
+.bw-compact-pos-page .pos-product-grid { gap: 7px; align-content: start; }
+.bw-compact-pos-page .pos-product-card { gap: 4px; padding: 8px 9px; }
+.bw-compact-pos-page .pos-cart-line { padding: 7px 0; }
+.bw-compact-pos-page .pos-cart-controls { margin-top: 4px; }
+.bw-compact-pos-page .pos-cart-controls input { height: 36px; }
+.bw-compact-pos-page .pos-empty { padding: 12px 0; }
+.bw-compact-pos-page .pos-totals { padding: 6px 0; gap: 4px; }
+.bw-compact-pos-page .pos-totals .pos-total { padding-top: 4px; }
+.bw-compact-pos-page .pos-payments { padding-top: 7px; gap: 6px; }
+.bw-pos-payment-fields { min-width: 0; display: grid; gap: 10px; }
+.bw-compact-pos-page .bw-pos-payment-fields { gap: 5px; }
+.bw-compact-pos-page .pos-balance { padding-block: 4px; }
+.bw-compact-pos-page .pos-hint { padding: 4px 7px; font-size: .7875rem; }
+.bw-compact-pos-page .pos-payment-row :is(select,input) { min-height: 36px; height: 36px; }
+.bw-compact-pos-page .pos-payments > .form-submit { min-height: 43px; }
+@media (min-width: 1051px) and (min-height: 620px) {
+  .bw-compact-pos-page .pos-layout { height: calc(100dvh - 78px); align-items: stretch; min-height: 480px; }
+  .bw-compact-pos-page .pos-layout > :is(.pos-products,.pos-checkout) { display: flex; flex-direction: column; min-height: 0; position: static; }
+  .bw-compact-pos-page .pos-products > :not(.pos-product-grid),
+  .bw-compact-pos-page .pos-checkout > :not(.bw-pos-bill-lines) { flex: 0 0 auto; }
+  .bw-compact-pos-page .pos-product-grid, .bw-compact-pos-page .bw-pos-bill-lines { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .bw-compact-pos-page .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); grid-auto-rows: max-content; }
+  .bw-compact-pos-page .pos-checkout .pos-cart { max-height: none; overflow: visible; }
+  .bw-compact-pos-page .bw-pos-payment-fields { overflow: auto; max-height: clamp(106px, 24dvh, 225px); overscroll-behavior: contain; }
+}
+.bw-compact-pos-page .pos-product-card:disabled { opacity: .68; cursor: not-allowed; }

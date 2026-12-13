@@ -16,19 +16,19 @@ const session = {} as ClientSession;
 const item = { productId, quantity: '1' };
 const cashSessionId = '2aed2024-2022-4d40-b333-3a15da913e76';
 const deviceId = 'fixture-cash-device';
-function fixture(override: Partial<typeof defaultBusinessSettings> = {}, price = '1500.00') {
+function fixture(override: Partial<typeof defaultBusinessSettings> = {}, price = '1500.00', customerType = 'wholesale', wholesale: string | null = '1250.00') {
   const insertSale = vi.fn(); const stock = vi.fn(); const journal = vi.fn(); const drawer = vi.fn().mockResolvedValue({ matchedCount: 1 });
   const account = (id: string) => ({ id });
   const collections: Record<string, object> = {
     sales: { findOne: async () => null, insertOne: insertSale }, divisions: { findOne: async () => ({ id: base.divisionId }) },
     inventory_locations: { findOne: async () => ({ id: base.locationId }) },
-    customers: { findOne: async () => ({ id: customerId, type: 'wholesale', creditLimit: M('0'), active: true, name: 'Synthetic customer' }) },
+    customers: { findOne: async () => ({ id: customerId, type: customerType, creditLimit: M('0'), active: true, name: 'Synthetic customer' }) },
     customer_balances: { findOne: async () => null },
     catalog_config: { findOne: async () => ({ units: [{ id: 'each', precision: 0 }] }) },
     business_config: { findOne: async () => ({ settings: { ...defaultBusinessSettings, ...override } }) },
     products: { findOne: async () => ({
       id: productId, name: 'Synthetic filter', type: 'equipment', sku: 'TEST-FILTER', unitId: 'each', trackStock: true,
-      retailPrice: M(price), wholesalePrice: M('1250.00'), cost: M('1.00')
+      retailPrice: M(price), ...(wholesale === null ? {} : { wholesalePrice: M(wholesale) }), cost: M('1.00')
     }) },
     stock_balances: { findOne: async () => ({
       _id: productId + '|aquarium-shop', onHand: M('5'), reserved: M('0'), offlineAllocated: M('0'), weightedAverageCost: M('1000')
@@ -110,5 +110,21 @@ describe('Shop POS cash change', () => {
     const draft = saleSchema.parse({ ...base, items: [item], payments: [{ method: 'cash', amount: '2000' }] });
     await expect(createSaleInTransaction(f.db, session, actor, draft)).rejects.toThrow('CASH_SESSION_REQUIRED');
     expect(f.insertSale).not.toHaveBeenCalled();
+  });
+});
+
+describe('Shop POS price tiers', () => {
+  it('calculates the stored bill at the selected retail price even when wholesale is configured', async () => {
+    const f = fixture({}, '1500.00', 'retail');
+    const draft = saleSchema.parse({ ...base, customerId, items: [item], payments: [{ method: 'bank_transfer', amount: '1500.00' }] });
+    expect(await createSaleInTransaction(f.db, session, actor, draft)).toMatchObject({ totalAmount: '1500.00' });
+    expect(String(f.insertSale.mock.calls[0][0].items[0].unitPrice)).toBe('1500.00');
+  });
+  it.each(['online','offline'] as const)('never bills retail when a wholesale price is missing (%s)', async originMode => {
+    const f = fixture({}, '1500.00', 'wholesale', null);
+    const draft = saleSchema.parse({ ...base, customerId, originMode, items: [item], payments: [{ method: 'bank_transfer', amount: '1500.00' }] });
+    await expect(createSaleInTransaction(f.db, session, actor, draft)).rejects.toThrow('WHOLESALE_PRICE_UNAVAILABLE');
+    expect(f.insertSale).not.toHaveBeenCalled();
+    expect(f.stock).not.toHaveBeenCalled();
   });
 });

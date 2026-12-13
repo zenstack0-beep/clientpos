@@ -8,6 +8,7 @@ import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
+import { posPriceTier, resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { money, quantity } from '@/lib/financial/decimal';
 import { amountForPosDiscount, allocateMarginSafeBillDiscount, noPosDiscount, POS_MARGIN_ERROR, posMarginHeadroom, validatePosDiscountLimit, type DiscountInput } from '@/modules/shop/pos-discounts';
@@ -18,6 +19,7 @@ import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
 type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; discountCost?: string; syncState?: 'pending' };
 type Customer = { id: string; phone?: string; name: string; companyName: string; type: string; creditLimit: string; advance: string };
 type CartLine = { productId: string; quantity: string; discount: DiscountInput };
+type PricedCartLine = CartLine & { product: Product; price: string | null; amount: Decimal; knownCost: Decimal | null; itemDiscount: Decimal; invalid: string };
 type PaymentLine = { method: 'cash' | 'card' | 'bank_transfer' | 'customer_advance'; amount: string };
 type Props = { products: Product[]; customers: Customer[]; units?: Array<{ id: string; name: string; precision?: number }>; role: string; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean; discountLimit?: number };
 
@@ -49,7 +51,10 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const lookupVersion = useRef(0);
   const [lookingUpCustomer, setLookingUpCustomer] = useState(false);
   const selectedCustomer = onlineCustomer?.id === customerId ? onlineCustomer : customers.find(customer => customer.id === customerId);
+  const priceTier = posPriceTier(selectedCustomer?.type);
+  const priceMissing = priceTier === 'wholesale' ? 'Wholesale price not set' : 'Retail price not set';
   function selectCustomer(customer: Customer) {
+    setError('');
     setOnlineCustomer(customer); setCustomerId(customer.id); setRegistering(false); setCustomerPhone(''); setCustomerMessage(''); setCustomerError(''); setNewName('');
     if (safeDecimal(customer.advance).lte(0)) setPayments(current => current.map(payment => payment.method === 'customer_advance' ? { ...payment, method: 'cash' } : payment));
   }
@@ -85,6 +90,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     } finally { if (version === lookupVersion.current) setLookingUpCustomer(false); }
   }
   function changeCustomer() {
+    setError('');
     lookupVersion.current++; setOnlineCustomer(undefined); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setCustomerMessage(''); setCustomerError(''); setNewName('');
     window.setTimeout(() => customerRef.current?.focus(), 0);
   }
@@ -116,12 +122,13 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   }
 
   const categories = useMemo(() => [...new Set(products.map(product => product.category || 'Uncategorized'))].sort((left, right) => left.localeCompare(right)), [products]);
-  const filteredProducts = useMemo(() => filterPosProducts(products, search, category).slice(0, 40), [products, search, category]);
-  const lineItems = useMemo(() => cart.flatMap(line => {
+  const filteredProducts = useMemo(() => filterPosProducts(products, search, category), [products, search, category]);
+  const lineItems = useMemo(() => cart.flatMap<PricedCartLine>(line => {
     const product = products.find(row => row.id === line.productId);
     if (!product) return [];
-    const price = selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice;
+    const price = resolvePosUnitPrice(product, priceTier);
     let unitsSold = new Decimal(0), amount = new Decimal(0), knownCost: Decimal | null = null, itemDiscount = new Decimal(0), invalid = '';
+    if (price === null) return [{ ...line, product, price, amount, knownCost, itemDiscount, invalid: product.name + ': ' + priceMissing + '. Remove this item or ask a manager to set its price.' }];
     try {
       unitsSold = quantity(line.quantity || '0', units.find(unit => unit.id === product.unitId)?.precision ?? 3);
       if (!unitsSold.gt(0)) throw new Error('quantity');
@@ -133,7 +140,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       if (itemDiscount.gt(posMarginHeadroom(amount, knownCost))) invalid = product.name + ': ' + POS_MARGIN_ERROR;
     } catch { invalid = product.name + ': enter a valid item discount.'; }
     return [{ ...line, product, price, amount, knownCost, itemDiscount, invalid }];
-  }), [cart, products, selectedCustomer?.type, units, canDiscount]);
+  }), [cart, products, priceTier, priceMissing, units, canDiscount]);
   const subtotal = lineItems.reduce((sum, line) => sum.plus(line.amount), new Decimal(0));
   const itemDiscountTotal = lineItems.reduce((sum, line) => sum.plus(line.itemDiscount), new Decimal(0));
   const afterItems = subtotal.minus(itemDiscountTotal);
@@ -240,12 +247,16 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   }, []);
 
   function addProduct(product: Product) {
+    if (resolvePosUnitPrice(product, priceTier) === null) {
+      setError(product.name + ': ' + priceMissing + '.'); setNotice(''); return false;
+    }
     setCart(current => {
       const found = current.find(line => line.productId === product.id);
       if (found) return current.map(line => line.productId === product.id ? { ...line, quantity: safeDecimal(line.quantity).plus(1).toString() } : line);
       return [...current, { productId: product.id, quantity: '1', discount: noPosDiscount }];
     });
     setNotice(''); setError(''); setPostedInvoiceId(undefined);
+    return true;
   }
 
   function updatePayment(index: number, update: Partial<PaymentLine>) {
@@ -333,28 +344,33 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
             <div className="pos-customer-register-actions"><button type="button" className="primary-link form-submit" disabled={customerBusy} onClick={() => void registerCustomer()}>{customerBusy ? 'Saving…' : 'Register customer'}</button><button type="button" className="outline-button" disabled={customerBusy} onClick={() => { setRegistering(false); setCustomerError(''); }}>Cancel</button></div></div>}
         </>}
       </div>
-      <div className="pos-section-head"><div><p className="eyebrow">AQUARIUM SHOP</p><h2>Products</h2></div><span className="pos-stock-label">Main shop stock</span></div>
+      <div className="pos-section-head"><div><h2>Products</h2></div><span className="pos-stock-label">{priceTier === 'wholesale' ? 'Wholesale prices' : 'Retail prices'}</span></div>
       <div className="bw-pos-main-catalog-filters">
       <label className="pos-search">Search by name, SKU or barcode<input ref={searchRef} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => {
         if (event.key !== 'Enter') return;
         const scanned = matchScannedProduct(products, search);
         if (!scanned) return;
-        event.preventDefault(); addProduct(scanned); setSearch(''); setNotice(`${scanned.name} added by scan.`);
+        event.preventDefault(); if (addProduct(scanned)) { setSearch(''); setNotice(`${scanned.name} added by scan.`); }
       }} autoFocus placeholder="Type to search or scan a barcode" /><small>Shortcuts: / or Ctrl/⌘+K search · F2 customer · Ctrl/⌘+Enter complete</small></label>
       {categories.length > 1 && <label className="pos-category-filter">Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
       </div>
-      <div className="pos-product-grid">{filteredProducts.map(product => <button type="button" className="pos-product-card" key={product.id} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{displayMoney(safeDecimal(selectedCustomer?.type === 'wholesale' ? product.wholesalePrice || product.retailPrice : product.retailPrice))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>)}</div>
+      <div className="pos-product-grid" role="region" aria-label="Available products" tabIndex={0}>{filteredProducts.map(product => { const price = resolvePosUnitPrice(product, priceTier); return <button type="button" className="pos-product-card" key={product.id} disabled={price === null} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{price === null ? priceMissing : displayMoney(safeDecimal(price))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>; })}</div>
       {filteredProducts.length === 0 && <p className="table-empty">No matching products.</p>}
     </section>
-    <section className="pos-checkout">
-      <div className="pos-section-head"><div><p className="eyebrow">CURRENT BILL</p><h2>Current Bill</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
+    <section className="pos-checkout" aria-labelledby="pos-bill-heading">
+      <div className="bw-pos-bill-head">
+      <div className="pos-section-head"><div><h2 id="pos-bill-heading">Current Bill</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
       {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
-      <div className="pos-cart">{lineItems.map(line => <article className="pos-cart-line" key={line.productId}><div className="pos-cart-heading"><div><b>{line.product.name}</b><small>{line.product.sku} · {displayMoney(safeDecimal(line.price))} / {line.product.unitName}</small></div><button type="button" className="text-button" aria-label={`Remove ${line.product.name}`} onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}>Remove</button></div><div className="pos-cart-controls"><label>Qty<input aria-label={`${line.product.name} quantity`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/></label><strong>{displayMoney(line.amount.minus(line.itemDiscount))}</strong></div>{canDiscount && <DiscountControl label={`Discount for ${line.product.name}`} selection={line.discount} update={value => setCart(current => current.map(row => row.productId === line.productId ? { ...row, discount: value } : row))}/>}</article>)}{!cart.length && <p className="pos-empty">Select products to start a bill.</p>}</div>
+      </div>
+      <div className="bw-pos-bill-lines" role="region" aria-label="Bill items and discounts" tabIndex={0}>
+      <div className="pos-cart">{lineItems.map(line => <article className="pos-cart-line" key={line.productId}><div className="pos-cart-heading"><div><b>{line.product.name}</b><small>{line.product.sku} · {line.price === null ? priceMissing : `${displayMoney(safeDecimal(line.price))} / ${line.product.unitName}`}</small></div><button type="button" className="text-button" aria-label={`Remove ${line.product.name}`} onClick={() => setCart(current => current.filter(row => row.productId !== line.productId))}>Remove</button></div><div className="pos-cart-controls"><label>Qty<input aria-label={`${line.product.name} quantity`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => setCart(current => current.map(row => row.productId === line.productId ? { ...row, quantity: event.target.value } : row))}/></label><strong>{line.price === null ? '—' : displayMoney(line.amount.minus(line.itemDiscount))}</strong></div>{canDiscount && <DiscountControl label={`Discount for ${line.product.name}`} selection={line.discount} update={value => setCart(current => current.map(row => row.productId === line.productId ? { ...row, discount: value } : row))}/>}</article>)}{!cart.length && <p className="pos-empty">Select products to start a bill.</p>}</div>
       {canDiscount && <><DiscountControl label="Invoice discount" selection={discount} update={setDiscount}/><p className="pos-hint">Invoice percentage applies after item discounts. Discounts cannot exceed the available profit.</p></>}
-      <div className="pos-totals"><div><span>Subtotal</span><b>{displayMoney(subtotal)}</b></div>{canDiscount && <><div><span>Item discounts</span><b>− {displayMoney(itemDiscountTotal)}</b></div><div><span>Invoice discount</span><b>− {displayMoney(invoiceDiscount)}</b></div></>}<div className="pos-total"><span>Total</span><b>{displayMoney(total)}</b></div></div>
       {discountError && <p className="form-error" role="alert">{discountError}</p>}
+      </div>
+      <div className="pos-totals"><div><span>Subtotal</span><b>{displayMoney(subtotal)}</b></div>{canDiscount && <><div><span>Item discounts</span><b>− {displayMoney(itemDiscountTotal)}</b></div><div><span>Invoice discount</span><b>− {displayMoney(invoiceDiscount)}</b></div></>}<div className="pos-total"><span>Total</span><b>{displayMoney(total)}</b></div></div>
       <form ref={checkoutRef} className="pos-payments" onSubmit={submit}>
+        <div className="bw-pos-payment-fields">
         <div className="pos-section-head"><h3>Payment</h3><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'card', amount: '0.00' }])}>Add split payment</button></div>
         {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option>{selectedCustomer && safeDecimal(selectedCustomer.advance).gt(0) && <option value="customer_advance">Customer advance · LKR {selectedCustomer.advance}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
         {tenderError ? <p className="form-error" role="alert">{tenderError}</p> : <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : tender?.change ?? new Decimal(0))}</b></div>}
@@ -362,6 +378,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
         {postedInvoiceId && <Link className="outline-button" href={`/dashboard/sales/${postedInvoiceId}`}>View / print bill</Link>}
+        </div>
         <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving sale…' : 'Complete sale'}</button>
       </form>
     </section>
