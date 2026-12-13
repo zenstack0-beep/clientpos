@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { allowedPayBases, staffDivisions, type PayBasis, type StaffDivision } from '@/lib/validation/staff';
 import styles from './staff.module.css';
 
-type Employee = { id: string; name: string; jobTitle: string; divisionId: StaffDivision };
+type Employee = { id: string; name: string; divisionId: StaffDivision };
+type PayableEmployee = Employee & { latestGross?: Partial<Record<PayBasis, string>> };
 const nameOf = (division: StaffDivision) => staffDivisions.find(item => item.id === division)?.name;
 const subscribeToHydration = () => () => {};
 
-export function StaffWorkspace({ employees, canWrite, defaultDivision, today, directoryPagination }: {
-  employees: Employee[]; canWrite: boolean; defaultDivision?: StaffDivision; today: string; directoryPagination: ReactNode;
+export function StaffWorkspace({ employees, directory, canWrite, defaultDivision, today, directoryPagination }: {
+  employees: PayableEmployee[]; directory: (Employee & { jobTitle: string })[]; canWrite: boolean; defaultDivision?: StaffDivision; today: string; directoryPagination: ReactNode;
 }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
@@ -25,6 +26,8 @@ export function StaffWorkspace({ employees, canWrite, defaultDivision, today, di
   const payBasis = selected?.divisionId === 'fish-farm'
     ? farmPayBasis
     : selected && allowedPayBases[selected.divisionId][0];
+
+  const latestGross = payBasis ? selected?.latestGross?.[payBasis] : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>, kind: 'employee' | 'salary') {
     event.preventDefault();
@@ -76,7 +79,7 @@ export function StaffWorkspace({ employees, canWrite, defaultDivision, today, di
       </section>
       <section className={styles.panel}><h2>Record salary</h2>
         {employees.length ? <form method="post" action="/api/staff" onSubmit={event => void save(event, 'salary')} className={styles.form}>
-          <label>Employee<select aria-label="Employee" name="staffId" disabled={!hydrated || !!pending} value={selected?.id || ''} onChange={event => { setEmployeeId(event.target.value); setFarmPayBasis('monthly'); }} required><option value="">Choose an employee shown below</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {nameOf(employee.divisionId)}</option>)}</select></label>
+          <label>Employee<select aria-label="Employee" name="staffId" disabled={!hydrated || !!pending} value={selected?.id || ''} onChange={event => { setEmployeeId(event.target.value); setFarmPayBasis('monthly'); }} required><option value="">Choose an employee</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {nameOf(employee.divisionId)}</option>)}</select></label>
           {selected && payBasis && <div key={selected.id} className={styles.form}>
             {selected.divisionId === 'fish-farm' ? <label>Pay basis<select name="payBasis" value={payBasis} onChange={event => setFarmPayBasis(event.target.value as PayBasis)}>
               <option value="monthly">Monthly salary</option><option value="daily">Daily salary</option>
@@ -85,7 +88,8 @@ export function StaffWorkspace({ employees, canWrite, defaultDivision, today, di
               ? <label key="salaryMonth">Salary month<input type="month" name="salaryMonth" defaultValue={today.slice(0, 7)} required/></label>
               : <label key="workDate">Work date (one day per record)<input type="date" name="workDate" defaultValue={today} required/></label>}
             <label>Recorded payment date<input type="date" name="salaryDate" defaultValue={today} required/></label>
-            <label>Gross salary (LKR)<input type="number" step="0.01" min="0.01" max="999999999.99" name="amount" required/></label>
+            <label>Gross salary (LKR)<input key={payBasis} type="number" step="0.01" min="0.01" max="999999999.99" name="amount" defaultValue={latestGross ?? ''} required aria-describedby={latestGross ? 'gross-salary-hint' : undefined}/>
+              {latestGross && <small id="gross-salary-hint" className={styles.fieldHint}>Last recorded {payBasis} gross amount. You can change it for this record.</small>}</label>
             {selected.divisionId === 'aquarium-shop' && <fieldset className={styles.contributions}>
               <legend>Contribution amounts, if already known (LKR)</legend>
               <label>Employee EPF<input type="number" step="0.01" min="0" max="999999999.99" name="employeeEpf"/></label>
@@ -101,9 +105,9 @@ export function StaffWorkspace({ employees, canWrite, defaultDivision, today, di
     </div>}
     <section className={styles.panel} id="employee-directory">
       <h2>Employee directory</h2>
-      {employees.length ? <div className={styles.tableWrap}><table className={styles.table}>
+      {directory.length ? <div className={styles.tableWrap}><table className={styles.table}>
         <thead><tr><th>Name</th><th>Division</th><th>Job title</th></tr></thead>
-        <tbody>{employees.map(employee => <tr key={employee.id}><td>{employee.name}</td><td>{nameOf(employee.divisionId)}</td><td>{employee.jobTitle || '—'}</td></tr>)}</tbody>
+        <tbody>{directory.map(employee => <tr key={employee.id}><td>{employee.name}</td><td>{nameOf(employee.divisionId)}</td><td>{employee.jobTitle || '—'}</td></tr>)}</tbody>
       </table></div> : <p>No employees match this division.</p>}
       {directoryPagination}
     </section>

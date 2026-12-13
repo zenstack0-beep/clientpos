@@ -15,3 +15,5 @@
 .notice, .error { margin-block:12px; padding:8px 12px; border-radius:6px; }
 .notice { background:#e4f3ee; color:#155b4b; }
 .error { background:#fcebea; color:#8a2929; }
+.fieldHint { font-weight:400; }
+.filters label:has(select[name="employee"]) { flex:0 1 290px; max-width:100%; }
