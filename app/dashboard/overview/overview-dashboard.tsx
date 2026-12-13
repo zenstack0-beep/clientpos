@@ -93,6 +93,7 @@ export function OverviewDashboard({
   const appliedRange = summary?.range || range;
   const appliedDivisionId = summary?.filters.divisionId || '';
   const appliedLocationId = summary?.filters.locationId || '';
+  const shopWorkspace = !offline && initialSummary?.filters.divisionId === 'aquarium-shop';
 
   const saveOfflineSnapshot = useCallback(async (value: OverviewSummary) => {
     if (offline) return;
@@ -113,7 +114,7 @@ export function OverviewDashboard({
     if (selection) { applying.current = true; setRangeError(''); }
     setLoading(true); setError('');
     try {
-      const response = await fetch(`/api/dashboard/overview?${buildQuery(nextRange, nextDivision, nextLocation)}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+      const response = await fetch(`/api/dashboard/overview?${buildQuery(nextRange, shopWorkspace ? 'aquarium-shop' : nextDivision, nextLocation)}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
       const payload = await response.json() as OverviewSummary | { error?: string };
       if (id !== requestId.current) return;
       if (!response.ok || !('financial' in payload)) throw new Error('error' in payload ? payload.error : 'Dashboard update failed.');
@@ -129,7 +130,7 @@ export function OverviewDashboard({
     } finally {
       if (id === requestId.current) { applying.current = false; setLoading(false); }
     }
-  }, [offline, saveOfflineSnapshot]);
+  }, [offline, saveOfflineSnapshot, shopWorkspace]);
 
   useEffect(() => {
     if (initialSummary) void saveOfflineSnapshot(initialSummary);
@@ -163,7 +164,8 @@ export function OverviewDashboard({
   const filteredDivisions = summary?.divisions.filter(item => !appliedDivisionId || item.id === appliedDivisionId) || [];
   const saleHref = drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId);
   const purchaseHref = drillUrl('/dashboard/purchases', appliedRange, appliedDivisionId, appliedLocationId);
-  const inventoryHref = (status: string) => drillUrl('/dashboard/inventory', appliedRange, appliedDivisionId, appliedLocationId, { status });
+  const inventoryLocation = shopWorkspace ? summary?.locations.find(item => item.id === 'aquarium-shop')?.id || '' : appliedLocationId;
+  const inventoryHref = (status: string) => drillUrl('/dashboard/inventory', appliedRange, appliedDivisionId, inventoryLocation, { status });
   const farmHref = drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId);
   const serviceHref = (status: string) => drillUrl('/dashboard/service', appliedRange, appliedDivisionId, appliedLocationId, { status });
   const farmActivityHref = (activity: string, anchor: string) => drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId, { activity }) + '#' + anchor;
@@ -193,15 +195,18 @@ export function OverviewDashboard({
       ['Invoice discounts', summary.financial.shopSalesIncluded ? summary.financial.salesDiscounts : 'Not included for this filter'],
       ['Average invoice value', summary.financial.shopSalesIncluded ? summary.financial.averageInvoice : 'Not included for this filter'],
       ['Goods received', summary.financial.purchaseAmount], ['Purchase receipts', summary.financial.purchaseCount],
-      ['Customer receivables (current)', summary.financial.customerReceivables], ['Customer advances (current)', summary.financial.customerAdvances],
-      ['Supplier payables (current)', summary.financial.supplierPayables], ['Supplier advances (current)', summary.financial.supplierAdvances],
+      ...(!shopWorkspace ? [
+        ['Customer receivables (current)', summary.financial.customerReceivables], ['Customer advances (current)', summary.financial.customerAdvances],
+        ['Supplier payables (current)', summary.financial.supplierPayables], ['Supplier advances (current)', summary.financial.supplierAdvances]
+      ] as Array<[string, string]> : []),
       ...(summary.financial.inventoryValue === null ? [] : [['Inventory value (current)', summary.financial.inventoryValue] as [string, string]])
     );
     if (summary.financial?.serviceFinance) {
       const service = summary.financial.serviceFinance;
       rows.push(['Aquarium Service income (net invoiced)', service.netInvoiced], ['Recorded payments net of refunds against those invoices', service.netPayments], ['Outstanding against those invoices', service.outstanding]);
     }
-    rows.push(['Products', summary.operations.productCount ?? 'Not available'], ['Customers', summary.operations.customerCount ?? 'Not available'], ['Suppliers', summary.operations.supplierCount ?? 'Not available'], ['Low stock products', summary.operations.lowStockCount ?? 'Not available'], ['Out of stock products', summary.operations.outOfStockCount ?? 'Not available'], ['Open cash sessions', summary.operations.openCashSessions ?? 'Not available']);
+    if (!shopWorkspace) rows.push(['Products', summary.operations.productCount ?? 'Not available'], ['Customers', summary.operations.customerCount ?? 'Not available'], ['Suppliers', summary.operations.supplierCount ?? 'Not available']);
+    rows.push(['Low stock products', summary.operations.lowStockCount ?? 'Not available'], ['Out of stock products', summary.operations.outOfStockCount ?? 'Not available'], ['Open cash sessions', summary.operations.openCashSessions ?? 'Not available']);
     if (summary.operations.farm) rows.push(['Active tanks / ponds', summary.operations.farm.activeTanks], ['Live fish', summary.operations.farm.liveFish], ['Production batches in period', summary.operations.farm.batches], ['Fish produced in period', summary.operations.farm.produced], ['Mortality events in period', summary.operations.farm.mortalities], ['Mortality count in period', summary.operations.farm.mortalityQuantity]);
     if (summary.operations.service) rows.push(['Open service jobs', summary.operations.service.openJobs], ['Overdue service jobs', summary.operations.service.overdueJobs], ['Upcoming service jobs', summary.operations.service.upcomingJobs]);
     for (const trend of summary.trends) rows.push([`Sales and service invoices ${trend.date}`, trend.sales], [`Goods received ${trend.date}`, trend.purchases]);
@@ -241,41 +246,10 @@ export function OverviewDashboard({
   const defaultLowStockLabel = operationalCounts?.lowStockCount === 0 ? 'Stock thresholds are in range' : 'Check replenishment needs';
   const lastUpdated = summary ? new Date(summary.generatedAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : 'No cloud snapshot saved';
 
-  const simpleShop = !!summary && !offline && appliedDivisionId === 'aquarium-shop';
-  const reports = <section className="bw-overview">
-    <header className="bw-overview-heading">
-      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p>{simpleShop ? <h2>Shop reports</h2> : <h1>{appliedDivisionId === 'aquarium-shop' ? 'Main shop dashboard' : 'Business overview'}</h1>}<p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
-      <div className="bw-overview-heading-actions">
-        <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
-        <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
-        <button type="button" className="outline-button" disabled={!summary || offline} onClick={exportSummary}><Download size={14}/> Export</button>
-        <button type="button" className="outline-button" disabled={loading || offline || !online} onClick={() => void loadSummary(appliedRange, appliedDivisionId, appliedLocationId)}><RefreshCw size={14} className={loading ? 'is-spinning' : ''}/> {loading ? 'Refreshing' : 'Refresh'}</button>
-      </div>
-    </header>
-
-    {customize && <section className="bw-overview-customize" id="overview-widget-settings" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
-
-    <form className="bw-overview-controls" aria-label="Dashboard filters" onSubmit={event => { event.preventDefault(); void loadSummary(range, divisionId, locationId, preset); }}>
-      <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline || loading} onChange={event => applyPreset(event.target.value as OverviewPreset)}>{overviewPresets.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      {preset === 'custom' && !showCustom && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
-      <label><span>Division</span><select value={divisionId} disabled={offline || loading || !summary?.divisions.length} onChange={event => setDivision(event.target.value)}><option value="">All permitted divisions</option>{summary?.divisions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-      <label><span>Location</span><select value={locationId} disabled={offline || loading || !summary?.locations.length} onChange={event => setLocationId(event.target.value)}><option value="">All permitted locations</option>{summary?.locations.filter(row => !divisionId || row.divisionIds.includes(divisionId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-      <button className="outline-button bw-overview-apply" type="submit" disabled={offline || loading}><ChevronDown size={14}/> Apply filters</button>
-      <span className="bw-overview-updated">Updated {lastUpdated}</span>
-    </form>
-    {(error || rangeError) && <p className="form-error" role="alert">{rangeError || error}</p>}
-    {offline && <section className="bw-overview-offline-note"><Wallet size={16}/><div><b>Showing the last encrypted cloud snapshot</b><span>{offlineFacts?.pendingOperations ? `${offlineFacts.pendingOperations} local transaction${offlineFacts.pendingOperations === 1 ? '' : 's'} queued to sync. ` : 'New offline transactions are not included in cloud totals yet. '}{offlineFacts?.conflictOperations ? `${offlineFacts.conflictOperations} sync item${offlineFacts.conflictOperations === 1 ? '' : 's'} need review. ` : ''}The snapshot is from {offlineFacts?.lastSyncAt ? new Date(offlineFacts.lastSyncAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : lastUpdated}.</span></div><button type="button" className="outline-button" onClick={() => onOfflineNavigate?.('/dashboard/sync')}>Synchronization queue</button></section>}
-
-    {!summary && !offline && <div className="bw-overview-loading" aria-busy="true"><i/><i/><i/><i/></div>}
-    {offline && !summary && <section className="bw-overview-offline-note"><Activity size={16}/><div><b>No cloud dashboard snapshot is cached</b><span>Showing the authorized operational data saved on this device. Sign in while connected to refresh the business snapshot.</span></div></section>}
-
-    {summary && <div className="bw-overview-grid">
-      {widget('finance', <>
-        {financial ? <>
-          <div className="bw-finance-period">
+  const reportingPeriod = <div className="bw-finance-period">
             <div><strong>Reporting period</strong><span aria-live="polite">{appliedRange.from} to {appliedRange.to}{offline || !online ? ' · last saved view' : ''}</span></div>
-            <div className="bw-finance-presets" role="group" aria-label="Financial snapshot date ranges">
-              {overviewPresets.filter(([key]) => quickPeriods.includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-pressed={key === 'custom' ? showCustom || appliedPreset === 'custom' : appliedPreset === key && !showCustom} onClick={() => {
+            <div className="bw-finance-presets" role="group" aria-label={shopWorkspace ? "Shop sales date ranges" : "Financial snapshot date ranges"}>
+              {overviewPresets.filter(([key]) => (shopWorkspace ? ['today', 'this-week', 'this-month', 'custom'] : quickPeriods).includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-expanded={key === 'custom' ? showCustom : undefined} aria-pressed={key === 'custom' ? showCustom || appliedPreset === 'custom' : appliedPreset === key && !showCustom} onClick={() => {
                 setRangeError('');
                 if (key === 'custom') {
                   if (!showCustom) { setRange(appliedRange); setPreset('custom'); }
@@ -284,7 +258,7 @@ export function OverviewDashboard({
                 }
                 setShowCustom(false);
                 void loadSummary(overviewPresetRange(key), divisionId, locationId, key);
-              }}>{key === 'custom' ? 'Custom range' : label}</button>)}
+              }}>{key === 'custom' ? (shopWorkspace ? 'Date Range' : 'Custom range') : label}</button>)}
             </div>
             {showCustom && <form className="bw-overview-date-inputs bw-finance-custom" aria-label="Custom financial date range" onSubmit={event => {
               event.preventDefault();
@@ -294,7 +268,42 @@ export function OverviewDashboard({
               <label>To<input type="date" required value={range.to} min={range.from || undefined} disabled={offline || !online || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label>
               <button className="outline-button" type="submit" disabled={offline || !online || loading}>Apply range</button>
             </form>}
-          </div>
+          </div>;
+
+  return <section className="bw-overview" aria-label={shopWorkspace ? "Shop dashboard" : "Business overview"}>
+    <header className="bw-overview-heading">
+      <div><p className="eyebrow">OPERATIONS / OVERVIEW</p><h1>{appliedDivisionId === 'aquarium-shop' ? 'Main shop dashboard' : 'Business overview'}</h1><p>{summary ? `${summary.range.from} to ${summary.range.to}` : 'Sales, stock and scheduled work in one place.'}</p></div>
+      <div className="bw-overview-heading-actions">
+        {shopWorkspace && hasPermission(role, 'sales.create') && <Drill href="/dashboard/pos" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-action"><ShoppingCart size={18} aria-hidden="true"/> New Sale</Drill>}
+        <span className={`bw-overview-connect-pill${offline ? ' is-offline' : ''}`} role="status">{offline ? 'Offline snapshot' : 'Cloud data'}</span>
+        <button type="button" className="outline-button" aria-expanded={customize} aria-controls="overview-widget-settings" onClick={() => { setCustomize(value => !value); setFullScreen(null); }}><Settings2 size={14}/> Customize</button>
+        <button type="button" className="outline-button" disabled={!summary || offline} onClick={exportSummary}><Download size={14}/> Export</button>
+        <button type="button" className="outline-button" disabled={loading || offline || !online} onClick={() => void loadSummary(appliedRange, appliedDivisionId, appliedLocationId)}><RefreshCw size={14} className={loading ? 'is-spinning' : ''}/> {loading ? 'Refreshing' : 'Refresh'}</button>
+      </div>
+    </header>
+
+    {shopWorkspace && <section className="bw-overview-controls bw-shop-period" aria-label="Main Shop filters">{reportingPeriod}</section>}
+
+    {customize && <section className="bw-overview-customize" id="overview-widget-settings" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
+
+    {!shopWorkspace && <form className="bw-overview-controls" aria-label="Dashboard filters" onSubmit={event => { event.preventDefault(); void loadSummary(range, divisionId, locationId, preset); }}>
+      <label><CalendarDays size={14}/><span>Period</span><select value={preset} disabled={offline || loading} onChange={event => applyPreset(event.target.value as OverviewPreset)}>{overviewPresets.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      {preset === 'custom' && !showCustom && <div className="bw-overview-date-inputs"><label>From<input type="date" value={range.from} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, from: event.target.value }))}/></label><label>To<input type="date" value={range.to} disabled={offline || loading} onChange={event => setRange(current => ({ ...current, to: event.target.value }))}/></label></div>}
+      <label><span>Division</span><select value={divisionId} disabled={offline || loading || !summary?.divisions.length} onChange={event => setDivision(event.target.value)}><option value="">All permitted divisions</option>{summary?.divisions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <label><span>Location</span><select value={locationId} disabled={offline || loading || !summary?.locations.length} onChange={event => setLocationId(event.target.value)}><option value="">All permitted locations</option>{summary?.locations.filter(row => !divisionId || row.divisionIds.includes(divisionId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <button className="outline-button bw-overview-apply" type="submit" disabled={offline || loading}><ChevronDown size={14}/> Apply filters</button>
+      <span className="bw-overview-updated">Updated {lastUpdated}</span>
+    </form>}
+    {(error || rangeError) && <p className="form-error" role="alert">{rangeError || error}</p>}
+    {offline && <section className="bw-overview-offline-note"><Wallet size={16}/><div><b>Showing the last encrypted cloud snapshot</b><span>{offlineFacts?.pendingOperations ? `${offlineFacts.pendingOperations} local transaction${offlineFacts.pendingOperations === 1 ? '' : 's'} queued to sync. ` : 'New offline transactions are not included in cloud totals yet. '}{offlineFacts?.conflictOperations ? `${offlineFacts.conflictOperations} sync item${offlineFacts.conflictOperations === 1 ? '' : 's'} need review. ` : ''}The snapshot is from {offlineFacts?.lastSyncAt ? new Date(offlineFacts.lastSyncAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' }) : lastUpdated}.</span></div><button type="button" className="outline-button" onClick={() => onOfflineNavigate?.('/dashboard/sync')}>Synchronization queue</button></section>}
+
+    {!summary && !offline && <div className="bw-overview-loading" aria-busy="true"><i/><i/><i/><i/></div>}
+    {offline && !summary && <section className="bw-overview-offline-note"><Activity size={16}/><div><b>No cloud dashboard snapshot is cached</b><span>Showing the authorized operational data saved on this device. Sign in while connected to refresh the business snapshot.</span></div></section>}
+
+    {summary && <div className="bw-overview-grid">
+      {widget('finance', <>
+        {financial ? <>
+          {!shopWorkspace && reportingPeriod}
           <div className="bw-overview-kpis">
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>{appliedDivisionId === 'aquarium-shop' ? 'Shop sales' : 'Sales and service invoices'}</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
             {financial.serviceFinance && <Drill href={drillUrl('/dashboard/sales', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
@@ -305,11 +314,11 @@ export function OverviewDashboard({
             <Drill href={purchaseHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Goods received</span><b>{moneyText(financial.purchaseAmount)}</b><small>{textNumber(financial.purchaseCount)} supplier receipts · inventory additions</small><em>{percentLabel(percentage(financial.purchaseAmount, financial.previous.purchaseAmount))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Average invoice</span><b>{financial.shopSalesIncluded ? moneyText(financial.averageInvoice) : '—'}</b><small>Posted invoice value per transaction</small><em>{percentLabel(percentage(financial.salesCount ? Number(financial.salesAmount) / financial.salesCount : 0, financial.previous.salesCount ? Number(financial.previous.salesAmount) / financial.previous.salesCount : 0))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Invoice discounts</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesDiscounts) : '—'}</b><small>Invoice and line discounts recorded</small><em>{textNumber(financial.salesCount)} invoices in current period</em></Drill>
-            <Drill href="/dashboard/customers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Customer receivables</span><b>{moneyText(financial.customerReceivables)}</b><small>Current shared customer balance</small><em>Point-in-time · all divisions</em></Drill>
-            <Drill href="/dashboard/suppliers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Supplier payables</span><b>{moneyText(financial.supplierPayables)}</b><small>Current shared supplier balance</small><em>Point-in-time · all divisions</em></Drill>
+            {!shopWorkspace && <Drill href="/dashboard/customers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Customer receivables</span><b>{moneyText(financial.customerReceivables)}</b><small>Current shared customer balance</small><em>Point-in-time · all divisions</em></Drill>}
+            {!shopWorkspace && <Drill href="/dashboard/suppliers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Supplier payables</span><b>{moneyText(financial.supplierPayables)}</b><small>Current shared supplier balance</small><em>Point-in-time · all divisions</em></Drill>}
           </div>
-          {financial.inventoryValue !== null && <div className="bw-overview-finance-strip"><span>Customer advances <b>{moneyText(financial.customerAdvances)}</b></span><span>Supplier advances <b>{moneyText(financial.supplierAdvances)}</b></span><span>Inventory value <b>{moneyText(financial.inventoryValue)}</b></span></div>}
-          <p className="bw-overview-disclosure">Combined invoice totals are before returns. Service income is net of returns, and recorded payments and balances are for the service invoices in the selected dates. Card and bank amounts are not independently verified. Purchase totals show goods received, not expenses.</p>
+          {financial.inventoryValue !== null && <div className="bw-overview-finance-strip">{!shopWorkspace && <><span>Customer advances <b>{moneyText(financial.customerAdvances)}</b></span><span>Supplier advances <b>{moneyText(financial.supplierAdvances)}</b></span></>}<span>Inventory value <b>{moneyText(financial.inventoryValue)}</b></span></div>}
+          <p className="bw-overview-disclosure">{shopWorkspace ? 'Shop invoice totals are before returns.' : 'Combined invoice totals are before returns. Service income is net of returns, and recorded payments and balances are for the service invoices in the selected dates.'} Card and bank amounts are not independently verified. Purchase totals show goods received, not expenses.</p>
         </> : <div className="bw-overview-restricted"><Wallet size={18}/><div><b>Financial totals are restricted for this role</b><span>Open operational information is limited to your assigned business permissions.</span></div></div>}
       </>, 'span-12')}
 
@@ -371,11 +380,11 @@ export function OverviewDashboard({
           {hasPermission(role, 'purchases.manage') && <Drill href="/dashboard/purchases" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><PackageCheck size={14}/> Receive stock</Drill>}
           {hasPermission(role, 'products.manage') && <Drill href="/dashboard/products" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><Boxes size={14}/> Add product</Drill>}
           {hasPermission(role, 'customers.manage') && <Drill href="/dashboard/customers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><UsersRound size={14}/> Add customer</Drill>}
-          {hasPermission(role, 'farm.manage') && <Drill href="/dashboard/farm" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><Fish size={14}/> Farm record</Drill>}
-          {hasPermission(role, 'service.manage') && <Drill href="/dashboard/service" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><Wrench size={14}/> Service job</Drill>}
+          {!shopWorkspace && hasPermission(role, 'farm.manage') && <Drill href="/dashboard/farm" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><Fish size={14}/> Farm record</Drill>}
+          {!shopWorkspace && hasPermission(role, 'service.manage') && <Drill href="/dashboard/service" offline={offline} onOfflineNavigate={onOfflineNavigate} className="outline-button"><Wrench size={14}/> Service job</Drill>}
           <button type="button" className="outline-button" disabled={offline || !online} onClick={requestSync}><RefreshCw size={14}/> Synchronize now</button>
         </div>
-        <div className="bw-overview-live-counts"><span>Products <b>{textNumber(summary.operations.productCount)}</b></span><span>Customers <b>{textNumber(summary.operations.customerCount)}</b></span><span>Suppliers <b>{textNumber(summary.operations.supplierCount)}</b></span><span>Open registers <b>{textNumber(summary.operations.openCashSessions)}</b></span></div>
+        <div className="bw-overview-live-counts">{!shopWorkspace && <><span>Products <b>{textNumber(summary.operations.productCount)}</b></span><span>Customers <b>{textNumber(summary.operations.customerCount)}</b></span><span>Suppliers <b>{textNumber(summary.operations.supplierCount)}</b></span></>}<span>Open registers <b>{textNumber(summary.operations.openCashSessions)}</b></span></div>
       </>, 'span-12')}
 
       {widget('activity', <>
@@ -387,21 +396,5 @@ export function OverviewDashboard({
     {offline && offlineFacts && <section className="bw-overview-local-facts"><header><h2>Available on this device</h2><span>Cached and locally recorded operational data</span></header><div className="bw-overview-facts-grid"><article><span>Cached products</span><b>{textNumber(offlineFacts.products)}</b></article><article><span>Cached customers</span><b>{textNumber(offlineFacts.customers)}</b></article><article><span>Queued local transactions</span><b>{textNumber(offlineFacts.pendingOperations)}</b></article><article><span>Sync items to review</span><b>{textNumber(offlineFacts.conflictOperations)}</b></article><article><span>Low stock</span><b>{textNumber(offlineFacts.lowStock)}</b></article><article><span>Out of stock</span><b>{textNumber(offlineFacts.outOfStock)}</b></article>{offlineFacts.stockValue !== null && <article><span>Cached stock value</span><b>{moneyText(offlineFacts.stockValue)}</b></article>}</div></section>}
 
     <footer className="bw-overview-footer"><span>Cloud-confirmed records are current as of the timestamp above.</span><span>Balances are point-in-time values; period filters apply to transaction and operating activity where supported.</span></footer>
-  </section>;
-
-  if (!simpleShop) return reports;
-  return <section className="bw-pos-main-dashboard" aria-label="Shop dashboard">
-    <header className="bw-pos-main-dashboard-heading">
-      <div><h1>Main shop dashboard</h1><p>{appliedRange.from === appliedRange.to ? appliedRange.from : `${appliedRange.from} to ${appliedRange.to}`}</p></div>
-      {hasPermission(role, 'sales.create') && <Drill href="/dashboard/pos" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-action"><ShoppingCart size={18} aria-hidden="true"/> New Sale</Drill>}
-    </header>
-    <div className="bw-pos-main-stats" aria-label="Shop summary">
-      {financial?.shopSalesIncluded && <>
-        <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat bw-pos-main-stat-primary"><span>Shop sales</span><b>{moneyText(financial.salesAmount)}</b></Drill>
-        <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat"><span>Transactions</span><b>{textNumber(financial.salesCount)}</b></Drill>
-      </>}
-      {typeof summary.operations.lowStockCount === 'number' && <Drill href={inventoryHref('low')} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-pos-main-stat"><span>Low-stock items</span><b>{textNumber(summary.operations.lowStockCount)}</b></Drill>}
-    </div>
-    <details className="bw-pos-main-report"><summary>Detailed reports and filters</summary>{reports}</details>
   </section>;
 }

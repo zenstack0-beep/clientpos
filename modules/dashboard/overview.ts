@@ -131,7 +131,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     }
   }
   if (query.locationId && !locations.some(location => location.id === query.locationId)) throw new Error('OVERVIEW_LOCATION_FORBIDDEN');
-  const selectedLocationIds = query.locationId ? [query.locationId] : locations.map(row => row.id);
+  const selectedLocationIds = query.locationId ? [query.locationId] : locations.filter(row => query.divisionId !== 'aquarium-shop' || row.id === 'aquarium-shop').map(row => row.id);
   const locationFilter = query.locationId || '';
   const selectedSalesDivisions = selectedDivisionIds.filter(id => (id === 'aquarium-shop' || id === 'aquarium-service') && (!query.locationId || locations.some(location => location.id === query.locationId && location.divisionIds.includes(id))));
   const ownSales = !hasPermission(user.role, 'sales.read.all') && hasPermission(user.role, 'sales.read.own');

@@ -40,3 +40,7 @@
   .pos-main-layout .erp-page-slot .dashboard-main { padding-right: 22px; padding-left: 22px; }
   .pos-main-layout .pos-products .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 }
+.bw-overview-controls.bw-shop-period { display: block; }
+.bw-shop-period > .bw-finance-period { margin: 0; padding: 0; border: 0; background: transparent; }
+.bw-shop-period .bw-finance-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.bw-shop-period .bw-finance-presets button { min-height: 38px; }
