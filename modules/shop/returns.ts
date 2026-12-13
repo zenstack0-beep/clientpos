@@ -11,7 +11,7 @@ import { calculateReturnAmounts } from './return-math';
 
 type Actor = { id: string; role: string; deviceId?: string };
 type SaleLine = { productId: string; name: string; quantity: Decimal128; netAmount: Decimal128; stockUnitCost: Decimal128; costOfGoodsSold: Decimal128; unitId?: string; trackStock?: boolean };
-type ReturnLine = { lineIndex: number; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
+type ReturnLine = { lineIndex: number; restock?: boolean; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type SaleRecord = { id: string; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
 type ReturnLineAggregate = { _id: number; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type ReturnTenderAggregate = { _id: string; refundAmount: Decimal128; receivableApplied: Decimal128 };
@@ -73,7 +73,8 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
 
     const tracksStock = source.trackStock;
     if (typeof tracksStock !== 'boolean') throw new Error('RETURN_STOCK_SNAPSHOT_MISSING');
-    if (tracksStock && requestedQuantity.gt(0)) {
+    const restock = tracksStock && requested.restock !== false;
+    if (restock && requestedQuantity.gt(0)) {
       const balanceId = `${source.productId}|${sale.locationId}`;
       const balances = database.collection<Record<string, unknown> & { _id: string }>('stock_balances');
       const current = await balances.findOne({ _id: balanceId }, { session });
@@ -99,9 +100,11 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
         occurredAt: new Date(draft.occurredAt || Date.now()), createdAt: now
       }, { session });
     }
-    savedLines.push({ lineIndex: requested.lineIndex, quantity: Decimal128.fromString(requestedQuantity.toFixed(unit.precision)), netAmount: Decimal128.fromString(currency(netAmount)), costAmount: Decimal128.fromString(currency(costAmount)) });
+    savedLines.push({ lineIndex: requested.lineIndex, quantity: Decimal128.fromString(requestedQuantity.toFixed(unit.precision)), netAmount: Decimal128.fromString(currency(netAmount)), costAmount: Decimal128.fromString(currency(costAmount)), ...(requested.restock === false && { restock: false }) });
     refundAmount = refundAmount.plus(netAmount);
-    returnCost = returnCost.plus(costAmount);
+    // Keep the historical cost on every return line for proportional rounding,
+    // but only reverse COGS for goods that actually went back into stock.
+    if (restock) returnCost = returnCost.plus(costAmount);
   }
   refundAmount = money(refundAmount);
   if (!refundAmount.gt(0)) throw new Error('RETURN_AMOUNT_INVALID');

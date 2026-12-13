@@ -2,11 +2,12 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-const { requireUser } = vi.hoisted(() => ({ requireUser: vi.fn() }));
-vi.mock('@/lib/auth/current-user', () => ({ requireUser }));
+const { requireUser, getAuthenticatedUser } = vi.hoisted(() => ({ requireUser: vi.fn(), getAuthenticatedUser: vi.fn() }));
+vi.mock('@/lib/auth/current-user', () => ({ requireUser, getAuthenticatedUser }));
 vi.mock('@/modules/dashboard/overview', () => ({ overviewDivisionScope: (role: string) => role === 'owner' ? ['aquarium-shop', 'aquarium-service'] : ['aquarium-shop'] }));
-vi.mock('next/link', () => ({ default: ({ href, children }: React.PropsWithChildren<{ href: string }>) => React.createElement('a', { href }, children) }));
+vi.mock('next/link', () => ({ default: ({ children, prefetch, ...props }: React.ComponentProps<'a'> & { prefetch?: boolean }) => { void prefetch; return React.createElement('a', props, children); } }));
 
+import { GET as exportSales } from '@/app/api/sales/history-export/route';
 import SalesHistory from '@/app/dashboard/sales/page';
 import ServiceInvoices from '@/app/dashboard/service/invoices/page';
 
@@ -20,7 +21,7 @@ describe('Sales history paging', () => {
     const find = vi.fn((_filter: object, { skip, limit }: { skip: number; limit: number }) => ({ toArray: async () => docs.slice(skip, skip + limit) }));
     const findAllocations = vi.fn((_filter: object) => ({ toArray: async () => [] }));
     requireUser.mockResolvedValue({ user: { id: 'synthetic-cashier', role: 'cashier', name: 'QA cashier' }, database: {
-      collection: (name: string) => name === 'sales' ? { countDocuments, find } : { find: findAllocations },
+      collection: (name: string) => name === 'sales' ? { countDocuments, find, aggregate: () => ({ next: async () => ({ total: '21000' }) }) } : { find: findAllocations },
     } });
     const query = { page: '9', divisionId: 'fish-farm', locationId: 'blocked-location', productId: 'sku_TEST' };
     const document = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve(query) }));
@@ -31,6 +32,9 @@ describe('Sales history paging', () => {
     expect(document).toContain('Invoice #201');
     expect(document).not.toContain('Invoice #200');
     expect(document).toContain('Page 9 of 9');
+    expect(document).toContain('210 invoices · Total LKR 21000.00');
+    expect(document).toContain('aria-label="View invoice Invoice #201"');
+    expect(document).toContain('Invoice, customer, product or IMEI');
     expect(document).toContain('productId=sku_TEST&amp;page=8');
   });
 });
@@ -46,7 +50,7 @@ describe('Sales division separation', () => {
     const find = vi.fn((query: Parameters<typeof select>[0]) => ({ toArray: async () => select(query) }));
     const countDocuments = vi.fn(async (query: Parameters<typeof select>[0]) => select(query).length);
     requireUser.mockResolvedValue({ user: {id:'owner', role:'owner', name:'QA Owner'}, database: {
-      collection: (name: string) => name === 'sales' ? { find, countDocuments } : { find: () => ({ toArray: async () => [] }) }
+      collection: (name: string) => name === 'sales' ? { find, countDocuments, aggregate: () => ({ next: async () => ({ total: '100' }) }) } : { find: () => ({ toArray: async () => [] }) }
     } });
     const shop = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({ divisionId:'aquarium-service' }) }));
     const service = renderToStaticMarkup(await ServiceInvoices({ searchParams: Promise.resolve({ divisionId:'aquarium-shop' }) }));
@@ -63,5 +67,25 @@ describe('Sales division separation', () => {
     const service = renderToStaticMarkup(await ServiceInvoices({searchParams:Promise.resolve({})}));
     expect(service).toContain('Access denied');
     expect(collection).not.toHaveBeenCalled();
+  });
+});
+
+describe('Sales history CSV', () => {
+  it('scopes the cashier export and safely serializes spreadsheet data', async () => {
+    const find = vi.fn(() => ({ toArray: async () => [{ id: 'shop', invoiceNumber: 'SHOP-TEST', customerName: '=1+2', totalAmount: '100', paidAmount: '80', dueAmount: '20', createdByUserId: 'cashier' }] }));
+    getAuthenticatedUser.mockResolvedValue({ user: { id: 'cashier', role: 'cashier', name: 'QA Cashier' }, database: {
+      collection: (name: string) => name === 'sales' ? { find } : { find: () => ({ toArray: async () => [] }) }
+    } });
+    const csvResponse = await exportSales(new Request('http://localhost/api/sales/history-export?q=%5B%2B&productId=sku_TEST&divisionId=aquarium-service'));
+    expect(csvResponse.status).toBe(200);
+    expect(csvResponse.headers.get('content-type')).toContain('text/csv');
+    expect(await csvResponse.text()).toContain('"' + "'=1+2" + '"');
+    expect(find).toHaveBeenCalledWith({
+      divisionId: { $in: ['aquarium-shop'] }, createdByUserId: 'cashier', 'items.productId': 'sku_TEST',
+      $or: expect.arrayContaining([{ customerName: { $regex: String.raw`\[\+`, $options: 'i' } }])
+    }, expect.objectContaining({ limit: 5001 }));
+    const denied = await exportSales(new Request('http://localhost/api/sales/history-export?scope=service'));
+    expect(denied.status).toBe(403);
+    expect(find).toHaveBeenCalledTimes(1);
   });
 });

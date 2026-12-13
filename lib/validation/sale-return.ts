@@ -7,7 +7,7 @@ export const saleReturnSchema = z.object({
   saleId: z.string().uuid(),
   cashSessionId: z.string().uuid().optional(),
   divisionId: z.string().min(1).max(64),
-  lines: z.array(z.object({ lineIndex: z.number().int().min(0).max(99), quantity: positiveQuantity }).strict()).min(1).max(100),
+  lines: z.array(z.object({ lineIndex: z.number().int().min(0).max(99), quantity: positiveQuantity, restock: z.boolean().optional() }).strict()).min(1).max(100),
   refundMethod: z.enum(['cash', 'card', 'bank_transfer', 'customer_credit']),
   reason: z.string().trim().min(2).max(240),
   originMode: z.enum(['online', 'offline']).default('online'),

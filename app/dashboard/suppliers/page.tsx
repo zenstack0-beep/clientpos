@@ -1,31 +1,70 @@
 import Link from 'next/link';
-import { ChevronLeft, Truck } from 'lucide-react';
+import { Decimal128 } from 'mongodb';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
-import { SupplierForm } from './supplier-form';
-import { PaymentForm } from '../payments/payment-form';
-
+import { money } from '@/lib/financial/decimal';
 import { pagination } from '@/lib/pagination';
 import { ListPagination } from '../list-pagination';
+import { SupplierWorkspace } from './supplier-workspace';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SuppliersPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default async function SuppliersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
   const { user, database } = await requireUser();
-  if (!hasPermission(user.role, 'suppliers.manage')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot manage suppliers.</p><Link href="/dashboard">Back to overview</Link></section>;
+  if (!hasPermission(user.role, 'suppliers.manage')) return <section className="offline-page"><h1>Access denied</h1><Link href="/dashboard">Back to overview</Link></section>;
   const params = await searchParams;
-  const records = database.collection('suppliers');
+  const q = typeof params.q === 'string' ? params.q.trim().slice(0, 100) : '';
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const active = { active: { $ne: false } };
+  const filter = q ? { ...active, $or: ['name', 'companyName', 'phone', 'contact', 'email'].map(key => ({ [key]: { $regex: escaped, $options: 'i' } })) } : active;
+  const suppliers = database.collection('suppliers');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const dayStart = new Date(today + 'T00:00:00+05:30');
+  const monthStart = new Date(today.slice(0, 7) + '-01T00:00:00+05:30');
   const canPay = hasPermission(user.role, 'suppliers.payment');
-  const paging = pagination(params.page, await records.countDocuments({ active: true }));
-  const [suppliers, paymentOptions, balances, cashSession] = await Promise.all([
-    records.find({ active: true }, { projection: { _id: 0, id: 1, name: 1, companyName: 1, phone: 1, email: 1, address: 1 }, sort: { name: 1, _id: 1 }, skip: paging.offset, limit: paging.pageSize }).toArray(),
-    canPay ? records.find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1 }, limit: 500 }).toArray() : Promise.resolve([]),
-    hasPermission(user.role, 'suppliers.payment') ? database.collection('supplier_balances').find({}, { projection: { _id: 0, supplierId: 1, balance: 1, advance: 1 } }).toArray() : Promise.resolve([]),
-    hasPermission(user.role, 'sales.create') ? database.collection('cash_sessions').findOne({ cashierUserId: user.id, status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, divisionId: 1 } }) : Promise.resolve(null)
+  const canView = hasPermission(user.role, 'accounting.read');
+  const canReadMoney = canView || canPay;
+  const paging = pagination(params.page, await suppliers.countDocuments(filter));
+  const zero = Decimal128.fromString('0.00');
+  const [rows, count, totals, balance, session] = await Promise.all([
+    suppliers.find(filter, { projection: { _id: 0, id: 1, name: 1, companyName: 1, phone: 1, email: 1, address: 1, contact: 1, whatsapp: 1, terms: 1, notes: 1 }, sort: { name: 1, _id: 1 }, skip: paging.offset, limit: paging.pageSize }).toArray(),
+    q ? suppliers.countDocuments(active) : Promise.resolve(paging.total),
+    canReadMoney ? database.collection('purchases').aggregate([
+      { $match: { occurredAt: { $gte: monthStart }, status: { $ne: 'void' }, void: { $ne: true } } },
+      { $group: { _id: null, month: { $sum: '$totalAmount' }, day: { $sum: { $cond: [{ $gte: ['$occurredAt', dayStart] }, '$totalAmount', zero] } } } }
+    ]).next() : Promise.resolve(null),
+    canReadMoney ? database.collection('supplier_balances').aggregate([
+      { $match: { balance: { $gt: zero } } }, { $group: { _id: null, total: { $sum: '$balance' } } }
+    ]).next() : Promise.resolve(null),
+    canPay ? database.collection('cash_sessions').findOne({ cashierUserId: user.id, status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, divisionId: 1 } }) : Promise.resolve(null)
   ]);
-  const balanceBySupplier = new Map(balances.map(row => [String(row.supplierId), String(row.balance || '0.00')]));
-  const paymentParties = paymentOptions.map(row => ({ id: String(row.id), name: String(row.name), balance: balanceBySupplier.get(String(row.id)) || '0.00' }));
-  const canViewStatements = hasPermission(user.role, 'accounting.read');
-  const safeCashSession = cashSession ? { id: String(cashSession.id), registerName: String(cashSession.registerName), divisionId: String(cashSession.divisionId) } : null;
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Suppliers</h1><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><Truck size={20}/></div><div><p className="eyebrow">CENTRAL SUPPLIER DIRECTORY</p><h2>Suppliers</h2><p>Supplier details support purchasing, goods received, and payable tracking.</p></div></div><SupplierForm/><PaymentForm kind="supplier" parties={paymentParties} userId={user.id} canPay={canPay} cashSession={safeCashSession}/><div className="table-wrap"><table><thead><tr><th>Supplier</th><th>Company</th><th>Phone</th><th>Email</th><th>Address</th></tr></thead><tbody>{suppliers.map(row => <tr key={String(row.id)}><td><b>{canViewStatements ? <Link className="table-link" href={`/dashboard/suppliers/${String(row.id)}`}>{String(row.name)}</Link> : String(row.name)}</b></td><td>{String(row.companyName || '—')}</td><td>{String(row.phone || '—')}</td><td>{String(row.email || '—')}</td><td>{String(row.address || '—')}</td></tr>)}</tbody></table>{suppliers.length === 0 && <p className="table-empty">No suppliers yet.</p>}</div><ListPagination pathname="/dashboard/suppliers" params={params} paging={paging} label="Suppliers"/></section></div>;
+  const ids = rows.map(row => String(row.id));
+  // Purchase dueAmount is set at receiving. Later payments and return credits are allocations.
+  const open = canReadMoney && ids.length ? await database.collection('purchases').aggregate([
+    { $match: { supplierId: { $in: ids }, dueAmount: { $gt: zero }, status: { $ne: 'void' }, void: { $ne: true } } },
+    { $lookup: { from: 'supplier_payment_allocations', localField: 'id', foreignField: 'purchaseId',
+      pipeline: [{ $group: { _id: null, amount: { $sum: '$amount' } } }], as: 'paid' } },
+    { $project: { supplierId: 1, divisionId: 1, open: { $max: [zero, { $subtract: ['$dueAmount', { $ifNull: [{ $arrayElemAt: ['$paid.amount', 0] }, zero] }] }] } } },
+    { $group: { _id: { supplierId: '$supplierId', divisionId: '$divisionId' }, amount: { $sum: '$open' } } }
+  ]).toArray() : [];
+  const bySupplier = new Map<string, Array<{ id: string; amount: string }>>();
+  for (const entry of open) if (money(String(entry.amount)).gt(0)) {
+    const supplierId = String(entry._id.supplierId);
+    const current = bySupplier.get(supplierId) || [];
+    current.push({ id: String(entry._id.divisionId), amount: money(String(entry.amount)).toFixed(2) });
+    bySupplier.set(supplierId, current);
+  }
+  const safeRows = rows.map(row => {
+    const dues = bySupplier.get(String(row.id)) || [];
+    return { id: String(row.id), name: String(row.name || ''), companyName: String(row.companyName || ''), phone: String(row.phone || ''), email: String(row.email || ''), contact: String(row.contact || ''), whatsapp: String(row.whatsapp || ''), terms: String(row.terms || ''), notes: String(row.notes || ''), address: String(row.address || ''), dues, balance: dues.reduce((sum, due) => sum.plus(due.amount), money('0')).toFixed(2) };
+  });
+  const amount = (v: unknown) => 'LKR ' + money(String(v ?? '0')).toFixed(2);
+  const metrics = [{ label: 'Suppliers', value: count }, ...(canReadMoney ? [
+    { label: 'Purchases today', value: amount(totals?.day) }, { label: 'Purchases this month', value: amount(totals?.month) }, { label: 'Outstanding balances', value: amount(balance?.total) }
+  ] : [])];
+  const cashSession = session ? { id: String(session.id), divisionId: String(session.divisionId), registerName: String(session.registerName || 'cash') } : null;
+  return <div className="dashboard-shell"><section className="dashboard-main">
+    <SupplierWorkspace rows={safeRows} metrics={metrics} q={q} canView={canView} canPay={canPay} canReadMoney={canReadMoney} userId={user.id} cashSession={cashSession}/>
+    <ListPagination pathname="/dashboard/suppliers" params={params} paging={paging} label="Suppliers"/>
+  </section></div>;
 }

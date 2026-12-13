@@ -124,6 +124,7 @@ export async function createSupplierPaymentInTransaction(database: Db, session: 
   const requested = await allocateOldest(database, session, { collection: 'purchases', allocationCollection: 'supplier_payment_allocations', entityField: 'supplierId', entityId: supplier.id, divisionId: draft.divisionId, paymentId: draft.paymentId, amount: paymentAmount });
   const projectedDue = decimal(currentBalance?.balance?.toString() || '0');
   const applied = Decimal.min(paymentAmount, requested.totalOpen, projectedDue);
+  if (draft.applyToOpenPurchasesOnly && applied.lt(paymentAmount)) throw new Error('SUPPLIER_PAYMENT_EXCEEDS_DUE');
   const advance = money(paymentAmount.minus(applied));
   if (applied.lt(requested.allocations.reduce((sum, row) => sum.plus(row.amount), new Decimal(0)))) throw new Error('SUPPLIER_LEDGER_RECONCILIATION_REQUIRED');
   await database.collection('supplier_balances').updateOne({ supplierId: supplier.id }, {

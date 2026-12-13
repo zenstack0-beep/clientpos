@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     if (code === 'PAYMENT_ID_CONFLICT') return NextResponse.json({ error: 'This payment ID belongs to another payment.' }, { status: 409 });
     if (code === 'DIVISION_UNAVAILABLE') return NextResponse.json({ error: 'This division is unavailable.' }, { status: 400 });
     if (code === 'SUPPLIER_UNAVAILABLE') return NextResponse.json({ error: 'This supplier is unavailable.' }, { status: 400 });
+    if (code === 'SUPPLIER_PAYMENT_EXCEEDS_DUE') return NextResponse.json({ error: 'The open balance changed. Refresh and enter an amount no higher than the remaining balance for this division.' }, { status: 409 });
     if (code === 'SUPPLIER_LEDGER_RECONCILIATION_REQUIRED') return NextResponse.json({ error: 'Supplier invoices and balance need reconciliation before this payment can be posted.' }, { status: 409 });
     if (code === 'CASH_SESSION_REQUIRED') return NextResponse.json({ error: 'Open your division cash register before paying a supplier in cash.' }, { status: 400 });
     if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });

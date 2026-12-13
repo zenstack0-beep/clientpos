@@ -111,3 +111,6 @@
 @media screen {
   :global(.erp-app-shell[data-theme="dark"]) article.bill { background:#fff; color:var(--bill-ink); }
 }
+
+.invoiceActions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; max-width:940px; margin:0 auto 16px; }
+.invoiceReturn { max-width:940px; margin:0 auto 16px; scroll-margin-top:80px; }

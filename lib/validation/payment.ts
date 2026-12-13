@@ -18,6 +18,6 @@ function cashSessionMatchesMethod(value: { method: 'cash' | 'card' | 'bank_trans
 }
 
 export const customerPaymentSchema = z.object({ ...commonPayment, customerId: z.string().uuid() }).strict().superRefine(cashSessionMatchesMethod);
-export const supplierPaymentSchema = z.object({ ...commonPayment, supplierId: z.string().uuid() }).strict().superRefine(cashSessionMatchesMethod);
+export const supplierPaymentSchema = z.object({ ...commonPayment, supplierId: z.string().uuid(), applyToOpenPurchasesOnly: z.literal(true).optional() }).strict().superRefine(cashSessionMatchesMethod);
 export type CustomerPaymentDraft = z.infer<typeof customerPaymentSchema>;
 export type SupplierPaymentDraft = z.infer<typeof supplierPaymentSchema>;

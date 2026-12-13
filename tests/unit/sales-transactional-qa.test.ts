@@ -94,6 +94,25 @@ describe.skipIf(process.env.BW_SALES_LOCAL_QA !== '1')('Blue Water POS transacti
     expect(await db.collection('journal_entries').countDocuments({ transactionId: request.returnId })).toBe(1);
   }, 20_000);
 
+  it('records a damaged return without increasing inventory or reversing its cost', async () => {
+    const sale = saleFixture();
+    const original = await postSale(makeRequest('/api/sales', { ...sale, payments: [tender] }));
+    expect(original.status, JSON.stringify(await original.clone().json())).toBe(201);
+    const before = await stock();
+    const returnId = randomUUID();
+    const path = '/api/sales/' + sale.saleId + '/returns';
+    const response = await postReturn(makeRequest(path, { returnId, saleId: sale.saleId, divisionId,
+      lines: [{ lineIndex: 0, quantity: '1', restock: false }], refundMethod: 'bank_transfer', reason: 'Damaged fixture' }),
+      { params: Promise.resolve({ saleId: sale.saleId }) });
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
+    expect(String((await stock())?.onHand)).toBe(String(before?.onHand));
+    expect(String((await stock())?.stockValue)).toBe(String(before?.stockValue));
+    expect(await db.collection('inventory_movements').countDocuments({ operationId: returnId })).toBe(0);
+    expect((await db.collection('sale_returns').findOne({ id: returnId }))?.lines[0].restock).toBe(false);
+    const journal = await db.collection('journal_entries').findOne({ transactionId: returnId });
+    expect(journal?.lines.map((line: { accountId: string }) => line.accountId)).toEqual(['account-4100', 'account-1010']);
+  }, 20_000);
+
   it('uses the current active ID from phone lookup, then posts LKR 1200 credit and LKR 400 receipt leaving 800', async () => {
     const sale = saleFixture();
     const lookup = await lookupCustomer(makeRequest('/api/sales/customer-lookup', { phone: '0781002456' }));
