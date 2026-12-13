@@ -7,11 +7,12 @@ import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { ensurePurchaseReturnVarianceAccount } from '@/migrations/0010-purchase-returns';
 import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { purchaseReturnSchema, type PurchaseReturnDraft } from '@/lib/validation/purchase-return';
+import { assertPurchaseStockUnused } from './void-stock-guard';
 import { calculateInventoryReturnCost, calculatePurchaseReturnValue } from './return-math';
 
 type Actor = { id: string; role: string; deviceId?: string };
-type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: Decimal128; landedUnitCost: Decimal128; totalCost: Decimal128; allocations?: Array<{ locationId: string; quantity: string }> };
-type PurchaseRecord = { id: string; divisionId: string; locationId: string; supplierId: string; supplierName: string; purchaseNumber: string; items: PurchaseLine[]; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }>; status?: string; void?: boolean };
+type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: Decimal128; landedUnitCost: Decimal128; totalCost: Decimal128; allocations?: Array<{ locationId: string; quantity: string; transferId?: string }> };
+type PurchaseRecord = { id: string; divisionId: string; locationId: string; supplierId: string; supplierName: string; purchaseNumber: string; items: PurchaseLine[]; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }>; status?: string; void?: boolean; supplierInvoiceNumber?: string; createdByUserId?: string; createdAt?: Date; occurredAt?: Date };
 type ReturnLine = { lineIndex: number; quantity: Decimal128; totalCost: Decimal128; stockCost: Decimal128 };
 type LineAggregate = { _id: number; quantity: Decimal128; totalCost: Decimal128 };
 type TenderAggregate = { _id: string; refundAmount: Decimal128; payableApplied: Decimal128 };
@@ -42,6 +43,7 @@ export async function createPurchaseReturnInTransaction(database: Db, session: C
       throw new Error('PURCHASE_VOID_INVALID');
     }
   }
+  if (draft.voidPurchase) await assertPurchaseStockUnused(database, session, purchase);
   let cashSession: Awaited<ReturnType<typeof findOpenCashSession>> = null;
   if (draft.refundMethod === 'cash') {
     if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');

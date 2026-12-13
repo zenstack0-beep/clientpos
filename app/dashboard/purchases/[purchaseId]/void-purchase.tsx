@@ -43,7 +43,7 @@ export function VoidPurchase({ purchaseId, purchaseNumber, divisionId, lines }: 
     {open && <dialog ref={dialog} className={styles.dialog} aria-labelledby="void-purchase-title" onCancel={event => { event.preventDefault(); if (!busy) setOpen(false); }}>
       <form onSubmit={submit} className={styles.voidForm}>
         <h2 id="void-purchase-title">Void purchase {purchaseNumber}?</h2>
-        <p>This removes the received stock, reverses the open payable, and keeps any paid amount as supplier credit. The original invoice and reversal remain on record.</p>
+        <p>This removes the received stock, reverses the open payable, and keeps any paid amount as supplier credit. The original invoice and reversal remain on record. Items sold, used or moved after receipt block a void, even after restocking.</p>
         <label>Reason<textarea required minLength={2} maxLength={240} value={reason} onChange={e => setReason(e.target.value)} rows={3}/></label>
         {error && <p role="alert" className="form-error">{error}</p>}
         <div className={styles.invoiceActions}><button type="button" className="outline-button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button><button type="submit" className={styles.danger} disabled={busy}>{busy ? 'Voiding…' : 'Confirm void'}</button></div>

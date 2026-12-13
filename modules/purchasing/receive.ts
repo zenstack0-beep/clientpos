@@ -103,18 +103,20 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     }, { session });
     await products.updateOne({ id: row.product.id }, { $set: { cost: Decimal128.fromString(row.unitCost.toFixed(2)), latestPurchaseCost: Decimal128.fromString(row.unitCost.toFixed(2)), updatedAt: now } }, { session });
     inventoryValue = inventoryValue.plus(movementTotal);
+    const recordedAllocations = [];
     for (const allocation of row.allocations) {
-      await transferStockInTransaction(database, session, actor, {
+      const transfer = await transferStockInTransaction(database, session, actor, {
         transferId: randomUUID(), divisionId: draft.divisionId, destinationDivisionId: allocation.locationId,
         sourceLocationId: draft.locationId, destinationLocationId: allocation.locationId,
         productId: row.product.id, quantity: allocation.quantity, occurredAt: occurredAt.toISOString(), originMode: draft.originMode,
         notes: `Goods receiving · ${draft.supplierInvoiceNumber}`
       });
+      recordedAllocations.push({ ...allocation, transferId: transfer.transferId });
     }
     storedLines.push({ productId: row.product.id, name: row.product.name, sku: row.product.sku, unitId: row.product.unitId,
       quantity: Decimal128.fromString(row.quantity.toFixed(3)), purchaseUnitCost: Decimal128.fromString(row.unitCost.toFixed(2)),
       landedUnitCost: Decimal128.fromString(landedUnitCost.toFixed(8)), totalCost: Decimal128.fromString(movementTotal.toFixed(2)),
-      ...(row.allocations.length ? { allocations: row.allocations } : {}) });
+      ...(recordedAllocations.length ? { allocations: recordedAllocations } : {}) });
   }
   const paymentsTotal = draft.payments.reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0));
   if (paymentsTotal.gt(inventoryValue)) throw new Error('PAYMENT_EXCEEDS_TOTAL');

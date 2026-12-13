@@ -42,6 +42,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ pur
     const code = (cause as Error).message;
     if (code === 'PURCHASE_RETURN_ID_CONFLICT' || (cause as { code?: number }).code === 11000) return NextResponse.json({ error: 'This return ID conflicts with an existing return.' }, { status: 409 });
     const errors: Record<string, [string, number]> = {
+      PURCHASE_VOID_STOCK_USED: ['Cannot void: an item was sold, used, or moved after receipt. Restocking does not make the receipt eligible for void.', 409],
+      PURCHASE_VOID_HISTORY_UNAVAILABLE: ['Cannot verify the stock history for this purchase. Use the supplier return workflow instead.', 409],
       PURCHASE_VOID_NOT_AUTHORIZED: ['Only the owner can void a purchase.', 403],
       PURCHASE_ALREADY_VOID: ['This purchase was already voided.', 409],
       PURCHASE_VOID_PRIOR_RETURN: ['This purchase already has a return. Use supplier returns to handle the remaining items.', 409],
