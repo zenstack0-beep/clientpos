@@ -306,7 +306,7 @@ export function OverviewDashboard({
           {!shopWorkspace && reportingPeriod}
           <div className="bw-overview-kpis">
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>{appliedDivisionId === 'aquarium-shop' ? 'Shop sales' : 'Sales and service invoices'}</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
-            {financial.serviceFinance && <Drill href={drillUrl('/dashboard/sales', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
+            {financial.serviceFinance && <Drill href={drillUrl('/dashboard/service/invoices', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
               <span>Aquarium Service income</span><b>{moneyText(financial.serviceFinance.netInvoiced)}</b>
               <small>{textNumber(financial.serviceFinance.count)} invoices in range · net of returns</small>
               <em>Recorded payments {moneyText(financial.serviceFinance.netPayments)} · Due {moneyText(financial.serviceFinance.outstanding)}</em>

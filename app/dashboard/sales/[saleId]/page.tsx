@@ -74,7 +74,7 @@ export default async function SaleInvoicePage({ params }: { params: Promise<{ sa
   const titleCase = (value: string) => value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
   return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page">
     <div className={`${styles.toolbar} no-print`}>
-      <Link className="page-back-link" href="/dashboard/sales"><ChevronLeft size={15}/> Sales history</Link>
+      <Link className="page-back-link" href={sale.divisionId === "aquarium-service" ? "/dashboard/service/invoices" : "/dashboard/sales"}><ChevronLeft size={15}/> {sale.divisionId === "aquarium-service" ? "Service invoices" : "Shop sales history"}</Link>
       <PrintButton label={format === 'receipt' ? 'Print / save receipt' : 'Print / save invoice'}/>
     </div>
     {hasUnverifiedPayment && <p className={`${styles.staffNote} no-print`}>Staff only: payment verification pending.</p>}

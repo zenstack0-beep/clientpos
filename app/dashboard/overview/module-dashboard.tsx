@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Db } from 'mongodb';
 import { DashboardMetricCards, type DashboardMetric } from './dashboard-metric-cards';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
@@ -50,5 +51,6 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
   return <section className="bw-overview-widget" aria-label={heading}>
     <header className="bw-overview-widget-head"><h2>{heading}</h2><small>{summary.range.from} to {summary.range.to}</small></header>
     <DashboardMetricCards metrics={metrics}/>
+    {!isFarm && finance && <p><Link className="outline-button" href={`/dashboard/service/invoices?from=${encodeURIComponent(summary.range.from)}&to=${encodeURIComponent(summary.range.to)}`}>View service invoices</Link></p>}
   </section>;
 }

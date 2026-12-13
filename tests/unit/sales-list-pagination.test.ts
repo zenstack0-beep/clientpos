@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 const { requireUser } = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock('@/lib/auth/current-user', () => ({ requireUser }));
-vi.mock('@/modules/dashboard/overview', () => ({ overviewDivisionScope: () => ['aquarium-shop'] }));
+vi.mock('@/modules/dashboard/overview', () => ({ overviewDivisionScope: (role: string) => role === 'owner' ? ['aquarium-shop', 'aquarium-service'] : ['aquarium-shop'] }));
 vi.mock('next/link', () => ({ default: ({ href, children }: React.PropsWithChildren<{ href: string }>) => React.createElement('a', { href }, children) }));
 
 import SalesHistory from '@/app/dashboard/sales/page';
+import ServiceInvoices from '@/app/dashboard/service/invoices/page';
 
 describe('Sales history paging', () => {
   it('queries page nine with the same cashier and filters, and links back without discarding filters', async () => {
@@ -31,5 +32,36 @@ describe('Sales history paging', () => {
     expect(document).not.toContain('Invoice #200');
     expect(document).toContain('Page 9 of 9');
     expect(document).toContain('productId=sku_TEST&amp;page=8');
+  });
+});
+
+describe('Sales division separation', () => {
+  it('keeps Shop and Service in their respective histories even if the URL names the other division', async () => {
+    const row = { id: 'test-sale', customerName: 'Fixture customer', totalAmount: '100', paidAmount: '80', dueAmount: '20' };
+    const sales = [
+      { ...row, id: 'shop', invoiceNumber: 'SHOP-TEST', divisionId: 'aquarium-shop' },
+      { ...row, id: 'service', invoiceNumber: 'SERVICE-TEST', divisionId: 'aquarium-service' }
+    ];
+    const select = (query: { divisionId: { $in: string[] } }) => sales.filter(sale => query.divisionId.$in.includes(sale.divisionId));
+    const find = vi.fn((query: Parameters<typeof select>[0]) => ({ toArray: async () => select(query) }));
+    const countDocuments = vi.fn(async (query: Parameters<typeof select>[0]) => select(query).length);
+    requireUser.mockResolvedValue({ user: {id:'owner', role:'owner', name:'QA Owner'}, database: {
+      collection: (name: string) => name === 'sales' ? { find, countDocuments } : { find: () => ({ toArray: async () => [] }) }
+    } });
+    const shop = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({ divisionId:'aquarium-service' }) }));
+    const service = renderToStaticMarkup(await ServiceInvoices({ searchParams: Promise.resolve({ divisionId:'aquarium-shop' }) }));
+    expect(shop).toContain('SHOP-TEST');
+    expect(shop).not.toContain('SERVICE-TEST');
+    expect(service).toContain('SERVICE-TEST');
+    expect(service).not.toContain('SHOP-TEST');
+    expect(service).not.toContain('Create a sale');
+    expect(find.mock.calls.map(([query]) => query.divisionId.$in)).toEqual([['aquarium-shop'], ['aquarium-service']]);
+  });
+  it('does not let a cashier open the Service invoice list', async () => {
+    const collection = vi.fn();
+    requireUser.mockResolvedValue({ user: {id:'cashier',role:'cashier',name:'QA Cashier'}, database:{collection} });
+    const service = renderToStaticMarkup(await ServiceInvoices({searchParams:Promise.resolve({})}));
+    expect(service).toContain('Access denied');
+    expect(collection).not.toHaveBeenCalled();
   });
 });

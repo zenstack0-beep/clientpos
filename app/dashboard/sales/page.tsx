@@ -1,37 +1,7 @@
-import Link from 'next/link';
-import { ChevronLeft, ReceiptText } from 'lucide-react';
-import { requireUser } from '@/lib/auth/current-user';
-import { hasPermission } from '@/lib/auth/permissions';
-import { decimal } from '@/lib/financial/decimal';
-import Decimal from 'decimal.js';
-import { parseOverviewRange } from '@/modules/dashboard/date-range';
-import { overviewDivisionScope } from '@/modules/dashboard/overview';
-
-import { pagination } from '@/lib/pagination';
-import { ListPagination } from '../list-pagination';
+import { ScopedSalesHistory, type SalesHistoryParams } from './scoped-sales-history';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SalesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; divisionId?: string; locationId?: string; productId?: string; page?: string }> }) {
-  const { user, database } = await requireUser();
-  const canReadAll = hasPermission(user.role, 'sales.read.all');
-  const canReadFinancials = hasPermission(user.role, 'accounting.read');
-  const canCreateSale = hasPermission(user.role, 'sales.create');
-  if (!canReadAll && !canReadFinancials && !hasPermission(user.role, 'sales.read.own')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot view sales.</p><Link href="/dashboard">Back to overview</Link></section>;
-  const params = await searchParams;
-  const range = params.from || params.to ? parseOverviewRange(params.from || null, params.to || null) : null;
-  const divisionIds = overviewDivisionScope(user.role);
-  const filter: Record<string, unknown> = { divisionId: { $in: divisionIds } };
-  if (!canReadAll && !canReadFinancials) filter.createdByUserId = user.id;
-  if (range) filter.occurredAt = { $gte: range.start, $lt: range.endExclusive };
-  if (params.divisionId && divisionIds.includes(params.divisionId)) filter.divisionId = params.divisionId;
-  if (params.locationId && (user.role === 'owner' || user.role === 'manager')) filter.locationId = params.locationId;
-  if (params.productId && /^[a-zA-Z0-9_-]{1,100}$/.test(params.productId)) filter['items.productId'] = params.productId;
-  const saleRecords = database.collection('sales');
-  const paging = pagination(params.page, await saleRecords.countDocuments(filter));
-  const sales = await saleRecords.find(filter, { projection: { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, divisionId: 1, occurredAt: 1, serviceJobNumber: 1 }, sort: { createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray();
-  const allocations = sales.length ? await database.collection<{ saleId: string; amount: { toString(): string } }>('payment_allocations').find({ saleId: { $in: sales.map(row => String(row.id)) } }, { projection: { _id: 0, saleId: 1, amount: 1 } }).toArray() : [];
-  const allocatedBySale = new Map<string, string>();
-  for (const allocation of allocations) allocatedBySale.set(allocation.saleId, decimal(allocatedBySale.get(allocation.saleId) || '0').plus(allocation.amount.toString()).toFixed(2));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><h1>Sales history</h1>{range && <small>Filtered: {range.range.from} to {range.range.to}{params.divisionId ? ` · ${params.divisionId.replaceAll('-', ' ')}` : ''}{params.productId ? ' · selected product' : ''}</small>}</div><span className="user-chip">{user.name}</span></header><div className="module-intro"><div className="module-icon"><ReceiptText size={20}/></div><div><p className="eyebrow">POSTED SALES AND SERVICE INVOICES</p><h2>Sales</h2><p>Sales remain immutable after posting. Corrections use a separate auditable return record.</p></div></div><div className="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Total</th><th>Paid at sale</th><th>Balance</th></tr></thead><tbody>{sales.map(row => <tr key={String(row.id)}><td><Link className="table-link" href={`/dashboard/sales/${String(row.id)}`}><b>{String(row.invoiceNumber)}</b></Link>{row.serviceJobNumber && <div><small>Aquarium Service · {String(row.serviceJobNumber)}</small></div>}</td><td>{String(row.customerName)}</td><td>{row.occurredAt ? new Date(String(row.occurredAt)).toLocaleDateString('en-LK') : ''}</td><td>LKR {String(row.totalAmount)}</td><td>LKR {String(row.paidAmount)}</td><td>LKR {Decimal.max(0, decimal(String(row.dueAmount)).minus(allocatedBySale.get(String(row.id)) || '0')).toFixed(2)}</td></tr>)}</tbody></table>{sales.length === 0 && <p className="table-empty">No sales have been posted in this filter.</p>}</div><ListPagination pathname="/dashboard/sales" params={params} paging={paging} label="Sales history"/>{canCreateSale && <p className="sales-footer"><Link href="/dashboard/pos">Create a sale</Link></p>}</section></div>;
+export default async function SalesPage({ searchParams }: { searchParams: Promise<SalesHistoryParams> }) {
+  return ScopedSalesHistory({ searchParams, divisionId: 'aquarium-shop' });
 }
