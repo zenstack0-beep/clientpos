@@ -4,7 +4,7 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { transferStock } from './movements';
-import type { TransferDraft } from '@/lib/validation/transfer';
+import type { TransferCommand, TransferDraft } from '@/lib/validation/transfer';
 
 type TransferActor = { id: string; role: string };
 type StockBalance = {
@@ -20,10 +20,10 @@ function transferQuantityForUnit(value: string, precision: number) {
   catch { throw new Error('INVALID_TRANSFER_QUANTITY'); }
 }
 
-export async function transferStockInTransaction(database: Db, session: ClientSession, actor: TransferActor, draft: TransferDraft) {
+export async function transferStockInTransaction(database: Db, session: ClientSession, actor: TransferActor, draft: TransferDraft, batch?: { id: string; fingerprint: string; number?: string }) {
   if (!hasPermission(actor.role, 'inventory.transfer')) throw new Error('TRANSFER_NOT_AUTHORIZED');
   const transfers = database.collection<ExistingTransfer & Record<string, unknown>>('inventory_transfers');
-  const payloadHash = requestHash(draft);
+  const payloadHash = batch ? createHash('sha256').update(requestHash(draft)).update(batch.fingerprint).digest('hex') : requestHash(draft);
   const duplicate = await transfers.findOne({ id: draft.transferId }, { session });
   if (duplicate) {
     if (duplicate.createdByUserId !== actor.id || duplicate.payloadHash !== payloadHash) throw new Error('TRANSFER_ID_CONFLICT');
@@ -109,6 +109,7 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
   }
   await transfers.insertOne({
     id: draft.transferId, transferNumber, payloadHash, divisionId: draft.divisionId, destinationDivisionId,
+    ...(batch ? { batchId: batch.id, batchNumber: batch.number ?? transferNumber } : {}),
     sourceLocationId: sourceLocation.id, sourceLocationName: sourceLocation.name,
     destinationLocationId: destinationLocation.id, destinationLocationName: destinationLocation.name,
     productId: product.id, productName: product.name, sku: product.sku, unitId: product.unitId,
@@ -117,4 +118,21 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
     status: 'completed', originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });
   return { transferId: draft.transferId, transferNumber, quantity: transferQuantity.toFixed(unit.precision), totalCost: moved.movements[0].totalCost, duplicate: false };
+}
+
+// Both the direct endpoint and offline replay execute this in one Mongo transaction.
+export async function transferCommandInTransaction(database: Db, session: ClientSession, actor: TransferActor, command: TransferCommand) {
+  if (!('items' in command)) return transferStockInTransaction(database, session, actor, command);
+  const { items, ...common } = command;
+  const fingerprint = createHash('sha256').update(JSON.stringify(command)).digest('hex');
+  const rows: Awaited<ReturnType<typeof transferStockInTransaction>>[] = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const hex = createHash('sha256').update(`stock-transfer:${common.transferId}:${index}`).digest('hex');
+    const id = index === 0 ? common.transferId : `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
+    rows.push(await transferStockInTransaction(database, session, actor, { ...common, ...item, transferId: id }, { id: common.transferId, fingerprint, number: rows[0]?.transferNumber }));
+  }
+  const first = rows[0];
+  const duplicate = rows.every(row => row.duplicate);
+  return { ...first, duplicate, totalCost: rows.reduce((sum, row) => sum.plus(row.totalCost), decimal('0')).toFixed(2), itemCount: rows.length };
 }

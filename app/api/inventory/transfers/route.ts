@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
-import { transferSchema } from '@/lib/validation/transfer';
-import { transferStockInTransaction } from '@/modules/inventory/transfer';
+import { transferCommandSchema } from '@/lib/validation/transfer';
+import { transferCommandInTransaction } from '@/modules/inventory/transfer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ export async function GET() {
   if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
   if (!hasPermission(context.user.role, 'inventory.transfer')) return NextResponse.json({ error: 'You do not have permission to view inventory transfers.' }, { status: 403 });
   const transfers = await context.database.collection('inventory_transfers').find({}, {
-    projection: { _id: 0, id: 1, transferNumber: 1, divisionId: 1, sourceLocationId: 1, sourceLocationName: 1, destinationLocationId: 1, destinationLocationName: 1, productId: 1, productName: 1, sku: 1, unitId: 1, quantity: 1, unitCost: 1, totalCost: 1, status: 1, originMode: 1, occurredAt: 1, createdAt: 1 },
+    projection: { _id: 0, id: 1, transferNumber: 1, batchNumber: 1, divisionId: 1, sourceLocationId: 1, sourceLocationName: 1, destinationLocationId: 1, destinationLocationName: 1, productId: 1, productName: 1, sku: 1, unitId: 1, quantity: 1, unitCost: 1, totalCost: 1, status: 1, originMode: 1, occurredAt: 1, createdAt: 1 },
     sort: { occurredAt: -1, createdAt: -1 }, limit: 100
   }).toArray();
   return NextResponse.json({ transfers: transfers.map(row => ({ ...row, quantity: String(row.quantity), unitCost: String(row.unitCost), totalCost: String(row.totalCost) })) }, { headers: { 'Cache-Control': 'no-store' } });
@@ -33,13 +33,13 @@ export async function POST(request: Request) {
   if (Buffer.byteLength(raw) > 16_384) return NextResponse.json({ error: 'Transfer request is too large.' }, { status: 413 });
   let body: unknown = null;
   try { body = JSON.parse(raw); } catch { /* schema returns a safe error below */ }
-  const parsed = transferSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: 'Check the product, locations, and transfer quantity.' }, { status: 400 });
+  const parsed = transferCommandSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: 'Check the locations and item quantities. Use one line per product.' }, { status: 400 });
   const session = context.database.client.startSession();
   try {
-    let result: Awaited<ReturnType<typeof transferStockInTransaction>> | undefined;
+    let result: Awaited<ReturnType<typeof transferCommandInTransaction>> | undefined;
     await session.withTransaction(async () => {
-      result = await transferStockInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data);
+      result = await transferCommandInTransaction(context.database, session, { id: context.user.id, role: context.user.role }, parsed.data);
     });
     if (!result) return NextResponse.json({ error: 'Transfer could not be completed.' }, { status: 500 });
     return NextResponse.json({ transfer: result }, { status: result.duplicate ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });

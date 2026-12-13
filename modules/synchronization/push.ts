@@ -13,8 +13,8 @@ import { purchaseSchema } from '@/lib/validation/purchase';
 import { receivePurchaseInTransaction } from '@/modules/purchasing/receive';
 import { customerPaymentSchema, supplierPaymentSchema } from '@/lib/validation/payment';
 import { createCustomerPaymentInTransaction, createSupplierPaymentInTransaction } from '@/modules/accounting/payments';
-import { transferSchema } from '@/lib/validation/transfer';
-import { transferStockInTransaction } from '@/modules/inventory/transfer';
+import { transferCommandSchema } from '@/lib/validation/transfer';
+import { transferCommandInTransaction } from '@/modules/inventory/transfer';
 import { adjustmentSchema } from '@/lib/validation/adjustment';
 import { adjustStockInTransaction } from '@/modules/inventory/adjustment';
 import type { z } from 'zod';
@@ -189,9 +189,9 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
         const result = await createCustomerPaymentInTransaction(database, transaction, actor, parsed.data);
         paymentResult = { receiptNumber: result.receiptNumber, amount: result.amount, appliedAmount: result.appliedAmount || '0.00', advanceAmount: result.advanceAmount || '0.00' };
       } else if (operation.kind === 'inventory.transfer') {
-        const parsed = transferSchema.safeParse(operation.payload.record);
+        const parsed = transferCommandSchema.safeParse(operation.payload.record);
         if (!parsed.success || parsed.data.transferId !== recordId || parsed.data.divisionId !== operation.divisionId) throw new Error('INVALID_TRANSFER');
-        const result = await transferStockInTransaction(database, transaction, actor, parsed.data);
+        const result = await transferCommandInTransaction(database, transaction, actor, parsed.data);
         transferResult = { transferNumber: result.transferNumber, quantity: 'quantity' in result && typeof result.quantity === 'string' ? result.quantity : '', totalCost: 'totalCost' in result && typeof result.totalCost === 'string' ? result.totalCost : '0.00' };
       } else if (operation.kind === 'inventory.adjust') {
         const parsed = adjustmentSchema.safeParse(operation.payload.record);

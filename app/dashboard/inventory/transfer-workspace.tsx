@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
+import { MAX_TRANSFER_LINES } from '@/lib/validation/transfer';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
 import { syncPendingOperations } from '@/lib/offline/sync-client';
 
 type Product = { id: string; name: string; sku: string; unitId: string; unitName: string; precision: number };
+type Line = { key: number; productId: string; amount: string };
 type Location = { id: string; name: string; divisionIds: string[] };
 export type TransferRow = { id: string; transferNumber: string; division: string; sourceLocationName: string; destinationLocationName: string; productName: string; sku: string; quantity: string; unitName: string; totalCost: string; occurredAt: string; status: string };
 type Props = { products: Product[]; locations: Location[]; availableStock: Record<string, string>; userId: string; role: string; serverRows: TransferRow[]; includePending?: boolean };
@@ -18,14 +20,15 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
   const router = useRouter();
   const [sourceLocationId, setSourceLocationId] = useState(locations.find(row => row.id === 'main-warehouse')?.id || '');
   const [destinationLocationId, setDestinationLocationId] = useState(locations.find(row => row.id === 'aquarium-shop')?.id || '');
-  const [productId, setProductId] = useState(products[0]?.id || '');
-  const [amount, setAmount] = useState('1');
+  const [lines, setLines] = useState<Line[]>([{ key: 1, productId: '', amount: '1' }]);
   const [rows, setRows] = useState(serverRows);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const product = products.find(row => row.id === productId);
   const sourceLocation = locations.find(row => row.id === sourceLocationId);
   const destinationLocation = locations.find(row => row.id === destinationLocationId);
-  const sourceAvailable = new Decimal(availableStock[`${productId}|${sourceLocationId}`] || '0');
+  const available = (productId: string) => new Decimal(availableStock[`${productId}|${sourceLocationId}`] || '0');
+  const update = (key: number, value: Partial<Line>) => setLines(current => current.map(line => line.key === key ? {...line, ...value} : line));
+  const addLine = () => setLines(current => [...current, {key: Math.max(0, ...current.map(row => row.key))+1, productId:'', amount:'1'}]);
+  const resetLines = () => setLines([{key:1, productId:'', amount:'1'}]);
 
   const refreshLocalRows = useCallback(async () => {
     try {
@@ -35,9 +38,9 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         if (includePending === true && entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
-        const row = await decryptPayload<Partial<TransferRow>>(entity.encryptedData);
+        const row = await decryptPayload<Partial<TransferRow> & { batchNumber?: string }>(entity.encryptedData);
         if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
-          id: row.id, transferNumber: row.transferNumber || 'Pending synchronization', division: row.division || entity.divisionId,
+          id: row.id, transferNumber: row.batchNumber || row.transferNumber || 'Pending synchronization', division: row.division || entity.divisionId,
           sourceLocationName: row.sourceLocationName || '', destinationLocationName: row.destinationLocationName || '',
           productName: row.productName || '', sku: row.sku || '', quantity: row.quantity || '', unitName: row.unitName || '',
           totalCost: row.totalCost || '—', occurredAt: row.occurredAt || '', status: row.status || 'pending-sync'
@@ -56,21 +59,28 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      if (!product || !sourceLocation || !destinationLocation) throw new Error('Choose a product and two locations.');
+      if (!sourceLocation || !destinationLocation) throw new Error('Choose two locations.');
       if (sourceLocationId === destinationLocationId) throw new Error('Choose two different locations.');
-      const quantity = new Decimal(amount);
-      if (!quantity.isFinite() || quantity.lte(0) || quantity.decimalPlaces() > product.precision) throw new Error(`Enter a positive quantity using up to ${product.precision} decimal places.`);
+      const items = lines.map(line => {
+        const product = products.find(row => row.id === line.productId);
+        if (!product) throw new Error('Choose a product on each line.');
+        const quantity = new Decimal(line.amount);
+        if (!quantity.isFinite() || quantity.lte(0) || quantity.decimalPlaces() > product.precision) throw new Error(`Enter a valid quantity for ${product.name}.`);
+        if (navigator.onLine && available(product.id).lt(quantity)) throw new Error(`Not enough stock for ${product.name} at the source.`);
+        return {productId:product.id,quantity:quantity.toFixed(product.precision)};
+      });
+      if (new Set(items.map(item => item.productId)).size !== items.length) throw new Error('Use one line per product.');
       const divisionId = sourceLocation.divisionIds.length === 1 ? sourceLocation.divisionIds[0] : sourceLocation.divisionIds.find(id => destinationLocation.divisionIds.includes(id)) ?? sourceLocation.divisionIds[0];
       const destinationDivisionId = destinationLocation.divisionIds.includes(divisionId) ? divisionId : destinationLocation.divisionIds[0];
       if (!divisionId || !destinationDivisionId) throw new Error('The selected locations need a business division.');
       const transferId = crypto.randomUUID();
-      const record = { transferId, divisionId, ...(destinationDivisionId !== divisionId ? { destinationDivisionId } : {}), sourceLocationId, destinationLocationId, productId, quantity: quantity.toFixed(product.precision), originMode: navigator.onLine ? 'online' : 'offline', notes: '' };
+      const record = { transferId, divisionId, ...(destinationDivisionId !== divisionId ? { destinationDivisionId } : {}), sourceLocationId, destinationLocationId, items, originMode: navigator.onLine ? 'online' : 'offline', notes: '' };
 
       const saveOffline = async () => {
         const localRow: TransferRow = {
           id: transferId, transferNumber: 'Pending synchronization', division: divisions.find(row => row.id === divisionId)?.name || divisionId,
-          sourceLocationName: sourceLocation.name, destinationLocationName: destinationLocation.name, productName: product.name, sku: product.sku,
-          quantity: record.quantity, unitName: product.unitName, totalCost: '—', occurredAt: new Date().toISOString(), status: 'pending-sync'
+          sourceLocationName: sourceLocation.name, destinationLocationName: destinationLocation.name, productName: `${items.length} product line${items.length === 1 ? '' : 's'}`, sku: '',
+          quantity: '—', unitName: '', totalCost: '—', occurredAt: new Date().toISOString(), status: 'pending-sync'
         };
         await commitOfflineOperation({
           operation: { operationId: transferId, createdByUserId: userId, schemaVersion: 1, kind: 'inventory.transfer', divisionId, payload: { recordId: transferId, record } },
@@ -80,7 +90,7 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
         if (navigator.onLine) await syncPendingOperations(userId);
         const queued = await getLocalDatabase().outbox.get(transferId);
-        setAmount('1');
+        resetLines();
         if (queued?.status === 'conflict' || queued?.status === 'rejected') setNotice(`Saved on this device; review required before stock moves: ${queued.lastError || 'the server needs more information.'}`);
         else setNotice(queued ? 'Transfer saved on this device. Cloud stock will move after synchronization.' : 'Transfer synchronized and stock moved.');
         if (!queued) router.refresh();
@@ -92,20 +102,29 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
       catch { await saveOffline(); return; }
       const result = await response.json() as { transfer?: { transferNumber: string; totalCost: string }; error?: string };
       if (!response.ok) { if (response.status >= 500) { await saveOffline(); return; } throw new Error(result.error || 'Transfer could not be saved.'); }
-      setAmount('1'); setNotice(`Transfer ${result.transfer?.transferNumber || ''} completed · value LKR ${result.transfer?.totalCost || '0.00'}.`); router.refresh();
+      resetLines(); setNotice(`Transfer ${result.transfer?.transferNumber || ''} completed · value LKR ${result.transfer?.totalCost || '0.00'}.`); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Transfer could not be saved.'); }
     finally { setBusy(false); }
   }
 
   return <>
     <section className="form-panel">
-      <div className="form-panel-head"><div><h3>Move stock between locations</h3><p>Transfer preserves the source weighted-average cost. Both location balances and movement records commit together.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div></div>
+      <div className="form-panel-head"><div><h3>Move stock between locations</h3><p>Transfer preserves the source weighted-average cost. Choose up to 30 products for one transfer. No items move if any line fails.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div></div>
       <form className="entity-form transfer-form" onSubmit={submit}>
         <label>From location<select value={sourceLocationId} onChange={event => { const id = event.target.value; setSourceLocationId(id); if (id === destinationLocationId) setDestinationLocationId(locations.find(row => row.id !== id)?.id || ''); }} required>{locations.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <label>To location<select value={destinationLocationId} onChange={event => setDestinationLocationId(event.target.value)} required>{locations.filter(row => row.id !== sourceLocationId).map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
-        <label>Product<select value={productId} onChange={event => setProductId(event.target.value)} required>{products.map(row => <option value={row.id} key={row.id}>{row.name} · {row.sku}</option>)}</select></label>
-        <label>Quantity ({product?.unitName || 'unit'})<input type="number" min="0" step={product?.precision === 0 ? '1' : product?.precision === 1 ? '0.1' : product?.precision === 2 ? '0.01' : '0.001'} value={amount} onChange={event => setAmount(event.target.value)} required /></label>
-        <div className="full-field transfer-availability">Available at source: <b>{sourceAvailable.toFixed(product?.precision ?? 3)} {product?.unitName || ''}</b></div>
+        <div className="full-field">
+          <div className="purchase-lines-head"><h4>Items to transfer</h4><button className="outline-button" type="button" disabled={busy || lines.length >= Math.min(products.length, MAX_TRANSFER_LINES)} onClick={addLine}>Add item</button></div>
+          {lines.map((line, index) => {
+            const product = products.find(row => row.id === line.productId);
+            return <div className="purchase-line" key={line.key}>
+              <select aria-label={`Product ${index + 1}`} value={line.productId} onChange={event => update(line.key,{productId:event.target.value})} required><option value="">Select product</option>{products.filter(row => row.id === line.productId || !lines.some(other => other.productId === row.id)).map(row => <option value={row.id} key={row.id}>{row.name} · {row.sku}</option>)}</select>
+              <input aria-label={`Quantity ${index + 1}`} type="number" min={product ? 10 ** -product.precision : '0.001'} step={product ? 10 ** -product.precision : '0.001'} value={line.amount} onChange={event => update(line.key,{amount:event.target.value})} required />
+              <small>{product ? `${available(product.id).toFixed(product.precision)} ${product.unitName} available` : 'Select a product'}</small>
+              <button className="text-button" type="button" disabled={lines.length === 1 || busy} onClick={() => setLines(current => current.filter(row => row.key !== line.key))}>Remove</button>
+            </div>;
+          })}
+        </div>
         {error && <p className="form-error full-field" role="alert">{error}</p>}
         <div className="full-field transfer-actions"><p>Offline transfers stay pending and do not reserve stock. The server rechecks available stock before moving it.</p><button className="form-submit" disabled={busy || !products.length || locations.length < 2}>{busy ? 'Moving…' : 'Transfer stock'}</button></div>
       </form>

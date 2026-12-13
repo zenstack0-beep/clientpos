@@ -16,3 +16,14 @@ export const transferSchema = z.object({
 }).strict();
 
 export type TransferDraft = z.infer<typeof transferSchema>;
+
+export const MAX_TRANSFER_LINES = 30;
+export const batchTransferSchema = transferSchema.omit({ productId: true, quantity: true }).extend({
+  items: z.array(z.object({ productId: z.string().uuid(), quantity: positiveQuantity }).strict()).min(1).max(MAX_TRANSFER_LINES)
+}).superRefine((draft, ctx) => {
+  if (new Set(draft.items.map(item => item.productId)).size !== draft.items.length) {
+    ctx.addIssue({ code: 'custom', path: ['items'], message: 'Use one line per product.' });
+  }
+});
+export const transferCommandSchema = z.union([transferSchema, batchTransferSchema]);
+export type TransferCommand = z.infer<typeof transferCommandSchema>;

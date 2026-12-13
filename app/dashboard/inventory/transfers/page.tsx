@@ -23,7 +23,7 @@ export default async function InventoryTransfersPage({ searchParams }: { searchP
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection('stock_balances').find({}, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
-    records.find({}, { projection: { _id: 0, id: 1, transferNumber: 1, divisionId: 1, sourceLocationName: 1, destinationLocationName: 1, productName: 1, sku: 1, quantity: 1, unitId: 1, totalCost: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray()
+    records.find({}, { projection: { _id: 0, id: 1, transferNumber: 1, batchNumber: 1, divisionId: 1, sourceLocationName: 1, destinationLocationName: 1, productName: 1, sku: 1, quantity: 1, unitId: 1, totalCost: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray()
   ]);
   const safeProducts = products.map(row => {
     const unit = config?.units.find(item => item.id === row.unitId);
@@ -33,7 +33,7 @@ export default async function InventoryTransfersPage({ searchParams }: { searchP
   const availableStock: Record<string, string> = {};
   for (const row of balances) availableStock[`${String(row.productId)}|${String(row.locationId)}`] = Decimal.max(0, new Decimal(text(row.onHand)).minus(text(row.reserved)).minus(text(row.offlineAllocated))).toFixed(3);
   const serverRows: TransferRow[] = transfers.map(row => ({
-    id: String(row.id), transferNumber: String(row.transferNumber), division: divisionNames[String(row.divisionId)] || String(row.divisionId),
+    id: String(row.id), transferNumber: String(row.batchNumber ?? row.transferNumber), division: divisionNames[String(row.divisionId)] || String(row.divisionId),
     sourceLocationName: String(row.sourceLocationName), destinationLocationName: String(row.destinationLocationName),
     productName: String(row.productName), sku: String(row.sku), quantity: text(row.quantity), unitName: config?.units.find(unit => unit.id === row.unitId)?.name || String(row.unitId),
     totalCost: text(row.totalCost), occurredAt: row.occurredAt ? new Date(String(row.occurredAt)).toISOString() : '', status: String(row.status || 'completed')
