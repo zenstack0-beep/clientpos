@@ -1,0 +1,99 @@
+import Link from 'next/link';
+import { ChevronLeft, ExternalLink, Wallet } from 'lucide-react';
+import { requireUser } from '@/lib/auth/current-user';
+import type { PageQuery } from '@/lib/pagination';
+import { businessDateToday } from '@/lib/timezone';
+import { expenseCategories, expenseCategory, expenseDivisionSchema, expenseDivisions, expenseFiltersSchema } from '@/lib/validation/operating-expenses';
+import { readLinkedExpenseSources } from '@/modules/expenses/linked-sources';
+import { canReadOperatingExpenses, canRecordOperatingExpenses, readManualExpenses } from '@/modules/expenses/operating-expenses';
+import { ListPagination } from '../list-pagination';
+import { ExpenseForm } from './expense-form';
+import styles from './expenses.module.css';
+
+export const dynamic = 'force-dynamic';
+const href = '/dashboard/expenses';
+
+export default async function ExpensesPage({ searchParams }: { searchParams: Promise<PageQuery> }) {
+  const { user, database } = await requireUser();
+  if (!canReadOperatingExpenses(user.role)) {
+    return <section className="offline-page"><h1>Access denied</h1><p>You do not have access to operating expense records.</p><Link href="/dashboard">Back to overview</Link></section>;
+  }
+
+  const params = await searchParams;
+  const parsed = expenseFiltersSchema.safeParse({ division: params.division, from: params.from, to: params.to, category: params.category });
+  const division = expenseDivisionSchema.safeParse(params.division).data ?? 'aquarium-shop';
+  const divisionName = expenseDivisions.find(item => item.id === division)?.label;
+  const [manual, sources] = parsed.success ? await Promise.all([
+    readManualExpenses(database, user.role, parsed.data, params.page),
+    readLinkedExpenseSources(database, division, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, user.role).catch(() => null)
+  ]) : [null, []] as const;
+  const field = (name: string) => typeof params[name] === 'string' ? params[name] : '';
+  function divisionLink(target: string) {
+    const query = new URLSearchParams({ division: target });
+    for (const date of ['from', 'to']) if (field(date)) query.set(date, field(date));
+    return href + '?' + query.toString();
+  }
+
+  return <div className="dashboard-shell"><section className="dashboard-main">
+    <div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div>
+    <header className="dashboard-top"><h1>Expenses</h1><span className="user-chip">{user.name}</span></header>
+    <nav className="service-section-tabs" aria-label="Expense divisions">{expenseDivisions.map(item =>
+      <Link key={item.id} href={divisionLink(item.id)} aria-current={division === item.id ? 'page' : undefined} className={division === item.id ? 'active' : ''}>{item.label}</Link>
+    )}</nav>
+    <div className="module-intro"><div className="module-icon"><Wallet size={20} aria-hidden="true"/></div><div>
+      <p className="eyebrow">{divisionName}</p><h2>Operating expenses</h2>
+      <p>Record bills and costs. Purchases, salary and other linked records stay in their own registers.</p>
+    </div></div>
+
+    <section className="form-panel">
+      <h2>Filter expenses</h2>
+      <form className={styles.filters} method="get" action={href}>
+        <input type="hidden" name="division" value={division}/>
+        <label>From<input type="date" name="from" defaultValue={field('from')}/></label>
+        <label>To<input type="date" name="to" defaultValue={field('to')}/></label>
+        <label>Manual category<select key={division} name="category" defaultValue={field('category')}>
+          <option value="">All manual categories</option>{expenseCategories[division].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select></label>
+        <div className={styles.actions}><button className="primary-button" type="submit">Apply filters</button>
+          <Link href={href + '?division=' + division} className="outline-button">Clear filters</Link></div>
+      </form>
+      {!parsed.success && <p className="form-error" role="alert">Check the dates and category. The start date must be on or before the end date.</p>}
+    </section>
+
+    {parsed.success && sources === null && <section className="form-panel"><h2>Linked registers</h2><p role="status">These totals are temporarily unavailable. Manual expenses are shown separately below.</p></section>}
+    {sources && sources.length > 0 && <section className="form-panel">
+      <h2>Linked registers</h2>
+      <p className={styles.muted}>Read-only totals for the selected dates. These figures stay separate from manually recorded expenses.</p>
+      <div className={styles.sourceGrid}>{sources.map(source => <article className={styles.sourceCard} key={source.key}>
+        <h3>{source.label}</h3>
+        {source.amount !== null && <p className={styles.sourceAmount}>LKR {source.amount}</p>}
+        {source.count !== null && <p className={styles.muted}>{source.count} {source.count === 1 ? 'record' : 'records'}</p>}
+        <p>{source.description}</p>
+        {source.excludedFromSubtotal && <small className={styles.muted}>{source.key === 'stock-from-shop' ? 'Internal stock movement, not cash spending' : 'Not included in manual total'}</small>}
+        {source.href && <Link className="outline-button" href={source.href} prefetch={false}>Open {source.label} <ExternalLink size={14} aria-hidden="true"/></Link>}
+      </article>)}</div>
+    </section>}
+
+    {canRecordOperatingExpenses(user.role) && <ExpenseForm key={division} division={division} today={businessDateToday()}/>}
+
+    {manual && parsed.success && <section className="form-panel" id="manual-expense-history">
+      <h2>Manually recorded expenses</h2>
+      <div className="bw-overview-kpis" aria-label="Manual expense totals">
+        <div className="bw-overview-kpi"><span>Expenses in view</span><b>{manual.paging.total.toLocaleString('en-LK')}</b></div>
+        <div className="bw-overview-kpi"><span>Manual expenses total</span><b>LKR {manual.amount}</b></div>
+      </div>
+      {manual.rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
+        <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th><th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>
+        <tbody>{manual.rows.map(row => {
+          const category = expenseCategory(row.divisionId, row.categoryId);
+          const subcategory = category?.subcategories?.find(item => item.id === row.subcategoryId);
+          return <tr key={row.id}>
+            <td>{row.expenseDate}</td><td>{category?.label ?? row.categoryId}{row.subcategoryId && <small>{subcategory?.label ?? row.subcategoryId}</small>}</td>
+            <td>LKR {row.amount}</td><td>{row.reference || '—'}{row.notes && <small>{row.notes}</small>}</td><td>{row.recordedBy}</td>
+          </tr>;
+        })}</tbody>
+      </table></div> : <p className={styles.muted}>No manual expenses match these filters.</p>}
+      <ListPagination pathname={href} params={parsed.data} paging={manual.paging} anchor="manual-expense-history" label="Manual expenses"/>
+    </section>}
+  </section></div>;
+}

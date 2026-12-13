@@ -34,12 +34,14 @@ const groups = [
     links: [
       { label: 'Customers', href: '/dashboard/customers', Icon: UsersRound, any: ['customers.read'] },
       { label: 'Cash registers', href: '/dashboard/cash-registers', Icon: Wallet, any: ['cash.drawer.move'] },
+      { label: 'Expenses', href: '/dashboard/expenses', Icon: ReceiptText, any: ['accounting.read'], onlineOnly: true },
       { label: 'Service calendar', href: '/dashboard/service/calendar', Icon: CalendarDays, any: ['service.manage'] }
     ]
   },
   {
     label: 'Administration',
     links: [
+      { label: 'Staff & payroll', href: '/dashboard/staff', Icon: UsersRound, any: ['accounting.read'], onlineOnly: true },
       { label: 'Staff & devices', href: '/dashboard/users', Icon: ShieldCheck, any: ['users.manage'] },
       { label: 'Settings', href: '/dashboard/settings', Icon: Settings2, any: ['settings.manage'] }
     ]
@@ -69,8 +71,8 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
   const isPos = currentPath === '/dashboard/pos';
   const allowedGroups = useMemo(() => groups.map(group => ({
     ...group,
-    links: group.links.filter(link => link.any.some(permission => hasPermission(role, permission as Parameters<typeof hasPermission>[1])))
-  })).filter(group => group.links.length), [role]);
+    links: group.links.filter(link => (!offlineMode || !('onlineOnly' in link)) && link.any.some(permission => hasPermission(role, permission as Parameters<typeof hasPermission>[1])))
+  })).filter(group => group.links.length), [role, offlineMode]);
   const visibleGroups = useMemo(() => allowedGroups.map(group => ({
     ...group,
     links: group.links.filter(link => !query.trim() || `${group.label} ${link.label}`.toLowerCase().includes(query.trim().toLowerCase()))
@@ -119,7 +121,7 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
           const active = offlineMode
             ? selectedHref === href || (href !== '/dashboard' && !!selectedHref?.startsWith(`${href}/`))
             : href === '/dashboard' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
-          return <Link href={href} onClick={event => navigateWhenOffline(event, href)} className={`erp-nav-link${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} key={href}>
+          return <Link href={href} prefetch={href === '/dashboard/staff' || href === '/dashboard/expenses' ? false : undefined} onClick={event => navigateWhenOffline(event, href)} className={`erp-nav-link${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} key={href}>
             <Icon size={16} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span>
           </Link>;
         })}
@@ -144,7 +146,7 @@ export function AppNavigation({ role, offlineMode = false, selectedHref, onOffli
       <label className="workspace-module-search"><span>Find a module</span><input value={drawerQuery} onChange={event => setDrawerQuery(event.target.value)} placeholder="Search modules…"/></label>
       <nav aria-label="All modules">{drawerLinks.map(({ label, href, Icon }) => {
         const active = currentPath === href || !!currentPath?.startsWith(`${href}/`);
-        return <Link key={href} href={href} onClick={event => { setMobileMoreOpen(false); navigateWhenOffline(event, href); }} className={active ? 'active' : undefined}><Icon size={17}/><span>{label}</span></Link>;
+        return <Link key={href} href={href} prefetch={href === '/dashboard/staff' || href === '/dashboard/expenses' ? false : undefined} onClick={event => { setMobileMoreOpen(false); navigateWhenOffline(event, href); }} className={active ? 'active' : undefined}><Icon size={17}/><span>{label}</span></Link>;
       })}{offlineMode && 'synchronization'.includes(drawerQuery.trim().toLowerCase()) && <Link href="/dashboard/sync" onClick={event => { event.preventDefault(); setMobileMoreOpen(false); onOfflineNavigate?.('/dashboard/sync'); }}><RefreshCw size={17}/><span>Synchronization</span></Link>}</nav>
       {!drawerLinks.length && !(offlineMode && 'synchronization'.includes(drawerQuery.trim().toLowerCase())) && <p className="workspace-module-empty" role="status">No matching module.</p>}
     </div>}

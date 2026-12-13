@@ -1,0 +1,36 @@
+.fields, .filters {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .9rem;
+}
+.fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.fields label, .filters label {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+}
+.fields input:not([type=checkbox]), .fields select, .fields textarea, .filters input, .filters select {
+  min-width: 0;
+  width: 100%;
+}
+.full, .fields .check { grid-column: 1 / -1; }
+.fields .check { display: flex; align-items: flex-start; gap: .55rem; }
+.fields .check input { margin: .25rem 0 0; flex: none; }
+.actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: .5rem; }
+.muted { opacity: .75; }
+.sourceGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem; margin-top: .75rem; }
+.sourceCard { min-width: 0; align-content: start; display: grid; gap: .45rem; padding: 1rem; }
+.sourceCard { border: 1px solid var(--line, #dbe5eb); border-radius: 12px; }
+.sourceCard h3, .sourceCard p { margin: 0; }
+.sourceAmount { font-weight: 750; font-size: 1.12rem; }
+.sourceCard a { margin-top: .3rem; width: fit-content; display: inline-flex; gap: .4rem; align-items: center; }
+.tableWrap { width: 100%; overflow-x: auto; }
+.table { border-collapse: collapse; width: 100%; min-width: 38rem; text-align: left; }
+.table th, .table td { border-bottom: 1px solid var(--line, #dbe5eb); padding: .65rem .5rem; vertical-align: top; }
+.table small { display: block; opacity: .75; overflow-wrap: anywhere; }

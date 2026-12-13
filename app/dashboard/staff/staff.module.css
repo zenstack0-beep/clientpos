@@ -1,0 +1,17 @@
+.filters, .forms { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-block:18px; }
+.filters label, .form label { display:grid; gap:5px; min-width:0; font-weight:600; }
+.filters input, .filters select, .form input, .form select { min-width:0; width:100%; }
+.forms { align-items:stretch; }
+.forms > section { flex:1 1 320px; }
+.panel { margin-block:14px; padding:16px; border:1px solid #d8e3e2; border-radius:12px; min-width:0; background:var(--surface, #fff); }
+.panel h2 { margin:0 0 10px; }
+.panel p { margin:0 0 12px; }
+.form { display:grid; gap:12px; }
+.form > button { justify-self:start; }
+.contributions { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; border:1px solid #d8e3e2; padding:8px; border-radius:6px; min-width:0; }
+.tableWrap { max-width:100%; overflow-x:auto; }
+.table { border-collapse:collapse; width:100%; white-space:nowrap; }
+.table th, .table td { padding:8px; border-bottom:1px solid #d8e3e2; text-align:left; }
+.notice, .error { margin-block:12px; padding:8px 12px; border-radius:6px; }
+.notice { background:#e4f3ee; color:#155b4b; }
+.error { background:#fcebea; color:#8a2929; }
