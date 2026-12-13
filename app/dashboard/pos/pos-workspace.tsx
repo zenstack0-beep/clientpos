@@ -368,7 +368,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
       {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
       </div>
-      <div className="bw-pos-bill-lines" role="region" aria-label="Bill items and discounts" tabIndex={0}>
+      <div className="bw-pos-bill-lines" role="region" aria-label="Bill items" tabIndex={0}>
       <div className="pos-cart">
         {lineItems.map(line => <article className="pos-cart-line bw-pos-item" key={line.productId}>
           <div className="bw-pos-item-row">
@@ -389,9 +389,11 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         </article>)}
         {!cart.length && <p className="pos-empty">Select products to start a bill.</p>}
       </div>
-      {canDiscount && <DiscountControl scope="invoice" label="Bill discount" selection={discount} update={setDiscount}/>}
-      {discountError && <p className="form-error" role="alert">{discountError}</p>}
       </div>
+      {(canDiscount || discountError) && <div className="bw-pos-bill-discount">
+        {canDiscount && <DiscountControl scope="invoice" label="Bill discount" selection={discount} update={setDiscount}/>}
+        {discountError && <p className="form-error" role="alert">{discountError}</p>}
+      </div>}
       <div className="pos-totals"><div><span>Subtotal</span><b>{displayMoney(subtotal)}</b></div>{canDiscount && <><div><span>Item discounts</span><b>− {displayMoney(itemDiscountTotal)}</b></div><div><span>Invoice discount</span><b>− {displayMoney(invoiceDiscount)}</b></div></>}<div className="pos-total"><span>Total</span><b>{displayMoney(total)}</b></div></div>
       <form ref={checkoutRef} className="pos-payments" onSubmit={submit}>
         <div className="bw-pos-payment-fields">
