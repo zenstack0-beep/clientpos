@@ -377,10 +377,10 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         return;
       }
 
-      const originMode = navigator.onLine ? 'online' : 'offline';
+      const originMode: 'online' | 'offline' = navigator.onLine ? 'online' : 'offline';
       const fingerprint = JSON.stringify({ ...saleDraft, originMode: undefined });
       const previous = saleAttempt.current;
-      const attempt = previous?.fingerprint === fingerprint ? previous : { fingerprint, saleId: crypto.randomUUID(), originMode };
+      const attempt: NonNullable<typeof saleAttempt.current> = previous?.fingerprint === fingerprint ? previous : { fingerprint, saleId: crypto.randomUUID(), originMode };
       saleAttempt.current = attempt;
       const saleId = attempt.saleId;
       const sale = { ...saleDraft, saleId, originMode: attempt.originMode };
