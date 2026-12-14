@@ -35,9 +35,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const movementRecords = database.collection('inventory_movements');
   const movementFilter = inventoryHistoryFilter(locationIds);
   const movementPaging = pagination(params.movementPage, await movementRecords.countDocuments(movementFilter));
-  const [balances, products, config, movementRows] = await Promise.all([
+  const [balances, config, movementRows] = await Promise.all([
     database.collection('stock_balances').find({ locationId: { $in: locationIds } }, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1, stockValue: 1, revision: 1 } }).toArray(),
-    database.collection('products').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, category: 1, unitId: 1, minimumStock: 1, trackStock: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
     movementRecords.find(movementFilter, {
       projection: inventoryHistoryProjection(showCost),
@@ -49,21 +48,30 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     const id = String(balance.productId), entries = balancesByProduct.get(id) || [];
     entries.push(balance); balancesByProduct.set(id, entries);
   }
+  const archivedStockIds = [...balancesByProduct].filter(([, entries]) => entries.some(entry =>
+    !new Decimal(String(entry.onHand ?? '0')).isZero() || !new Decimal(String(entry.stockValue ?? '0')).isZero()
+  )).map(([id]) => id);
+  // The POS remains active-only. Inventory includes inactive products that
+  // still have stock or value in the viewer's selected location scope.
+  const products = await database.collection('products').find({
+    $or: [{ active: true }, { id: { $in: archivedStockIds } }]
+  }, { projection: { _id: 0, id: 1, name: 1, sku: 1, category: 1, unitId: 1, minimumStock: 1, trackStock: 1, active: 1 }, sort: { name: 1, _id: 1 } }).toArray();
   const locationNames = new Map(visibleLocations.map(location => [String(location.id), String(location.name)]));
   const quantityText = (value: Decimal) => value.toFixed(3).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   const rows = products.filter(product => product.trackStock === true || balancesByProduct.has(String(product.id))).map(product => {
     const entries = balancesByProduct.get(String(product.id)) || [];
     const breakdown = entries.map(entry => {
       const onHand = new Decimal(String(entry.onHand ?? '0'));
-      const available = Decimal.max(0, onHand.minus(String(entry.reserved ?? '0')).minus(String(entry.offlineAllocated ?? '0')));
+      const available = product.active !== true ? new Decimal(0) : Decimal.max(0, onHand.minus(String(entry.reserved ?? '0')).minus(String(entry.offlineAllocated ?? '0')));
       return { id: String(entry.locationId), name: locationNames.get(String(entry.locationId)) ?? 'Permitted location', onHand, available };
     }).filter(entry => !entry.onHand.isZero()).sort((a, b) => a.name.localeCompare(b.name));
     const onHand = breakdown.reduce((sum, row) => sum.plus(row.onHand), new Decimal(0));
     const available = breakdown.reduce((sum, row) => sum.plus(row.available), new Decimal(0));
     const value = entries.reduce((sum, row) => sum.plus(String(row.stockValue || '0')), new Decimal(0));
     const minimum = new Decimal(String(product.minimumStock || '0'));
-    const low = minimum.gt(0) && available.lte(minimum);
-    return { id: String(product.id), name: String(product.name), sku: String(product.sku), category: String(product.category ?? 'Uncategorized'), unit: config?.units.find(unit => unit.id === product.unitId)?.name || String(product.unitId), onHand, available, breakdown, value, low };
+    const archived = product.active !== true;
+    const low = !archived && minimum.gt(0) && available.lte(minimum);
+    return { id: String(product.id), name: String(product.name), sku: String(product.sku), category: String(product.category ?? 'Uncategorized'), unit: config?.units.find(unit => unit.id === product.unitId)?.name || String(product.unitId), onHand, available, breakdown, value, archived, low };
   });
   const totalValue = rows.reduce((sum, row) => sum.plus(row.value), new Decimal(0));
   const lowCount = rows.filter(row => row.low).length;
@@ -114,7 +122,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       <div className="table-wrap inventory-stock-table" tabIndex={0} role="region" aria-label="Scrollable stock table"><table aria-label="Stock by location"><thead><tr><th>Product</th><th>SKU</th><th>Stock locations</th><th>On hand</th><th>Available</th>{showCost && <th>Value</th>}<th>Status</th></tr></thead>
         <tbody>{stockPage.map(row => <tr key={row.id}><td><b>{row.name}</b><small>{row.category} · {row.unit}</small></td><td>{row.sku}</td><td>
           {row.breakdown.length ? <ul className="inventory-location-list">{row.breakdown.map(place => <li key={place.id}><b>{place.name}</b><small>{quantityText(place.onHand)} on hand · {quantityText(place.available)} available</small></li>)}</ul> : <span>No stock in this view</span>}
-        </td><td>{quantityText(row.onHand)}</td><td>{quantityText(row.available)}</td>{showCost && <td>LKR {row.value.toFixed(2)}</td>}<td>{row.available.lte(0) ? <span className="stock-low">None available</span> : row.low ? <span className="stock-low">Low stock</span> : <span className="stock-ok">Available</span>}</td></tr>)}</tbody>
+        </td><td>{quantityText(row.onHand)}</td><td>{quantityText(row.available)}</td>{showCost && <td>LKR {row.value.toFixed(2)}</td>}<td>{row.archived ? <span className="stock-low">Archived · not for sale</span> : row.available.lte(0) ? <span className="stock-low">None available</span> : row.low ? <span className="stock-low">Low stock</span> : <span className="stock-ok">Available</span>}</td></tr>)}</tbody>
       </table>{filteredRows.length === 0 && <p className="table-empty">No items match these filters.</p>}</div>
       <ListPagination pathname="/dashboard/inventory" params={params} paging={paging} label="Stock balances"/>
     </section><section className="movement-history" id="stock-movements"><div className="movement-history-head"><div><p className="eyebrow">CLOUD-CONFIRMED STOCK LEDGER</p><h2>Stock movement history</h2></div><span>{allLocationLabel}</span></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Location</th><th>Type / reference</th><th>Quantity</th>{showCost && <><th>Unit cost</th><th>Total cost</th></>}</tr></thead><tbody>{movementHistory.map(movement => <tr key={movement.id}><td>{Number.isNaN(movement.occurredAt.getTime()) ? 'Unknown' : movement.occurredAt.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td><td>{movement.product}</td><td>{movement.location}</td><td><b>{movement.kind.replaceAll('-', ' ')}</b><small>{movement.source}{movement.sourceId ? ` · ${movement.sourceId}` : ''}</small></td><td className={movement.quantity.startsWith('-') ? 'movement-negative' : 'movement-positive'}>{movement.quantity}</td>{showCost && <><td>LKR {movement.unitCost}</td><td>LKR {movement.totalCost}</td></>}</tr>)}</tbody></table>{movementHistory.length === 0 && <p className="table-empty">No stock movements recorded for these locations.</p>}</div><ListPagination pathname="/dashboard/inventory" params={params} paging={movementPaging} pageKey="movementPage" anchor="stock-movements" label="Stock movements"/></section><p className="inventory-footnote"><Boxes size={14}/> Balances are projections from immutable receipts, issues, transfers, returns, and audited adjustments.</p></section></div>;

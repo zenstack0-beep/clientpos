@@ -20,7 +20,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const paging = pagination(params.page, await records.countDocuments({ active: true }));
   const [customers, paymentOptions, balances, cashSession] = await Promise.all([
     records.find({ active: true }, { projection: { _id: 0 }, sort: { name: 1, _id: 1 }, skip: paging.offset, limit: paging.pageSize }).toArray(),
-    canPay ? records.find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1 }, limit: 200 }).toArray() : Promise.resolve([]),
+    canPay ? records.find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1, _id: 1 } }).toArray() : Promise.resolve([]),
     hasPermission(user.role, 'customers.payment') ? database.collection('customer_balances').find({}, { projection: { _id: 0, customerId: 1, balance: 1, advance: 1 } }).toArray() : Promise.resolve([]),
     hasPermission(user.role, 'sales.create') ? database.collection('cash_sessions').findOne({ cashierUserId: user.id, status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, divisionId: 1 } }) : Promise.resolve(null)
   ]);

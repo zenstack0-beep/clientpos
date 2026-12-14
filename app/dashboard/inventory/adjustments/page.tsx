@@ -19,7 +19,7 @@ export default async function InventoryAdjustmentsPage({ searchParams }: { searc
   const records = database.collection('inventory_adjustments');
   const paging = pagination(params.page, await records.countDocuments({}));
   const [products, locations, balances, config, adjustments] = await Promise.all([
-    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1 }, limit: 1000 }).toArray(),
+    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection('stock_balances').find({}, { projection: { _id: 0, productId: 1, locationId: 1, onHand: 1, reserved: 1, offlineAllocated: 1, weightedAverageCost: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),

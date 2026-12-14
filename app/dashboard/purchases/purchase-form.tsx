@@ -67,7 +67,7 @@ export function PurchaseForm({ products, suppliers, locations, userId, activeCas
       const saveOffline = async () => {
         await commitOfflineOperation({
           operation: { operationId: purchaseId, createdByUserId: userId, schemaVersion: 1, kind: 'purchase.create', divisionId, payload: { recordId: purchaseId, record } },
-          projections: [{ collection: 'purchases', id: purchaseId, divisionId, data: { id: purchaseId, supplierName: suppliers.find(row => row.id === supplierId)?.name || '', supplierInvoiceNumber: invoice, division: divisions.find(row => row.id === divisionId)?.name || divisionId, occurredAt: new Date().toISOString(), status: 'pending-sync' }, serverRevision: 0, updatedAt: 0 }]
+          projections: [{ collection: 'purchases', id: purchaseId, divisionId, data: { id: purchaseId, locationId, supplierName: suppliers.find(row => row.id === supplierId)?.name || '', supplierInvoiceNumber: invoice, division: divisions.find(row => row.id === divisionId)?.name || divisionId, occurredAt: new Date().toISOString(), status: 'pending-sync' }, serverRevision: 0, updatedAt: 0 }]
         });
         window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
         window.dispatchEvent(new CustomEvent('bw-outbox-pending'));

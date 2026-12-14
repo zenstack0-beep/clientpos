@@ -41,8 +41,8 @@ async function allocateOldest(database: Db, session: ClientSession, options: {
 }) {
   const zero = Decimal128.fromString('0.00');
   const invoices = await database.collection<OpenInvoice & Record<string, unknown>>(options.collection).find({
-    [options.entityField]: options.entityId, divisionId: options.divisionId, dueAmount: { $gt: zero },
-    ...(options.collection === 'sales' ? { void: { $ne: true }, status: { $ne: 'void' }, reversal: { $exists: false } } : {})
+    [options.entityField]: options.entityId, divisionId: options.divisionId, dueAmount: { $gt: zero }, void: { $ne: true }, status: { $ne: 'void' },
+    ...(options.collection === 'sales' ? { reversal: { $exists: false } } : {})
   }, { session, projection: { _id: 0, id: 1, divisionId: 1, dueAmount: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: 1, createdAt: 1 } }).toArray();
   if (!invoices.length) return { allocations: [] as Array<{ invoiceId: string; amount: string }>, totalOpen: new Decimal(0) };
   const ids = invoices.map(invoice => invoice.id);

@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { POST as postAdjustment } from '@/app/api/inventory/adjustments/route';
 import { POST as postPurchase } from '@/app/api/purchases/route';
+import { POST as paySupplier } from '@/app/api/payments/supplier/route';
 import { POST as postSync } from '@/app/api/sync/push/route';
 import { registerSyncDevice } from '@/modules/synchronization/devices';
 
@@ -104,6 +105,17 @@ it.runIf(process.env.RUN_BLUE_WATER_LOOPBACK_STOCK_QA === '1')('posts BW-01 and 
     expect((await database.collection('journal_entries').findOne({ transactionId: paidId }))?.lines).toEqual(expect.arrayContaining([
       expect.objectContaining({ accountId: 'account-1010', credit: decimal128('500.00') })
     ]));
+    const voidedId = randomUUID();
+    await database.collection('purchases').insertOne({ id: voidedId, supplierId: supplier, divisionId: shop, status: 'void',
+      void: true, occurredAt: new Date('2020-01-01T00:00:00Z'), dueAmount: decimal128('2500.00') });
+    const paymentId = randomUUID();
+    const paidSupplier = await paySupplier(request('/api/payments/supplier', { paymentId, supplierId: supplier, divisionId: shop,
+      amount: '400.00', method: 'bank_transfer', applyToOpenPurchasesOnly: true }));
+    expect(paidSupplier.status, await paidSupplier.clone().text()).toBe(201);
+    expect(await database.collection('supplier_payment_allocations').find({ paymentId }).toArray()).toEqual([
+      expect.objectContaining({ purchaseId: unpaid.purchaseId, amount: decimal128('400.00') })
+    ]);
+    expect(String((await database.collection('supplier_balances').findOne({ supplierId: supplier }))?.balance)).toBe('2100.00');
   } finally {
     await database.dropDatabase();
     await client.close();

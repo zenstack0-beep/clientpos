@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import styles from './purchase-layout.module.css';
@@ -30,8 +31,8 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   const purchaseRecords = database.collection('purchases');
   const paging = pagination(params.page, await purchaseRecords.countDocuments(purchaseFilter));
   const [suppliers, products, locations, config, purchases, supplierBalances, activeCashSession] = await Promise.all([
-    database.collection('suppliers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1 }, limit: 500 }).toArray(),
-    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1 }, limit: 500 }).toArray(),
+    database.collection('suppliers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
+    database.collection('products').find({ active: true, trackStock: true }, { projection: { _id: 0, id: 1, name: 1, sku: 1, unitId: 1, cost: 1 }, sort: { name: 1, _id: 1 } }).toArray(),
     database.collection('inventory_locations').find({ active: true }, { projection: { _id: 0, id: 1, name: 1, divisionIds: 1 }, sort: { name: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; name: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
     purchaseRecords.find(purchaseFilter, { projection: { _id: 0, id: 1, purchaseNumber: 1, supplierInvoiceNumber: 1, supplierName: 1, divisionId: 1, locationId: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, status: 1, void: 1, occurredAt: 1 }, sort: { occurredAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize }).toArray(),
@@ -42,11 +43,28 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   const safeSuppliers = suppliers.map(row => ({ id: String(row.id), name: String(row.name), advance: advanceBySupplier.get(String(row.id)) || '0.00' }));
   const safeProducts = products.map(row => ({ id: String(row.id), name: String(row.name), sku: String(row.sku), unitId: String(row.unitId), unitName: config?.units.find(unit => unit.id === row.unitId)?.name || String(row.unitId), latestCost: String(row.cost || '0.00') }));
   const safeLocations = locations.map(row => ({ id: String(row.id), name: String(row.name), divisionIds: Array.isArray(row.divisionIds) ? row.divisionIds.map(String) : [] }));
-  const serverRows: PurchaseRow[] = purchases.map(row => ({
-    id: String(row.id), purchaseNumber: String(row.purchaseNumber), supplierInvoiceNumber: String(row.supplierInvoiceNumber), supplierName: String(row.supplierName),
-    division: divisionNames[String(row.divisionId)] || String(row.divisionId), divisionId: String(row.divisionId), locationId: String(row.locationId || ''), totalAmount: String(row.totalAmount), paidAmount: String(row.paidAmount), dueAmount: String(row.dueAmount),
-    occurredAt: row.occurredAt ? new Date(String(row.occurredAt)).toISOString() : '', status: row.status === 'void' || row.void === true ? 'void' : 'received'
-  }));
+  // Fetch only allocations for the invoices visible on this page. Return credits
+  // reduce the balance but are not cash paid to the supplier.
+  const allocations = purchases.length ? await database.collection<{ purchaseId: string; amount: { toString(): string }; sourceType?: string }>('supplier_payment_allocations').find({
+    purchaseId: { $in: purchases.map(row => String(row.id)) }
+  }, { projection: { _id: 0, purchaseId: 1, amount: 1, sourceType: 1 } }).toArray() : [];
+  const totals = new Map<string, { payments: Decimal; credits: Decimal }>();
+  for (const entry of allocations) {
+    const total = totals.get(entry.purchaseId) || { payments: new Decimal(0), credits: new Decimal(0) };
+    const field = entry.sourceType === 'purchase-return-credit' ? 'credits' : 'payments';
+    total[field] = total[field].plus(entry.amount.toString());
+    totals.set(entry.purchaseId, total);
+  }
+  const serverRows: PurchaseRow[] = purchases.map(row => {
+    const allocated = totals.get(String(row.id));
+    const voided = row.status === 'void' || row.void === true;
+    return {
+      id: String(row.id), purchaseNumber: String(row.purchaseNumber), supplierInvoiceNumber: String(row.supplierInvoiceNumber), supplierName: String(row.supplierName),
+      division: divisionNames[String(row.divisionId)] || String(row.divisionId), divisionId: String(row.divisionId), locationId: String(row.locationId || ''), totalAmount: String(row.totalAmount), paidAmount: voided ? '—' : new Decimal(String(row.paidAmount ?? '0')).plus(allocated?.payments ?? 0).toFixed(2),
+      dueAmount: Decimal.max(0, new Decimal(String(row.dueAmount ?? '0')).minus(allocated?.payments ?? 0).minus(allocated?.credits ?? 0)).toFixed(2),
+      occurredAt: row.occurredAt ? new Date(String(row.occurredAt)).toISOString() : '', status: voided ? 'void' : 'received'
+    };
+  });
   return <div className="dashboard-shell"><section className="dashboard-main">
     <div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div>
     {!canManage && <header className={styles.header}><h1>Purchases &amp; Goods Receiving</h1></header>}

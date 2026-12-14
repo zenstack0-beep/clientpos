@@ -146,22 +146,21 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
       { $match: { active: true, trackStock: { $ne: false } } },
       { $lookup: { from: 'stock_balances', localField: 'id', foreignField: 'productId', pipeline: [
         { $match: { locationId: { $in: selectedLocationIds } } },
-        { $group: { _id: null, onHand: { $sum: '$onHand' }, reserved: { $sum: '$reserved' }, allocated: { $sum: { $ifNull: ['$offlineAllocated', 0] } }, ...(hasPermission(user.role, 'accounting.read') ? { value: { $sum: '$stockValue' } } : {}) } }
+        { $group: { _id: null, onHand: { $sum: '$onHand' }, reserved: { $sum: '$reserved' }, allocated: { $sum: { $ifNull: ['$offlineAllocated', 0] } } } }
       ], as: 'stock' } },
       { $set: { stock: { $first: '$stock' } } },
       { $set: { available: { $max: [0, { $subtract: [{ $ifNull: ['$stock.onHand', 0] }, { $add: [{ $ifNull: ['$stock.reserved', 0] }, { $ifNull: ['$stock.allocated', 0] }] }] }] } } },
       { $group: {
         _id: null, tracked: { $sum: 1 },
         low: { $sum: { $cond: [{ $and: [{ $gt: [{ $ifNull: ['$minimumStock', 0] }, 0] }, { $lte: ['$available', { $ifNull: ['$minimumStock', 0] }] }] }, 1, 0] } },
-        out: { $sum: { $cond: [{ $lte: ['$available', 0] }, 1, 0] } },
-        ...(hasPermission(user.role, 'accounting.read') ? { value: { $sum: { $ifNull: ['$stock.value', 0] } } } : {})
+        out: { $sum: { $cond: [{ $lte: ['$available', 0] }, 1, 0] } }
       } }
     ], { maxTimeMS: 7_000 }).toArray() : Promise.resolve([]),
     inventory && hasPermission(user.role, 'accounting.read') && selectedLocationIds.length ? database.collection('stock_balances').aggregate([
       { $match: { locationId: { $in: selectedLocationIds } } },
       { $lookup: { from: 'products', localField: 'productId', foreignField: 'id', as: 'product' } },
       { $unwind: '$product' },
-      { $match: { 'product.active': true, 'product.trackStock': { $ne: false } } },
+      // Archive does not remove physical stock or write off its value.
       { $group: { _id: '$locationId', value: { $sum: '$stockValue' } } }
     ], { maxTimeMS: 7_000 }).toArray() : Promise.resolve([]),
     financial ? Promise.all([
@@ -222,7 +221,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     customerAdvances: money(new Decimal(amount(customerBalance.advance))),
     supplierPayables: money(new Decimal(amount(supplierBalance.balance))),
     supplierAdvances: money(new Decimal(amount(supplierBalance.advance))),
-    inventoryValue: hasPermission(user.role, 'accounting.read') && stock.value !== undefined ? money(new Decimal(amount(stock.value))) : null,
+    inventoryValue: inventory && hasPermission(user.role, 'accounting.read') && selectedLocationIds.length ? money([...locationValues.values()].reduce((sum, value) => sum.plus(value), new Decimal(0))) : null,
     previous: { salesAmount: previous.salesAmount, salesCount: previous.salesCount, purchaseAmount: previous.purchaseAmount, purchaseCount: previous.purchaseCount }
   } : null;
 

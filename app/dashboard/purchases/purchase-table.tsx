@@ -27,14 +27,26 @@ export function PurchaseTable({ serverRows, userId, role, filters, includePendin
     try {
       if (!includePending) { setRows(serverRows); return; }
       await prepareUserSync(userId, role);
-      const local = await getLocalDatabase().scopedEntities.where('[userId+collection]').equals([userId, 'purchases']).toArray();
+      const database = getLocalDatabase();
+      const local = await database.scopedEntities.where('[userId+collection]').equals([userId, 'purchases']).toArray();
       const combined = new Map(serverRows.map(row => [row.id, row]));
       for (const entity of local) {
         if (entity.updatedAt !== 0 && entity.serverRevision !== 0) continue;
         const row = await decryptPayload<Partial<PurchaseRow>>(entity.encryptedData);
-        if (typeof row.id === 'string' && !combined.has(row.id)) combined.set(row.id, {
+        if (typeof row.id !== 'string' || combined.has(row.id)) continue;
+        let locationId = row.locationId || '';
+        if (!locationId && filters.locationId) {
+          // Older local receipt projections omitted the receiving location, but
+          // it is still present in this cashier's unsent encrypted operation.
+          const queued = await database.outbox.get(row.id);
+          if (queued?.kind === 'purchase.create' && queued.createdByUserId === userId) {
+            const { record } = await decryptPayload<{ record?: { locationId?: unknown } }>(queued.encryptedPayload);
+            if (typeof record?.locationId === 'string') locationId = record.locationId;
+          }
+        }
+        combined.set(row.id, {
           id: row.id, purchaseNumber: row.purchaseNumber || 'Pending sync', supplierInvoiceNumber: row.supplierInvoiceNumber || '',
-          supplierName: row.supplierName || '', division: row.division || '', divisionId: row.divisionId || '', locationId: row.locationId || '', totalAmount: row.totalAmount || '—', paidAmount: row.paidAmount || '—',
+          supplierName: row.supplierName || '', division: row.division || '', divisionId: row.divisionId || '', locationId, totalAmount: row.totalAmount || '—', paidAmount: row.paidAmount || '—',
           dueAmount: row.dueAmount || '—', occurredAt: row.occurredAt || '', status: row.status || 'pending-sync'
         });
       }
