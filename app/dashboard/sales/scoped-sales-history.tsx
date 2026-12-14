@@ -12,6 +12,10 @@ import { PendingShopInvoices } from './pending-shop-invoices';
 
 export type { SalesHistoryParams };
 
+const invoiceStatusTone: Readonly<Record<string, string>> = {
+  Completed: 'success', 'Balance due': 'warning', Void: 'danger', Adjusted: 'neutral'
+};
+
 export async function ScopedSalesHistory({ searchParams, divisionId }: { searchParams: Promise<SalesHistoryParams>; divisionId: SalesHistoryDivision }) {
   const service = divisionId === 'aquarium-service';
   const listPath = service ? '/dashboard/service/invoices' : '/dashboard/sales';
@@ -54,7 +58,14 @@ export async function ScopedSalesHistory({ searchParams, divisionId }: { searchP
         const url = '/dashboard/sales/' + encodeURIComponent(row.id) + '?' + new URLSearchParams({ returnTo }).toString();
         return <tr role="row" key={row.id}><td role="cell" data-card-main data-label="Invoice"><Link className="table-link" href={url}><b>{row.invoiceNumber}</b></Link>{row.serviceJobNumber && <small className={styles.notes}>Aquarium Service · {row.serviceJobNumber}</small>}</td>
           <td role="cell" data-label="Date" className={styles.nowrap}>{row.date}</td><td role="cell" data-label="Customer">{row.customerName}</td><td role="cell" data-label="Cashier">{row.cashier}</td><td role="cell" data-label="Total" className={styles.num}>LKR {row.total}</td><td role="cell" data-label="Paid" className={styles.num}>LKR {row.paid}</td>
-          <td role="cell" data-label="Status"><span className={styles.badge}>{row.status}{row.returned && ' · returns'}</span>{row.status === 'Balance due' && <small className={styles.notes}>LKR {row.balance} remaining</small>}{row.unverified && <small className={styles.notes}>Payment verification pending</small>}</td>
+          <td role="cell" data-label="Status"><div className={styles.statusCell}>
+            <div className={styles.statusBadges}>
+              <span className={styles.badge} data-tone={invoiceStatusTone[row.status] || 'neutral'}>{row.status}</span>
+              {row.returned && <span className={styles.badge} data-tone="neutral">Returns</span>}
+            </div>
+            {row.status === 'Balance due' && <small className={styles.statusNote}>LKR {row.balance} remaining</small>}
+            {row.unverified && <small className={styles.statusNote} data-tone="warning">Payment verification pending</small>}
+          </div></td>
           <td role="cell" data-card-actions className={styles.num}><Link className="outline-button" href={url} aria-label={`View invoice ${row.invoiceNumber}`}>View</Link></td></tr>;
       })}</tbody></table>{rows.length === 0 && <p className="table-empty">No sales have been posted in this filter.</p>}</div>
     <ListPagination pathname={listPath} params={params} paging={paging} label={service ? 'Service invoices' : 'Shop sales history'}/>

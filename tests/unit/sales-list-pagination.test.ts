@@ -73,6 +73,33 @@ describe('Sales division separation', () => {
   });
 });
 
+describe('Invoice status presentation', () => {
+  it('applies template badge tones without changing the labels, balance or return information', async () => {
+    const shared = { customerName: 'Fixture', totalAmount: '100', paidAmount: '100', dueAmount: '0' };
+    const sales = [
+      { ...shared, id: 'paid', invoiceNumber: 'TEST-PAID' },
+      { ...shared, id: 'due', invoiceNumber: 'TEST-DUE', paidAmount: '0', dueAmount: '100', payments: [{ status: 'unverified' }] },
+      { ...shared, id: 'void', invoiceNumber: 'TEST-VOID', status: 'void' },
+      { ...shared, id: 'adjusted', invoiceNumber: 'TEST-ADJUSTED', status: 'void', reversal: { kind: 'adjust' } }
+    ];
+    requireUser.mockResolvedValue({ user: { id: 'owner', role: 'owner', name: 'Owner' }, database: {
+      collection: (name: string) => name === 'sales' ? {
+        countDocuments: async () => sales.length,
+        find: () => ({ toArray: async () => sales }),
+        aggregate: () => ({ next: async () => null })
+      } : { find: () => ({ toArray: async () => name === 'sale_returns' ? [{ saleId: 'paid' }] : [] }) }
+    } });
+    const output = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({}) }));
+    expect(output).toContain('data-tone="success">Completed</span>');
+    expect(output).toContain('data-tone="warning">Balance due</span>');
+    expect(output).toContain('LKR 100.00 remaining');
+    expect(output).toContain('Payment verification pending');
+    expect(output).toContain('data-tone="danger">Void</span>');
+    expect(output).toContain('data-tone="neutral">Adjusted</span>');
+    expect(output).toContain('data-tone="neutral">Returns</span>');
+  });
+});
+
 describe('Sales history CSV', () => {
   it('scopes the cashier export and safely serializes spreadsheet data', async () => {
     const find = vi.fn(() => ({ toArray: async () => [{ id: 'shop', invoiceNumber: 'SHOP-TEST', customerName: '=1+2', totalAmount: '100', paidAmount: '80', dueAmount: '20', createdByUserId: 'cashier' }] }));
