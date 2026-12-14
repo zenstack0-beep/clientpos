@@ -4,13 +4,30 @@ import { ChevronLeft } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal } from '@/lib/financial/decimal';
-import { historyProjection, historySort, hydrateSalesHistory, salesHistorySelection, type SalesHistoryDivision, type SalesHistoryParams } from '@/modules/shop/sales-history';
+import { historyProjection, shopHistoryProjection, historySort, hydrateSalesHistory, salesHistorySelection, type SalesHistoryDivision, type SalesHistoryParams } from '@/modules/shop/sales-history';
 import { pagination } from '@/lib/pagination';
 import { ListPagination } from '../list-pagination';
 import styles from './sales-history.module.css';
 import { PendingShopInvoices } from './pending-shop-invoices';
 
 export type { SalesHistoryParams };
+
+function SoldItems({ items }: { items: Array<{ name: string; quantity: string | null }> }) {
+  const preview = items.slice(0, 2), remaining = items.slice(2);
+  const renderItem = (item: (typeof items)[number], index: number) => <li key={index} className={styles.soldItem}>
+    <span>{item.name}</span><span className={styles.soldQuantity}>{item.quantity === null ? 'Qty —' : 'Qty ' + item.quantity}</span>
+  </li>;
+  return <div className={styles.soldItems}>
+    <small className={styles.soldLabel}>Sold items</small>
+    {items.length
+      ? <><ul role="list" className={styles.soldList}>{preview.map(renderItem)}</ul>
+          {remaining.length > 0 && <details className={styles.soldDetails}>
+            <summary><span className={styles.soldExpand}>Show {remaining.length} more {remaining.length === 1 ? 'item' : 'items'}</span><span className={styles.soldCollapse}>Show fewer items</span></summary>
+            <ul role="list" className={styles.soldList}>{remaining.map(renderItem)}</ul>
+          </details>}</>
+      : <small>Item details unavailable</small>}
+  </div>;
+}
 
 export async function ScopedSalesHistory({ searchParams, divisionId }: { searchParams: Promise<SalesHistoryParams>; divisionId: SalesHistoryDivision }) {
   const service = divisionId === 'aquarium-service';
@@ -22,7 +39,7 @@ export async function ScopedSalesHistory({ searchParams, divisionId }: { searchP
   const records = database.collection('sales');
   const paging = pagination(params.page, await records.countDocuments(filter));
   const [sales, amounts] = await Promise.all([
-    records.find(filter, { projection: historyProjection, sort: historySort, skip: paging.offset, limit: paging.pageSize }).toArray(),
+    records.find(filter, { projection: service ? historyProjection : shopHistoryProjection, sort: historySort, skip: paging.offset, limit: paging.pageSize }).toArray(),
     records.aggregate<{ total: { toString(): string } }>([
       { $match: filter }, { $match: { status: { $ne: 'void' }, void: { $ne: true } } }, { $group: { _id: null, total: { $sum: '$totalAmount' } } }
     ]).next()
@@ -52,7 +69,7 @@ export async function ScopedSalesHistory({ searchParams, divisionId }: { searchP
     <div className={`table-wrap ${recordTable.adaptive}`}><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Invoice</th><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Customer</th><th role="columnheader" scope="col">Cashier</th><th role="columnheader" scope="col" className={styles.num}>Total</th><th role="columnheader" scope="col" className={styles.num}>Paid</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Action</th></tr></thead>
       <tbody role="rowgroup">{rows.map(row => {
         const url = '/dashboard/sales/' + encodeURIComponent(row.id) + '?' + new URLSearchParams({ returnTo }).toString();
-        return <tr role="row" key={row.id}><td role="cell" data-card-main data-label="Invoice"><Link className="table-link" href={url}><b>{row.invoiceNumber}</b></Link>{row.serviceJobNumber && <small className={styles.notes}>Aquarium Service · {row.serviceJobNumber}</small>}</td>
+        return <tr role="row" key={row.id}><td role="cell" data-card-main data-label="Invoice"><Link className="table-link" href={url}><b>{row.invoiceNumber}</b></Link>{row.serviceJobNumber && <small className={styles.notes}>Aquarium Service · {row.serviceJobNumber}</small>}{!service && <SoldItems items={row.soldItems}/>}</td>
           <td role="cell" data-label="Date" className={styles.nowrap}>{row.date}</td><td role="cell" data-label="Customer">{row.customerName}</td><td role="cell" data-label="Cashier">{row.cashier}</td><td role="cell" data-label="Total" className={styles.num}>LKR {row.total}</td><td role="cell" data-label="Paid" className={styles.num}>LKR {row.paid}</td>
           <td role="cell" data-label="Status"><span className={styles.badge}>{row.status}{row.returned && ' · returns'}</span>{row.status === 'Balance due' && <small className={styles.notes}>LKR {row.balance} remaining</small>}{row.unverified && <small className={styles.notes}>Payment verification pending</small>}</td>
           <td role="cell" data-card-actions className={styles.num}><Link className="outline-button" href={url} aria-label={`View invoice ${row.invoiceNumber}`}>View</Link></td></tr>;

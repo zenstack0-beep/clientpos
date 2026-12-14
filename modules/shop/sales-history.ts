@@ -12,6 +12,26 @@ type HistoryUser = { id: string; role: string; name: string };
 export const historySort = { createdAt: -1, _id: -1 } as const;
 export const historyProjection = { _id: 0, id: 1, invoiceNumber: 1, customerName: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, occurredAt: 1, serviceJobNumber: 1, createdByUserId: 1, payments: 1, status: 1, void: 1, reversal: 1 };
 
+// The Shop list only needs the saved display fields, not cost or stock snapshots.
+// CSV and the separately scoped Service list keep the original projection.
+export const shopHistoryProjection = { ...historyProjection, 'items.name': 1, 'items.quantity': 1 };
+
+function savedSoldItems(items: unknown) {
+  if (!Array.isArray(items)) return [];
+  return items.map((line: unknown) => {
+    const item = line && typeof line === 'object' ? line as { name?: unknown; quantity?: unknown } : {};
+    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : 'Unnamed item';
+    let quantity: string | null = null;
+    if (item.quantity !== null && item.quantity !== undefined) {
+      try {
+        const amount = decimal(String(item.quantity));
+        if (amount.gt(0)) quantity = amount.toFixed();
+      } catch { /* Older malformed snapshots do not have a reliable quantity. */ }
+    }
+    return { name, quantity };
+  });
+}
+
 const text = (value: unknown, maximum = 100) => typeof value === 'string' ? value.trim().slice(0, maximum) : '';
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -62,6 +82,7 @@ export async function hydrateSalesHistory(database: Db, user: HistoryUser, sales
       total: decimal(String(sale.totalAmount ?? '0')).toFixed(2), paidAtIssue: decimal(String(sale.paidAmount ?? '0')).toFixed(2),
       paid: decimal(String(sale.paidAmount ?? '0')).plus(paidAfterSale.get(id) || 0).toFixed(2), balance: balance.toFixed(2),
       status, returned: hasReturn.has(id), unverified: !voided && Array.isArray(sale.payments) && sale.payments.some(payment => payment.status === 'unverified'),
+      soldItems: savedSoldItems(sale.items),
       serviceJobNumber: typeof sale.serviceJobNumber === 'string' ? sale.serviceJobNumber : ''
     };
   });
