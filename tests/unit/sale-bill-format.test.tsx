@@ -21,6 +21,7 @@ const test = vi.hoisted(() => ({
 vi.mock('@/lib/auth/current-user', () => ({
   requireUser: async () => ({
     user: { id: 'staff-1', role: 'manager' }, database: { collection: (name: string) => ({
+      aggregate: () => ({ next: async () => ({ lines: [], tenders: [] }) }),
       findOne: async () => name === 'sales' ? test.sale : name === 'business_config' ? { settings: { ...defaultBusinessSettings, invoiceType: test.invoiceType } } : null,
       find: () => ({ toArray: async () => name === 'payment_allocations' ? [{ paymentId: 'receipt-1', amount: '100' }] :
         name === 'customer_payments' ? [{ id: 'receipt-1', receiptNumber: 'CR-0001', method: 'bank_transfer', status: 'unverified' }] : [] })
