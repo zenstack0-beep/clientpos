@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { money } from '@/lib/financial/decimal';
+import { decimal, money } from '@/lib/financial/decimal';
 import { unresolvedCashSessionOperations } from '@/lib/offline/outbox';
 import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
 import { CounterResume } from './counter-resume';
@@ -47,9 +47,14 @@ export function CashRegisterWorkspace({ registers, activeSession, sessions, canR
         if (pending.length) throw new Error(`${pending.length} cash transaction${pending.length === 1 ? '' : 's'} on this browser still need synchronization or conflict review. Resolve them before closing this drawer.`);
       }
       const response = await fetch('/api/cash-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json', ...cashSessionDeviceHeaders(userId) }, credentials: 'same-origin', body: JSON.stringify(body) });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(result.error || 'Cash session update failed.');
-      setNotice(success); router.refresh();
+      const result = await response.json() as { error?: string; code?: string; result?: { expectedCash: string; countedCash: string; variance: string } };
+      if (!response.ok) {
+        if (result.code === 'CASH_COUNT_EXPECTED_CHANGED') router.refresh();
+        throw new Error(result.error || 'Cash session update failed.');
+      }
+      const close = body.action === 'close' ? result.result : undefined;
+      setNotice(close ? `Expected LKR ${close.expectedCash} · Counted LKR ${close.countedCash} · Difference LKR ${close.variance}. ${success}` : success);
+      router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Cash session update failed.'); }
     finally { setBusy(false); }
   }
@@ -80,7 +85,7 @@ export function CashRegisterWorkspace({ registers, activeSession, sessions, canR
   function closeSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!activeSession) return;
     if (closeAttempt.current?.sessionId !== activeSession.id) closeAttempt.current = { sessionId: activeSession.id, eventId: crypto.randomUUID() };
-    void submit({ action: 'close', closeEventId: closeAttempt.current.eventId, sessionId: activeSession.id, countedCash, note: closingNote }, 'Session count submitted. Any difference is held for manager review.');
+    void submit({ action: 'close', closeEventId: closeAttempt.current.eventId, sessionId: activeSession.id, countedCash, note: closingNote, expectedCashAtCount: expectedSession(activeSession) }, 'Session count submitted. Any difference is held for manager review.');
   }
 
   function reassignDevice(event: FormEvent<HTMLFormElement>, sessionId: string) {
@@ -94,6 +99,7 @@ export function CashRegisterWorkspace({ registers, activeSession, sessions, canR
   }
 
   const expected = activeSession ? expectedSession(activeSession) : '0.00';
+  const difference = /^\d{1,12}(?:\.\d{1,2})?$/.test(countedCash) ? money(decimal(countedCash).minus(expected)).toFixed(2) : undefined;
   return <>
     <div ref={messageRef} className="cash-session-messages">{error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="user-notice" role="status">{notice}</p>}</div>
     {activeSession ? <section className="form-panel cash-session-panel">
@@ -101,7 +107,15 @@ export function CashRegisterWorkspace({ registers, activeSession, sessions, canR
       <CounterResume key={activeSession.id} sessionId={activeSession.id} registerName={activeSession.registerName} userId={userId}/>
       <div className="cash-session-summary"><div><span>Division · {activeSession.divisionId.replaceAll('-', ' ')}</span><b>{activeSession.registerName}</b></div><div><span>Opening float</span><b>LKR {amount(activeSession.openingCash)}</b></div><div><span>Cash sales</span><b>LKR {amount(activeSession.cashSales)}</b></div><div><span>Customer receipts</span><b>LKR {amount(activeSession.cashReceipts)}</b></div><div><span>Supplier cash payments</span><b>LKR {amount(activeSession.cashPayments)}</b></div><div><span>Supplier return refunds</span><b>LKR {amount(activeSession.cashPurchaseRefunds)}</b></div><div><span>Cash refunds</span><b>LKR {amount(activeSession.cashRefunds)}</b></div><div><span>Cash in from bank</span><b>LKR {amount(activeSession.cashIn)}</b></div><div><span>Cash out to bank</span><b>LKR {amount(activeSession.cashOut)}</b></div><div><span>Cash expenses</span><b>LKR {amount(activeSession.cashExpenses)}</b></div><div><span>Expected drawer</span><b>LKR {expected}</b></div></div>
       {canMoveDrawer && <form className="cash-session-form" onSubmit={addEntry}><h4>Record drawer movement</h4><label>Movement<select value={entryKind} onChange={event => setEntryKind(event.target.value as typeof entryKind)}><option value="cash_in">Cash in from bank</option><option value="cash_out">Cash out to bank</option><option value="expense">Expense from drawer</option></select></label><label>Amount<input type="number" min="0.01" step="0.01" value={entryAmount} onChange={event => setEntryAmount(event.target.value)} required /></label><label>Reason<input value={entryNote} onChange={event => setEntryNote(event.target.value)} minLength={2} maxLength={300} required /></label><button className="outline-button" disabled={busy}>Save and post movement</button><small>Bank transfers and expenses update the accounting ledger with the drawer.</small></form>}
-      <form className="cash-session-form cash-close-form" onSubmit={closeSession}><h4>Close and count drawer</h4><label>Actual cash counted<input type="number" min="0" step="0.01" value={countedCash} onChange={event => setCountedCash(event.target.value)} required /></label><label>Closing note<input value={closingNote} onChange={event => setClosingNote(event.target.value)} maxLength={300} /></label><button className="form-submit" disabled={busy}>Submit close count</button><small>Before closing, this browser syncs cash transactions queued on this device. A non-zero difference pauses final closure until manager approval.</small></form>
+      <form className="cash-session-form cash-close-form" onSubmit={closeSession}>
+        <h4>Close and count drawer</h4>
+        <div className="cash-session-summary cash-close-summary" role="status" aria-label="Drawer closing amounts">
+          <div><span>Expected cash in drawer</span><b>LKR {expected}</b></div>
+          {difference !== undefined && <div><span>Difference (counted − expected)</span><b>LKR {difference}</b></div>}
+        </div>
+        <small>Opening float + cash sales and other cash in − refunds and other cash out. Card and bank sales are not drawer cash.</small>
+        <button type="button" className="outline-button" disabled={busy} onClick={() => router.refresh()}>Refresh expected cash</button>
+        <label>Actual cash counted<input type="number" min="0" step="0.01" value={countedCash} onChange={event => setCountedCash(event.target.value)} required /></label><label>Closing note<input value={closingNote} onChange={event => setClosingNote(event.target.value)} maxLength={300} /></label><button className="form-submit" disabled={busy}>Submit close count</button><small>Before closing, this browser syncs cash transactions queued on this device. A non-zero difference pauses final closure until manager approval.</small></form>
     </section> : <section className="form-panel cash-session-panel"><div className="form-panel-head"><div><h3>Open a cashier session</h3><p>Choose a counter and count the opening float. Only one active cashier can use a counter at a time.</p></div></div><form className="cash-session-form" onSubmit={openSession}><label>Counter<select value={registerId} onChange={event => setRegisterId(event.target.value)} required>{registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}</select></label><label>Opening cash float<input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)} required /></label><button className="form-submit" disabled={busy || registers.length === 0}>{busy ? 'Opening…' : 'Open cash session'}</button></form>{registers.length === 0 && <p className="table-empty">{canManageCounters ? 'No cash counters exist yet. Use "Manage cash counters" below to create the default counters or add your own.' : 'No active cash counters were found for your role. Ask the owner to add a counter under Cash registers > Manage cash counters.'}</p>}</section>}
     {canManageCounters && <section className="form-panel cash-session-panel">
       <div className="form-panel-head"><div><h3>Manage cash counters</h3><p>Only the owner can add counters or switch them off. A counter with an open cashier session cannot be switched off. Counters are linked to the division&apos;s main stock location.</p></div>{counterRows.length === 0 && <button type="button" className="outline-button" disabled={busy} onClick={() => void manageCounters({ action: 'seed_defaults' }, 'Default cash counters created.')}>Create default counters</button>}</div>

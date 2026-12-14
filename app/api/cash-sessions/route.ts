@@ -13,7 +13,7 @@ const money = z.string().regex(/^\d{1,12}(?:\.\d{1,2})?$/);
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open'), sessionId: z.string().uuid(), registerId: z.string().min(1).max(64), openingCash: money }).strict(),
   z.object({ action: z.literal('entry'), eventId: z.string().uuid(), sessionId: z.string().uuid(), kind: z.enum(['cash_in','cash_out','expense']), amount: money, note: z.string().trim().min(2).max(300) }).strict(),
-  z.object({ action: z.literal('close'), closeEventId: z.string().uuid(), sessionId: z.string().uuid(), countedCash: money, note: z.string().trim().max(300).default('') }).strict(),
+  z.object({ action: z.literal('close'), closeEventId: z.string().uuid(), sessionId: z.string().uuid(), countedCash: money, expectedCashAtCount: z.string().regex(/^-?\d{1,12}(?:\.\d{1,2})?$/).optional(), note: z.string().trim().max(300).default('') }).strict(),
   z.object({ action: z.literal('reassign'), eventId: z.string().uuid(), sessionId: z.string().uuid(), deviceId: z.string().uuid(), reason: z.string().trim().min(5).max(300) }).strict(),
   z.object({ action: z.literal('approve'), sessionId: z.string().uuid() }).strict()
 ]);
@@ -83,6 +83,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
+    if (code === 'CASH_COUNT_EXPECTED_CHANGED') return NextResponse.json({ code, error: 'Expected cash changed before closing. Check the refreshed expected amount and count the drawer again before submitting.' }, { status: 409 });
     const errors: Record<string, { message: string; status: number }> = {
       CASH_REGISTER_UNAVAILABLE: { message: 'Choose an active cash register.', status: 400 },
       CASH_REGISTER_ALREADY_OPEN: { message: 'This cashier or counter already has an open session.', status: 409 },

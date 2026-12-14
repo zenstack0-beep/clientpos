@@ -131,7 +131,7 @@ export async function recordCashEntry(database: Db, transaction: ClientSession, 
   return { eventId: draft.eventId, amount: amount.toFixed(2), duplicate: false };
 }
 
-export async function closeCashSession(database: Db, transaction: ClientSession, actor: CashActor, input: { closeEventId: string; sessionId: string; countedCash: string; note: string }) {
+export async function closeCashSession(database: Db, transaction: ClientSession, actor: CashActor, input: { closeEventId: string; sessionId: string; countedCash: string; note: string; expectedCashAtCount?: string }) {
   const sessions = database.collection<CashSession>('cash_sessions');
   let row = await sessions.findOne({ id: input.sessionId, cashierUserId: actor.id }, { session: transaction });
   if (!row) throw new Error('CASH_SESSION_UNAVAILABLE');
@@ -147,6 +147,9 @@ export async function closeCashSession(database: Db, transaction: ClientSession,
     return { sessionId: row.id, status: row.status, expectedCash: text(row.expectedCash), countedCash: text(row.countedCash), variance: text(row.variance), duplicate: true };
   }
   const counted = money(input.countedCash), expected = decimal(expectedCash(row)), variance = money(counted.minus(expected));
+  if (input.expectedCashAtCount !== undefined && !expected.eq(money(input.expectedCashAtCount))) {
+    throw new Error('CASH_COUNT_EXPECTED_CHANGED');
+  }
   const status = variance.isZero() ? 'closed' : 'review_required';
   const now = new Date();
   const updated = await sessions.updateOne({ id: row.id, cashierUserId: actor.id, deviceId: row.deviceId, status: 'open' }, { $set: {

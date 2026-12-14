@@ -37,3 +37,12 @@
 .workspace :global(.table-wrap) :global(.cash-session-form) button {
   justify-self: start;
 }
+
+.workspace :global(.cash-close-summary) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.workspace :global(.cash-close-summary) > div:first-child {
+  border-inline-start: 3px solid var(--erp-primary, #147d81);
+}
