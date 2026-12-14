@@ -69,15 +69,15 @@ export function StaffWorkspace({ employees, directory, canWrite, defaultDivision
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {canWrite && <div className={styles.forms}>
-      <section className={styles.panel}><h2>Add employee</h2>
+      <section className={`${styles.panel} bw-ui-card`}><h2>Add employee</h2>
         <form method="post" action="/api/staff" onSubmit={event => void save(event, 'employee')} className={styles.form}>
           <label>Employee name<input name="name" required maxLength={100}/></label>
           <label>Division<select name="divisionId" defaultValue={defaultDivision || ''} required><option value="">Choose a division</option>{staffDivisions.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
           <label>Job title (optional)<input name="jobTitle" maxLength={100}/></label>
-          <button className="outline-button" disabled={!hydrated || !!pending} type="submit">{pending === 'employee' ? 'Adding…' : 'Add employee'}</button>
+          <button className="primary-button" disabled={!hydrated || !!pending} type="submit">{pending === 'employee' ? 'Adding…' : 'Add employee'}</button>
         </form>
       </section>
-      <section className={styles.panel}><h2>Record salary</h2>
+      <section className={`${styles.panel} bw-ui-card`}><h2>Record salary</h2>
         {employees.length ? <form method="post" action="/api/staff" onSubmit={event => void save(event, 'salary')} className={styles.form}>
           <label>Employee<select aria-label="Employee" name="staffId" disabled={!hydrated || !!pending} value={selected?.id || ''} onChange={event => { setEmployeeId(event.target.value); setFarmPayBasis('monthly'); }} required><option value="">Choose an employee</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {nameOf(employee.divisionId)}</option>)}</select></label>
           {selected && payBasis && <div key={selected.id} className={styles.form}>
@@ -99,13 +99,13 @@ export function StaffWorkspace({ employees, directory, canWrite, defaultDivision
             {selected.divisionId !== 'aquarium-shop' && <p>EPF and ETF are not entered in this workflow. This does not determine statutory obligations.</p>}
             <label>Reference (optional)<input name="reference" maxLength={120}/></label>
           </div>}
-          <button type="submit" className="outline-button" disabled={!hydrated || !!pending || !selected}>{pending === 'salary' ? 'Saving…' : 'Save salary record'}</button>
+          <button type="submit" className="primary-button" disabled={!hydrated || !!pending || !selected}>{pending === 'salary' ? 'Saving…' : 'Save salary record'}</button>
         </form> : <p>Add an employee or choose a division with employees before recording a salary.</p>}
       </section>
     </div>}
-    <section className={styles.panel} id="employee-directory">
+    <section className={`${styles.panel} bw-ui-card`} id="employee-directory">
       <h2>Employee directory</h2>
-      {directory.length ? <div className={styles.tableWrap}><table className={styles.table}>
+      {directory.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
         <thead><tr><th>Name</th><th>Division</th><th>Job title</th></tr></thead>
         <tbody>{directory.map(employee => <tr key={employee.id}><td>{employee.name}</td><td>{nameOf(employee.divisionId)}</td><td>{employee.jobTitle || '—'}</td></tr>)}</tbody>
       </table></div> : <p>No employees match this division.</p>}

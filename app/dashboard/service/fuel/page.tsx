@@ -35,11 +35,11 @@ export default async function ServiceFuelPage({ searchParams }: { searchParams: 
     {canRecordServiceFuel(user.role) && <FuelExpenseForm today={today}/>}
     <section className="form-panel" aria-label="Diesel expense history">
       <h2>Recorded expenses</h2>
-      <form className={styles.filters} method="get" action={href}>
+      <form className={`${styles.filters} bw-ui-filters`} method="get" action={href}>
         <label>From<input type="date" name="from" defaultValue={field('from')}/></label>
         <label>To<input type="date" name="to" defaultValue={field('to')}/></label>
         <label>Vehicle<input name="vehicle" defaultValue={field('vehicle')} maxLength={32} placeholder="Exact registration or name"/></label>
-        <div className={styles.actions}><button className="primary-button" type="submit">Apply filters</button>
+        <div className={styles.actions}><button className="outline-button" type="submit">Apply filters</button>
           {(params.from || params.to || params.vehicle) && <Link href={href} className="outline-button">Clear</Link>}
         </div>
       </form>
@@ -48,7 +48,7 @@ export default async function ServiceFuelPage({ searchParams }: { searchParams: 
           <div className="bw-overview-kpi"><span>Expenses in view</span><b>{result.paging.total.toLocaleString('en-LK')}</b></div>
           <div className="bw-overview-kpi"><span>Total recorded diesel spend</span><b>LKR {result.total}</b></div>
         </div>
-        {result.rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
+        {result.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
           <caption className={styles.srOnly}>Recorded Aquarium Service diesel expenses</caption>
           <thead><tr><th scope="col">Date</th><th scope="col">Vehicle</th><th scope="col">Amount</th><th scope="col">Litres</th>
             <th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>

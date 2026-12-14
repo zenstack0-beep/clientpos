@@ -45,14 +45,14 @@ export function VoidSaleForm({ saleId, invoiceNumber, userId, cashSessionId, had
   }
 
   return <details className={styles.voidAction}>
-    <summary className="outline-button">Void sale</summary>
+    <summary className="outline-button bw-ui-danger">Void sale</summary>
     <form className={styles.voidForm} onSubmit={event => void submit(event)}>
       <strong>Void {invoiceNumber}?</strong>
       <p>The original invoice stays in history. Tracked stock is restored and the accounting and any unpaid balance are reversed.</p>
       {hadCash && <p>The drawer reversal is recorded here. Return the actual cash at the till.</p>}
       <label>Reason<input required minLength={3} maxLength={240} value={reason} onChange={event => setReason(event.target.value)}/></label>
       <label className={styles.voidConfirm}><input required type="checkbox"/> I understand this reverses the entire invoice.</label>
-      <button className="outline-button" type="submit" disabled={busy || saved}>{busy ? 'Voiding…' : saved ? 'Voided' : 'Confirm void'}</button>
+      <button className="outline-button bw-ui-danger" type="submit" disabled={busy || saved}>{busy ? 'Voiding…' : saved ? 'Voided' : 'Confirm void'}</button>
       {error && <p role="alert" className="form-error">{error}</p>}
     </form>
   </details>;

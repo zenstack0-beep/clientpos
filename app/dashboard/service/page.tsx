@@ -90,7 +90,7 @@ export default async function AquariumServicePage({ searchParams }: { searchPara
     <form action="/dashboard/service" method="get">
       <label>Search service jobs<input type="search" name="q" defaultValue={query.search} maxLength={80} placeholder="Job number, customer, site or technician"/></label>
       <label>Status<select name="status" defaultValue={status}>{serviceWorklistStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <button className="primary-button" type="submit">Apply filters</button>
+      <button className="outline-button" type="submit">Apply filters</button>
       {(query.search || status !== 'all' || query.jobId) && <Link className="outline-button" href="/dashboard/service">Clear filters</Link>}
     </form>
   </section>

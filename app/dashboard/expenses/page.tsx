@@ -47,14 +47,14 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
     <section className="form-panel">
       <h2>Filter expenses</h2>
-      <form className={styles.filters} method="get" action={href}>
+      <form className={`${styles.filters} bw-ui-filters`} method="get" action={href}>
         <input type="hidden" name="division" value={division}/>
         <label>From<input type="date" name="from" defaultValue={field('from')}/></label>
         <label>To<input type="date" name="to" defaultValue={field('to')}/></label>
         <label>Manual category<select key={division} name="category" defaultValue={field('category')}>
           <option value="">All manual categories</option>{expenseCategories[division].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>
-        <div className={styles.actions}><button className="primary-button" type="submit">Apply filters</button>
+        <div className={styles.actions}><button className="outline-button" type="submit">Apply filters</button>
           <Link href={href + '?division=' + division} className="outline-button">Clear filters</Link></div>
       </form>
       {!parsed.success && <p className="form-error" role="alert">Check the dates and category. The start date must be on or before the end date.</p>}
@@ -64,7 +64,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     {sources && sources.length > 0 && <section className="form-panel">
       <h2>Linked registers</h2>
       <p className={styles.muted}>Read-only totals for the selected dates. These figures stay separate from manually recorded expenses.</p>
-      <div className={styles.sourceGrid}>{sources.map(source => <article className={styles.sourceCard} key={source.key}>
+      <div className={styles.sourceGrid}>{sources.map(source => <article className={`${styles.sourceCard} bw-ui-card`} key={source.key}>
         <h3>{source.label}</h3>
         {source.amount !== null && <p className={styles.sourceAmount}>LKR {source.amount}</p>}
         {source.count !== null && <p className={styles.muted}>{source.count} {source.count === 1 ? 'record' : 'records'}</p>}
@@ -82,7 +82,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         <div className="bw-overview-kpi"><span>Expenses in view</span><b>{manual.paging.total.toLocaleString('en-LK')}</b></div>
         <div className="bw-overview-kpi"><span>Manual expenses total</span><b>LKR {manual.amount}</b></div>
       </div>
-      {manual.rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
+      {manual.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
         <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th><th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>
         <tbody>{manual.rows.map(row => {
           const category = expenseCategory(row.divisionId, row.categoryId);

@@ -41,7 +41,7 @@ export function SupplierWorkspace({ rows, metrics, q, canView, canPay, canReadMo
         {canPay && <button type="button" className="primary-link" disabled={!row.dues.length} onClick={() => setModal({ kind: 'pay', row })}>Pay</button>}
         {canView && <button type="button" className="outline-button" onClick={() => setModal({ kind: 'statement', row })}>Statement</button>}
         <button type="button" className="outline-button" onClick={() => setModal({ kind: 'edit', row })}>Edit</button>
-        <button type="button" className="outline-button" onClick={() => setModal({ kind: 'archive', row })}>Archive</button>
+        <button type="button" className="outline-button bw-ui-danger" onClick={() => setModal({ kind: 'archive', row })}>Archive</button>
       </div></td></tr>)}</tbody></table>
       {!rows.length && <p className="table-empty">{q ? 'No suppliers match your search.' : 'No suppliers yet.'}</p>}
     </div>

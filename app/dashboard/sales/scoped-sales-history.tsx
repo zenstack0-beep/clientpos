@@ -36,14 +36,14 @@ export async function ScopedSalesHistory({ searchParams, divisionId }: { searchP
   return <div className="dashboard-shell"><section className="dashboard-main">
     <div className="page-back"><Link href={service ? '/dashboard/service' : '/dashboard'}><ChevronLeft size={15}/> {service ? 'Service dashboard' : 'Overview'}</Link></div>
     <header className="dashboard-top"><h1>{service ? 'Service invoices' : 'Sales & Returns'}</h1><div className={styles.actions}><a className="outline-button" href={exportUrl}>Export CSV</a><span className="user-chip">{user.name}</span></div></header>
-    <form className={styles.filters} method="get" action={listPath}>
+    <form className={`${styles.filters} bw-ui-filters`} method="get" action={listPath}>
       <label className={styles.search}>Search<input name="q" placeholder="Invoice, customer, product or IMEI" defaultValue={params.q} maxLength={100}/></label>
       <label>From<input type="date" name="from" defaultValue={params.from}/></label>
       <label>To<input type="date" name="to" defaultValue={params.to}/></label>
       {params.locationId && <input type="hidden" name="locationId" value={params.locationId}/>}
       {params.productId && <input type="hidden" name="productId" value={params.productId}/>}
       <button type="submit" className="outline-button">Filter</button>
-      <Link href={listPath} className="text-button">Clear</Link>
+      <Link href={listPath} className="outline-button">Clear</Link>
     </form>
     {invalidRange && <p className="form-error" role="alert">Enter both dates, in order, within a 366-day range.</p>}
     <p className={styles.summary}>{paging.total} {paging.total === 1 ? 'invoice' : 'invoices'} · Total LKR {decimal(amounts?.total.toString() || '0').toFixed(2)}{params.productId ? ' · Selected product' : ''}</p>

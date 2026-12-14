@@ -55,7 +55,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     <section className="dashboard-main">
       <div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div>
       <header className="dashboard-top"><div><h1>Staff &amp; payroll</h1><small>Private records · online only</small></div><span className="user-chip">{user.name}</span></header>
-      <form method="get" action="/dashboard/staff" className={styles.filters}>
+      <form method="get" action="/dashboard/staff" className={`${styles.filters} bw-ui-filters`}>
         <label>Division<select name="division" defaultValue={division || ''}><option value="">All divisions</option>{staffDivisions.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
         <button type="submit" className="outline-button">Apply division</button>
       </form>
@@ -63,9 +63,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         employees={employeeOptions.map(row => ({ id: row._id, name: row.name, divisionId: row.divisionId, latestGross: amountByEmployee.get(row._id) }))}
         directory={staff.map(row => ({ id: row._id, name: row.name, jobTitle: row.jobTitle, divisionId: row.divisionId }))}
         directoryPagination={<ListPagination pathname="/dashboard/staff" params={params} paging={directoryPaging} pageKey="staffPage" anchor="employee-directory" label="Employees"/>}/>
-      <section className={styles.panel} id="salary-history">
+      <section className={`${styles.panel} bw-ui-card`} id="salary-history">
         <h2>Salary records</h2>
-        <form method="get" action="/dashboard/staff#salary-history" className={styles.filters}>
+        <form method="get" action="/dashboard/staff#salary-history" className={`${styles.filters} bw-ui-filters`}>
           {division && <input type="hidden" name="division" value={division}/>}
           <label>Employee<select name="employee" defaultValue={employee || ''}><option value="">All employees</option>{employeeOptions.map(row =>
             <option key={row._id} value={row._id}>{row.name} · {names[row.divisionId]}</option>)}</select></label>
@@ -74,7 +74,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <Link href={clearSalaryFilters} prefetch={false} className="outline-button">Clear salary filters</Link>
         </form>
         <p>Amounts are recorded as entered. This does not run payroll, send payments, post accounting entries or submit statutory contributions.</p>
-        {salaries.length ? <div className={styles.tableWrap}><table className={styles.table}>
+        {salaries.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
           <thead><tr><th>Payment date</th><th>Employee</th><th>Division</th><th>Pay basis</th><th>Salary period</th><th>Gross salary (LKR)</th><th>Employee EPF</th><th>Employer EPF</th><th>Employer ETF</th><th>Reference</th><th>Salary slip</th></tr></thead>
           <tbody>{salaries.map(row => <tr key={row._id}><td>{row.salaryDate}</td><td>{row.staffName}</td><td>{names[row.divisionId]}</td><td>{row.payBasis === 'daily' ? 'Daily' : row.payBasis === 'monthly' ? 'Monthly' : 'Legacy'}</td><td>{row.workDate ?? row.salaryMonth ?? 'Not recorded'}</td><td>{row.amount.toString()}</td>
             <td>{row.employeeEpf?.toString() ?? '—'}</td><td>{row.employerEpf?.toString() ?? '—'}</td><td>{row.employerEtf?.toString() ?? '—'}</td><td>{row.reference || '—'}</td>
