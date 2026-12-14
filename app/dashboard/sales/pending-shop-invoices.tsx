@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getLocalDatabase, type PendingOperation } from '@/lib/offline/database';
 
-type PendingInvoice = Pick<PendingOperation, 'operationId' | 'createdAt' | 'status'>;
+type PendingInvoice = Pick<PendingOperation, 'operationId' | 'createdAt' | 'status' | 'lastError'>;
 
 export function PendingShopInvoices({ userId }: { userId: string }) {
   const router = useRouter();
@@ -22,7 +22,7 @@ export function PendingShopInvoices({ userId }: { userId: string }) {
         const current = new Set(pending.map(row => row.operationId));
         const mayHavePosted = [...previous.current].some(id => !current.has(id));
         previous.current = current;
-        setInvoices(pending.map(({ operationId, createdAt, status }) => ({ operationId, createdAt, status })).sort((a, b) => b.createdAt - a.createdAt));
+        setInvoices(pending.map(({ operationId, createdAt, status, lastError }) => ({ operationId, createdAt, status, lastError })).sort((a, b) => b.createdAt - a.createdAt));
         if (mayHavePosted && navigator.onLine) router.refresh();
       } catch { if (active && seq === request) setInvoices([]); }
     }
@@ -49,6 +49,7 @@ export function PendingShopInvoices({ userId }: { userId: string }) {
       {new Date(row.createdAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}
       {' · '}<strong>{row.status === 'conflict' || row.status === 'rejected' ? 'Needs sync review' : row.status === 'syncing' ? 'Syncing' : 'Waiting to sync'}</strong>
       {' · '}<small>Reference {row.operationId.slice(0, 8)}</small>
+      {row.lastError && <div>{row.lastError}</div>}
     </li>)}</ul>
   </section>;
 }

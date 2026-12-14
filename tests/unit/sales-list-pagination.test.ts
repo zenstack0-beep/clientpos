@@ -74,10 +74,11 @@ describe('Sales division separation', () => {
 });
 
 describe('Invoice status presentation', () => {
-  it('applies template badge tones without changing the labels, balance or return information', async () => {
+  it('shows one current status while preserving payment details', async () => {
     const shared = { customerName: 'Fixture', totalAmount: '100', paidAmount: '100', dueAmount: '0' };
     const sales = [
       { ...shared, id: 'paid', invoiceNumber: 'TEST-PAID' },
+      { ...shared, id: 'returned', invoiceNumber: 'TEST-RETURNED', dueAmount: '25' },
       { ...shared, id: 'due', invoiceNumber: 'TEST-DUE', paidAmount: '0', dueAmount: '100', payments: [{ status: 'unverified' }] },
       { ...shared, id: 'void', invoiceNumber: 'TEST-VOID', status: 'void' },
       { ...shared, id: 'adjusted', invoiceNumber: 'TEST-ADJUSTED', status: 'void', reversal: { kind: 'adjust' } }
@@ -87,7 +88,7 @@ describe('Invoice status presentation', () => {
         countDocuments: async () => sales.length,
         find: () => ({ toArray: async () => sales }),
         aggregate: () => ({ next: async () => null })
-      } : { find: () => ({ toArray: async () => name === 'sale_returns' ? [{ saleId: 'paid' }] : [] }) }
+      } : { find: () => ({ toArray: async () => name === 'sale_returns' ? [{ saleId: 'returned' }, { saleId: 'void' }] : [] }) }
     } });
     const output = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({}) }));
     expect(output).toContain('data-tone="success">Completed</span>');
@@ -96,7 +97,12 @@ describe('Invoice status presentation', () => {
     expect(output).toContain('Payment verification pending');
     expect(output).toContain('data-tone="danger">Void</span>');
     expect(output).toContain('data-tone="neutral">Adjusted</span>');
-    expect(output).toContain('data-tone="neutral">Returns</span>');
+    expect(output).toContain('LKR 25.00 remaining');
+    expect(output).toContain('data-tone="neutral">Return recorded</span>');
+    const statuses = [...output.matchAll(/data-label="Status">([\s\S]*?)<\/td>/g)].map(match => match[1]);
+    expect(statuses).toHaveLength(5);
+    expect(statuses.every(cell => (cell.match(/<span/g) || []).length === 1)).toBe(true);
+    expect(statuses.find(cell => cell.includes('Return recorded'))).not.toContain('Completed');
   });
 });
 

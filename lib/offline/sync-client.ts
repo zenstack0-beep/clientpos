@@ -5,7 +5,7 @@ import { acknowledgeOperation, applyRemoteSyncPage, markOperationConflicted, mar
 import { CASH_SESSION_DEVICE_HEADER } from '@/lib/security/cash-session-device';
 import { selectSyncBatch } from './sync-batch';
 
-type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
+type PushResult = { operationId: string; status: 'acked' | 'conflict' | 'rejected' | 'retry'; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
 const currentSync = new Map<string, Promise<{ sent: number; acked: number; failed: number; pulled: number }>>();
 const volatileDeviceIds = new Map<string, string>();
 const registeredDevices = new Map<string, string>();
@@ -79,15 +79,29 @@ async function syncBatch(userId: string) {
     if (!Array.isArray(result.results)) throw new Error('Invalid sync response.');
     let acked = 0, failed = 0;
     const known = new Set<string>();
+    const expected = new Map(operations.map(operation => [operation.operationId, operation]));
+    const retries = new Map<string, string>();
     for (const item of result.results) {
+      const operation = expected.get(item.operationId);
+      if (!operation || known.has(item.operationId)) continue;
+      if (item.status === 'retry' || (item.status === 'acked' && operation.kind === 'sale.create' && !item.sale?.invoiceNumber)) {
+        retries.set(item.operationId, item.error || 'Waiting for the server to confirm this sale.');
+        continue;
+      }
       known.add(item.operationId);
-      if (item.status === 'acked') { await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.productImport || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn || item.settings); acked++; }
-      else if (item.status === 'conflict') { await markOperationConflicted(userId, item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
+      if (item.status === 'acked') {
+        await acknowledgeOperation(userId, item.operationId, item.sale || item.purchase || item.payment || item.transfer || item.adjustment || item.farm || item.product || item.productImport || item.serviceJob || item.serviceMaterial || item.saleReturn || item.purchaseReturn || item.settings);
+        acked++;
+        if (operation.kind === 'sale.create' && item.sale?.invoiceNumber) {
+          window.dispatchEvent(new CustomEvent('bw-shop-sale-posted', { detail: { userId, saleId: item.operationId, invoiceNumber: item.sale.invoiceNumber } }));
+        }
+      } else if (item.status === 'conflict') { await markOperationConflicted(userId, item.operationId, item.error || 'Resolve this conflict before syncing.'); failed++; }
       else { await markOperationRejected(userId, item.operationId, item.error || 'The server rejected this operation.'); failed++; }
     }
     for (const operation of operations) if (!known.has(operation.operationId)) {
       const attempts = operation.attempts + 1;
-      await database.outbox.update(operation.operationId, { status: 'pending', syncStartedAt: undefined, attempts, nextAttemptAt: Date.now() + Math.min(30_000 * (2 ** Math.min(attempts, 6)), 30 * 60_000) });
+      const lastError = retries.get(operation.operationId);
+      await database.outbox.update(operation.operationId, { status: 'pending', syncStartedAt: undefined, attempts, nextAttemptAt: Date.now() + Math.min(30_000 * (2 ** Math.min(attempts, 6)), 30 * 60_000), ...(lastError ? { lastError } : {}) });
     }
     window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
     return { sent: operations.length, acked, failed };
@@ -189,26 +203,39 @@ async function pullCloudData(userId: string, role: string): Promise<number> {
   return savePullPage(userId, page);
 }
 
-async function runSync(userId: string, role?: string): Promise<SyncResult> {
+const deviceRegistrations = new Map<string, Promise<{ registered: boolean; message: string }>>();
+
+export function ensureSyncDeviceRegistered(userId: string): Promise<{ registered: boolean; message: string }> {
   const deviceId = getSyncDeviceId(userId);
-  if (registeredDevices.get(userId) !== deviceId) {
+  if (registeredDevices.get(userId) === deviceId) return Promise.resolve({ registered: true, message: '' });
+  const existing = deviceRegistrations.get(userId);
+  if (existing) return existing;
+  const task = (async () => {
     try {
-      const registration = await fetch('/api/sync/devices/register', {
+      const response = await fetch('/api/sync/devices/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         body: JSON.stringify({ deviceId, label: getSyncDeviceLabel() })
       });
-      if (!registration.ok) {
-        if (registration.status === 401) signalDeviceAccess('Sign in online again to synchronize saved changes.');
-        else if (registration.status === 403 || registration.status === 409) {
-          const body = await registration.json().catch(() => ({})) as { error?: string };
-          signalDeviceAccess(body.error || 'This device cannot sync. Ask an owner to review device access.');
-        }
-        return emptyResult();
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        const message = response.status === 401 ? 'Sign in online again to synchronize saved changes.'
+          : body.error || 'This browser could not register for synchronization.';
+        if ([401, 403, 409].includes(response.status)) signalDeviceAccess(message);
+        return { registered: false, message };
       }
       registeredDevices.set(userId, deviceId);
       signalDeviceAccess(null);
-    } catch { return emptyResult(); }
-  }
+      return { registered: true, message: '' };
+    } catch {
+      return { registered: false, message: 'Could not reach the server to verify this browser.' };
+    }
+  })().finally(() => deviceRegistrations.delete(userId));
+  deviceRegistrations.set(userId, task);
+  return task;
+}
+
+async function runSync(userId: string, role?: string): Promise<SyncResult> {
+  if (!(await ensureSyncDeviceRegistered(userId)).registered) return emptyResult();
   if (role) await prepareUserSync(userId, role);
   const pushed = await syncBatch(userId);
   let pulled = 0;

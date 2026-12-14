@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Decimal128, type Db } from 'mongodb';
+import { Decimal128, MongoError, MongoNetworkError, MongoServerSelectionError, type Db } from 'mongodb';
 import { decimal } from '@/lib/financial/decimal';
 import { hasPermission, type Permission } from '@/lib/auth/permissions';
 import { customerSchema } from '@/lib/validation/customer';
@@ -36,7 +36,7 @@ import { businessSettingsCommandSchema } from '@/lib/settings/business-settings'
 type SyncBatch = z.infer<typeof syncPushSchema>;
 type Operation = SyncBatch['operations'][number];
 type Actor = { id: string; name?: string; role: string; deviceId?: string };
-type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
+type Outcome = { operationId: string; status: 'acked' | 'conflict' | 'rejected' | 'retry'; resultId?: string; sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string }; purchase?: { purchaseNumber: string; totalAmount: string; dueAmount: string }; payment?: { receiptNumber: string; amount: string; appliedAmount: string; advanceAmount: string }; transfer?: { transferNumber: string; quantity: string; totalCost: string }; adjustment?: { adjustmentNumber: string; quantityDelta: string; totalCost: string }; farm?: { recordId: string }; product?: { revision: number }; productImport?: { importId: string; importedCount: number }; serviceJob?: { jobNumber: string }; serviceMaterial?: { totalCost?: string }; saleReturn?: { returnNumber: string; refundAmount: string }; purchaseReturn?: { returnNumber: string; refundAmount: string }; settings?: { revision: number }; error?: string };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -245,6 +245,13 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
     });
     return { operationId: operation.operationId, status: 'acked', resultId, ...(saleResult ? { sale: saleResult } : {}), ...(purchaseResult ? { purchase: purchaseResult } : {}), ...(paymentResult ? { payment: paymentResult } : {}), ...(transferResult ? { transfer: transferResult } : {}), ...(adjustmentResult ? { adjustment: adjustmentResult } : {}), ...(farmResult ? { farm: farmResult } : {}), ...(productResult ? { product: productResult } : {}), ...(productImportResult ? { productImport: productImportResult } : {}), ...(serviceJobResult ? { serviceJob: serviceJobResult } : {}), ...(serviceMaterialResult ? { serviceMaterial: serviceMaterialResult } : {}), ...(returnResult ? { saleReturn: returnResult } : {}), ...(purchaseReturnResult ? { purchaseReturn: purchaseReturnResult } : {}), ...(settingsResult ? { settings: settingsResult } : {}) };
   } catch (error) {
+    // Retry ambiguous or transient database failures with the same operation ID.
+    // A later replay can return the existing sale without posting stock or cash twice.
+    if (operation.kind === 'sale.create' && (error instanceof MongoNetworkError
+      || error instanceof MongoServerSelectionError
+      || (error instanceof MongoError && (error.hasErrorLabel('TransientTransactionError') || error.hasErrorLabel('UnknownTransactionCommitResult'))))) {
+      return { operationId: operation.operationId, status: 'retry', error: 'Waiting for the server to confirm this sale.' };
+    }
     const code = (error as { code?: number }).code;
     const message = (error as Error).message;
     if (code === 11000 || message === 'OPERATION_ID_USED' || message === 'OPERATION_ID_REUSED') return { operationId: operation.operationId, status: 'conflict', error: 'This operation conflicts with an existing record.' };
@@ -266,6 +273,8 @@ export async function pushOperations(database: Db, actor: Actor, operations: Ope
   const conflicts = database.collection<{ _id: string; userId: string; operationId: string; kind: string; divisionId: string; deviceId: string | null; status: string; message: string; attempts: number; createdAt: Date; updatedAt: Date }>('sync_conflicts');
   for (const operation of operations) {
     const outcome = await applyOperation(database, { ...actor, ...(deviceId ? { deviceId } : {}) }, operation);
+    // Older clients already retain operations omitted from the response.
+    if (outcome.status === 'retry') continue;
     outcomes.push(outcome);
     const conflictId = `${actor.id}:${operation.operationId}`;
     if (outcome.status === 'acked') {

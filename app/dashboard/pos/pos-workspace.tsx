@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
-import { cashSessionDeviceHeaders, syncPendingOperations } from '@/lib/offline/sync-client';
+import { cashSessionDeviceHeaders, ensureSyncDeviceRegistered, syncPendingOperations } from '@/lib/offline/sync-client';
 import { posPriceTier, resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { normalizeCustomerPhone } from '@/lib/shop/customer-phone';
 import { money, quantity } from '@/lib/financial/decimal';
@@ -87,6 +87,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const adjustmentAttempt = useRef<{ fingerprint: string; saleId: string; reversalId: string } | null>(null);
   const saleAttempt = useRef<{ fingerprint: string; saleId: string; originMode: 'online' | 'offline' } | null>(null);
   const submitting = useRef(false);
+  const queuedReceiptIds = useRef(new Set<string>());
   const [postedInvoiceId, setPostedInvoiceId] = useState<string>();
   const [receiptPrintIssue, setReceiptPrintIssue] = useState<string>();
   const [customerPhone, setCustomerPhone] = useState(''), [registering, setRegistering] = useState(false), [customerMessage, setCustomerMessage] = useState('');
@@ -317,27 +318,42 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     );
   }
 
+  useEffect(() => {
+    function onSalePosted(event: Event) {
+      const { userId: ownerId, saleId, invoiceNumber } = (event as CustomEvent<{ userId: string; saleId: string; invoiceNumber: string }>).detail;
+      if (ownerId !== userId || !queuedReceiptIds.current.delete(saleId)) return;
+      setPostedInvoiceId(saleId);
+      setReceiptPrintIssue(undefined);
+      setNotice(`Bill ${invoiceNumber} saved after synchronization.`);
+      void printSavedReceiptOnce(saleId).then(
+        status => { if (status === 'unavailable') setReceiptPrintIssue(saleId); },
+        () => setReceiptPrintIssue(saleId)
+      );
+      router.refresh();
+    }
+    window.addEventListener('bw-shop-sale-posted', onSalePosted);
+    return () => window.removeEventListener('bw-shop-sale-posted', onSalePosted);
+  }, [router, userId]);
+
   async function saveOffline(sale: Record<string, unknown>) {
     const saleId = String(sale.saleId);
     await commitOfflineOperation({
       operation: { operationId: saleId, createdByUserId: userId, schemaVersion: 1, kind: 'sale.create', divisionId: String(sale.divisionId), payload: { recordId: saleId, record: sale } },
       projections: [{ collection: 'sales', id: saleId, divisionId: String(sale.divisionId), data: { id: saleId, totalAmount: total.toFixed(2), dueAmount: due.toFixed(2), customerName: selectedCustomer?.name || 'Walk-in customer', status: 'pending-sync', occurredAt: new Date().toISOString() }, serverRevision: 0, updatedAt: 0 }]
     });
+    queuedReceiptIds.current.add(saleId);
+    setNotice('Sale saved on this device as pending. Do not enter it again.');
+    setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount(noPosDiscount); setPayments([{ method: 'cash', amount: '0.00' }]);
+    saleAttempt.current = null;
     window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
     window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
     if (navigator.onLine) await syncPendingOperations(userId);
     const queued = await getLocalDatabase().outbox.get(saleId);
-    setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount(noPosDiscount); setPayments([{ method: 'cash', amount: '0.00' }]);
-    saleAttempt.current = null;
     if (queued?.status === 'conflict' || queued?.status === 'rejected') {
+      queuedReceiptIds.current.delete(saleId);
       setNotice(`Saved on this device; review required before it can be posted: ${queued.lastError || 'the server needs more information.'}`);
-    } else if (queued) {
-      setNotice('Sale saved on this device as pending. The official receipt is available in Sales & Returns after synchronization.');
-    } else {
-      setNotice('Sale synchronized successfully.');
-      offerSavedReceipt(saleId);
-      router.refresh();
     }
+
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -385,6 +401,10 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       const saleId = attempt.saleId;
       const sale = { ...saleDraft, saleId, originMode: attempt.originMode };
       if (!navigator.onLine) { await saveOffline(sale); return; }
+      if (positivePayments.some(payment => payment.method === 'cash')) {
+        const registration = await ensureSyncDeviceRegistered(userId);
+        if (!registration.registered) throw new Error(registration.message);
+      }
       let response: Response;
       try {
         response = await fetch('/api/sales', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(sale.cashSessionId ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify(sale) });
