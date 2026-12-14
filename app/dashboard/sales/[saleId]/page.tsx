@@ -26,7 +26,7 @@ type SaleDocument = {
   occurredAt: Date; createdAt: Date; createdByUserId: string; notes: string; serviceJobId?: string; serviceJobNumber?: string; serviceSite?: string;
 };
 
-export default async function SaleInvoicePage({ params, searchParams }: { params: Promise<{ saleId: string }>; searchParams?: Promise<{ returnTo?: string; return?: string }> }) {
+export default async function SaleInvoicePage({ params, searchParams }: { params: Promise<{ saleId: string }>; searchParams?: Promise<{ returnTo?: string; return?: string; receiptPrint?: string }> }) {
   const { saleId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(saleId)) notFound();
   const { user, database } = await requireUser();
@@ -99,6 +99,17 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
     : !hasReturnQuantity ? 'All available quantities have already been returned.' : '';
   const adjustHref = '/dashboard/pos?' + new URLSearchParams({ adjust: sale.id, returnTo: fromHistory }).toString();
   const titleCase = (value: string) => value.replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
+  const bill = <BillDocument format={format} businessName={business?.name || 'Blue Water Aquarium'} settings={settings}
+      division={service ? 'Aquarium service' : 'Aquarium shop'} invoiceNumber={sale.invoiceNumber}
+      date={new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}
+      customer={sale.customerName} site={sale.serviceSite || sale.locationId.replaceAll('-', ' ')} jobNumber={sale.serviceJobNumber}
+      status={status} paymentUnverified={!reversed && hasUnverifiedPayment} items={items} subtotal={sale.subtotalAmount.toString()}
+      invoiceDiscount={sale.discountAmount.toString()} total={sale.totalAmount.toString()} paidAtIssue={sale.paidAmount.toString()}
+      outstanding={outstanding} notes={sale.notes}
+      payments={[...sale.payments.map((row, index) => ({ id: `sale-${index}`, label: titleCase(row.method), status: row.status, amount: row.amount.toString() })),
+        ...laterPayments.map(row => ({ id: row.id, label: `${titleCase(row.method)}${row.receiptNumber ? ` · ${row.receiptNumber}` : ''}`, status: row.status, amount: allocatedByPayment.get(row.id)?.toFixed(2) || '0.00' }))]}
+      returns={returns.map(row => ({ id: String(row.id), label: `${String(row.returnNumber)} · ${titleCase(String(row.refundMethod))}`, status: String(row.refundStatus), amount: String(row.refundAmount) }))}/>;
+  if (query.receiptPrint === '1') return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page" data-pos-print-sale-id={sale.id}>{bill}</section></div>;
   return <div className="dashboard-shell invoice-shell"><section className="dashboard-main invoice-page">
     <div className={`${styles.toolbar} no-print`}>
       <Link className="page-back-link" href={fromHistory}><ChevronLeft size={15}/> {service ? "Service invoices" : "Sales & Returns"}</Link>
@@ -108,16 +119,7 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
       {sale.reversal?.replacementSaleId && <> <Link className="table-link" href={`/dashboard/sales/${sale.reversal.replacementSaleId}`}>Open replacement invoice</Link></>}</p>}
     {sale.replacesSaleId && <p className={`${styles.staffNote} no-print`}><Link className="table-link" href={`/dashboard/sales/${sale.replacesSaleId}`}>View original invoice</Link></p>}
     {!reversed && hasUnverifiedPayment && <p className={`${styles.staffNote} no-print`}>Staff only: payment verification pending.</p>}
-    <BillDocument format={format} businessName={business?.name || 'Blue Water Aquarium'} settings={settings}
-      division={service ? 'Aquarium service' : 'Aquarium shop'} invoiceNumber={sale.invoiceNumber}
-      date={new Date(sale.occurredAt).toLocaleString('en-LK', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' })}
-      customer={sale.customerName} site={sale.serviceSite || sale.locationId.replaceAll('-', ' ')} jobNumber={sale.serviceJobNumber}
-      status={status} paymentUnverified={!reversed && hasUnverifiedPayment} items={items} subtotal={sale.subtotalAmount.toString()}
-      invoiceDiscount={sale.discountAmount.toString()} total={sale.totalAmount.toString()} paidAtIssue={sale.paidAmount.toString()}
-      outstanding={outstanding} notes={sale.notes}
-      payments={[...sale.payments.map((row, index) => ({ id: `sale-${index}`, label: titleCase(row.method), status: row.status, amount: row.amount.toString() })),
-        ...laterPayments.map(row => ({ id: row.id, label: `${titleCase(row.method)}${row.receiptNumber ? ` · ${row.receiptNumber}` : ''}`, status: row.status, amount: allocatedByPayment.get(row.id)?.toFixed(2) || '0.00' }))]}
-      returns={returns.map(row => ({ id: String(row.id), label: `${String(row.returnNumber)} · ${titleCase(String(row.refundMethod))}`, status: String(row.refundStatus), amount: String(row.refundAmount) }))}/>
+    {bill}
     <div className={`${styles.invoiceActions} no-print`} aria-label="Invoice actions">
       <Link className="outline-button" href={fromHistory}>Close</Link>
       {!service && (adjustmentReason ? <button type="button" className="outline-button" disabled aria-describedby="adjust-sale-note">Adjust bill</button>

@@ -17,6 +17,7 @@ import type { AdjustmentSeed } from '@/modules/shop/sale-adjustment-draft';
 import { settlePosTender } from '@/modules/shop/pos-tender';
 import { CounterResume, COUNTER_BROWSER_CHECK } from '@/app/dashboard/cash-registers/counter-resume';
 import { filterPosProducts, matchScannedProduct } from '@/lib/shop/pos-search';
+import { printSavedReceiptOnce } from './receipt-print';
 
 type Product = { id: string; name: string; sku: string; barcode?: string; category: string; type: string; unitId: string; unitName: string; retailPrice: string; wholesalePrice?: string; trackStock: boolean; available: string; discountCost?: string; syncState?: 'pending' };
 type Customer = { id: string; phone?: string; name: string; companyName: string; type: string; creditLimit: string; advance: string };
@@ -84,7 +85,10 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const adjustmentAttempt = useRef<{ fingerprint: string; saleId: string; reversalId: string } | null>(null);
+  const saleAttempt = useRef<{ fingerprint: string; saleId: string; originMode: 'online' | 'offline' } | null>(null);
+  const submitting = useRef(false);
   const [postedInvoiceId, setPostedInvoiceId] = useState<string>();
+  const [receiptPrintIssue, setReceiptPrintIssue] = useState<string>();
   const [customerPhone, setCustomerPhone] = useState(''), [registering, setRegistering] = useState(false), [customerMessage, setCustomerMessage] = useState('');
   const [newName, setNewName] = useState(''), [newType, setNewType] = useState<'retail' | 'wholesale'>('retail'), [customerBusy, setCustomerBusy] = useState(false), [customerError, setCustomerError] = useState('');
   const [onlineCustomer, setOnlineCustomer] = useState<Customer>();
@@ -304,6 +308,15 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     setPayments(current => current.map((payment, row) => row === index ? { ...payment, ...update } : payment));
   }
 
+  function offerSavedReceipt(saleId: string) {
+    setPostedInvoiceId(saleId);
+    setReceiptPrintIssue(undefined);
+    void printSavedReceiptOnce(saleId).then(
+      status => { if (status === 'unavailable') setReceiptPrintIssue(saleId); },
+      () => setReceiptPrintIssue(saleId)
+    );
+  }
+
   async function saveOffline(sale: Record<string, unknown>) {
     const saleId = String(sale.saleId);
     await commitOfflineOperation({
@@ -315,20 +328,22 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     if (navigator.onLine) await syncPendingOperations(userId);
     const queued = await getLocalDatabase().outbox.get(saleId);
     setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount(noPosDiscount); setPayments([{ method: 'cash', amount: '0.00' }]);
+    saleAttempt.current = null;
     if (queued?.status === 'conflict' || queued?.status === 'rejected') {
       setNotice(`Saved on this device; review required before it can be posted: ${queued.lastError || 'the server needs more information.'}`);
     } else if (queued) {
-      setNotice('Sale saved on this device as pending. Stock and the final invoice number are confirmed when it synchronizes.');
+      setNotice('Sale saved on this device as pending. The official receipt is available in Sales & Returns after synchronization.');
     } else {
       setNotice('Sale synchronized successfully.');
-      setPostedInvoiceId(saleId);
+      offerSavedReceipt(saleId);
       router.refresh();
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || lookingUpCustomer || customerBusy) return;
+    if (submitting.current || busy || lookingUpCustomer || customerBusy) return;
+    submitting.current = true;
     setBusy(true); setError(''); setNotice(''); setPostedInvoiceId(undefined);
     try {
       if (!cart.length || lineItems.length !== cart.length) throw new Error('Add active products to the bill.');
@@ -362,8 +377,13 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         return;
       }
 
-      const saleId = crypto.randomUUID();
-      const sale = { ...saleDraft, saleId };
+      const originMode = navigator.onLine ? 'online' : 'offline';
+      const fingerprint = JSON.stringify({ ...saleDraft, originMode: undefined });
+      const previous = saleAttempt.current;
+      const attempt = previous?.fingerprint === fingerprint ? previous : { fingerprint, saleId: crypto.randomUUID(), originMode };
+      saleAttempt.current = attempt;
+      const saleId = attempt.saleId;
+      const sale = { ...saleDraft, saleId, originMode: attempt.originMode };
       if (!navigator.onLine) { await saveOffline(sale); return; }
       let response: Response;
       try {
@@ -372,19 +392,23 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         await saveOffline(sale);
         return;
       }
-      const result = await response.json() as { sale?: { invoiceNumber: string; totalAmount: string; dueAmount: string; changeAmount?: string }; error?: string };
+      const result = await response.json().catch(() => null) as { sale?: { saleId: string; invoiceNumber: string; totalAmount: string; dueAmount: string; changeAmount?: string }; error?: string } | null;
       if (!response.ok) {
         if (response.status >= 500) { await saveOffline(sale); return; }
         if (response.status === 409 && cashSession) window.dispatchEvent(new Event(COUNTER_BROWSER_CHECK));
-        throw new Error(result.error || 'Sale could not be completed.');
+        throw new Error(result?.error || 'Sale could not be completed.');
       }
-      setPostedInvoiceId(saleId);
+      if (result?.sale?.saleId !== saleId || !result.sale.invoiceNumber) {
+        throw new Error('Could not confirm the sale. Retry without changing the bill or check Sales & Returns before billing again.');
+      }
+      saleAttempt.current = null;
+      offerSavedReceipt(saleId);
       const change = safeDecimal(result.sale?.changeAmount || '0');
       setNotice(`Bill ${result.sale?.invoiceNumber || ''} saved · ${displayMoney(safeDecimal(result.sale?.totalAmount || total.toFixed(2)))}${safeDecimal(result.sale?.dueAmount || '0').gt(0) ? ` · balance ${displayMoney(safeDecimal(result.sale?.dueAmount || '0'))}` : ''}${change.gt(0) ? ` · change ${displayMoney(change)}` : ''}`);
       setCart([]); setCustomerId(''); setCustomerPhone(''); setRegistering(false); setDiscount(noPosDiscount); setPayments([{ method: 'cash', amount: '0.00' }]);
       router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Sale could not be saved.'); }
-    finally { setBusy(false); }
+    finally { submitting.current = false; setBusy(false); }
   }
 
   return <div className="pos-layout">
@@ -461,6 +485,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
         {adjustment && <label>Reason for adjustment<input required minLength={3} maxLength={240} value={adjustmentReason} onChange={event => setAdjustmentReason(event.target.value)}/></label>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
+        {postedInvoiceId && receiptPrintIssue === postedInvoiceId && <p className="pos-hint" role="status">Automatic printing was unavailable. Use View / print bill to print this saved receipt.</p>}
         {postedInvoiceId && <Link className="outline-button" href={`/dashboard/sales/${postedInvoiceId}`}>View / print bill</Link>}
         </div>
         <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving…' : adjustment ? 'Save adjustment' : 'Complete sale'}</button>
