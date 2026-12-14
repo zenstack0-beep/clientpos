@@ -121,6 +121,11 @@ export async function recordCashEntry(database: Db, transaction: ClientSession, 
   if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
   const amount = money(draft.amount);
   if (!amount.gt(0)) throw new Error('CASH_ENTRY_AMOUNT_INVALID');
+  // This snapshot and the update below are in the same transaction. A competing
+  // outflow writes the same drawer row and forces this check to run again.
+  if (draft.kind !== 'cash_in' && amount.gt(decimal(expectedCash(initialSession)))) {
+    throw new Error('CASH_ENTRY_DRAWER_INSUFFICIENT');
+  }
   const field = draft.kind === 'cash_in' ? 'cashIn' : draft.kind === 'expense' ? 'cashExpenses' : 'cashOut';
   const now = new Date();
   const journalLines = cashEntryJournalLines(draft.kind, amount.toFixed(2), cashSession.divisionId, draft.note);

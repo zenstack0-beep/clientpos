@@ -95,6 +95,7 @@ export async function POST(request: Request) {
       CASH_SESSION_DEVICE_ALREADY_ASSIGNED: { message: 'Choose a different registered browser for this session.', status: 409 },
       CASH_SESSION_TARGET_DEVICE_UNAVAILABLE: { message: 'Choose an active browser registered to this cashier.', status: 400 },
       CASH_SESSION_ASSIGNMENT_ID_CONFLICT: { message: 'This reassignment request ID has already been used for different details.', status: 409 },
+      CASH_ENTRY_DRAWER_INSUFFICIENT: { message: 'The drawer does not have enough recorded cash for this movement. No cash or accounting entry was saved.', status: 409 },
       CASH_ENTRY_AMOUNT_INVALID: { message: 'Cash movement amount must be greater than zero.', status: 400 },
       CASH_ENTRY_ID_CONFLICT: { message: 'This cash movement ID has already been used.', status: 409 },
       CASH_SESSION_REVIEW_UNAVAILABLE: { message: 'This session no longer needs approval.', status: 409 }
