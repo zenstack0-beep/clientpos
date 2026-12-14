@@ -1,0 +1,45 @@
+.workspace,
+.workspace :is(:global(.settings-form), :global(.settings-section), :global(.settings-grid), :global(.settings-image-preview), .invoicePreview) {
+  min-width: 0;
+}
+
+.workspace :global(.settings-color-field) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.workspace :global(.settings-preview-head) {
+  flex-wrap: wrap;
+}
+
+.workspace :global(.settings-preview-head) > svg {
+  flex: none;
+}
+
+.workspace :global(.settings-save-bar) {
+  flex-wrap: wrap;
+}
+
+.workspace :global(.settings-save-bar) > p {
+  flex: 1 1 205px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace :global(.settings-save-bar) > button,
+.workspace :global(.settings-section) :global(.form-panel-head) > button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 520px) {
+  .workspace :global(.settings-save-bar) > p {
+    flex-basis: auto;
+  }
+
+  .workspace :global(.settings-section) :global(.form-panel-head) > button {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -7,6 +7,7 @@ import { pagination } from '@/lib/pagination';
 import { ListPagination } from '@/app/dashboard/list-pagination';
 import { serviceJobHref } from '@/lib/service/worklist';
 import { ServiceSectionTabs } from '../service-section-tabs';
+import styles from '../service-dashboard.module.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,7 @@ export default async function ServiceCalendarPage({ searchParams }: { searchPara
 
   return <div className="dashboard-shell">
 
-    <section className="dashboard-main">
+    <section className={`dashboard-main ${styles.workspace}`}>
       <div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div>
       <header className="dashboard-top"><h1>Service calendar</h1><span className="user-chip">{user.name}</span></header>
       {(user.role === 'owner' || user.role === 'manager') && <ServiceSectionTabs active="calendar"/>}

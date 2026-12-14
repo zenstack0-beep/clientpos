@@ -9,3 +9,11 @@
 .notes { display:block; margin-top:4px; opacity:.78; }
 .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 @media (max-width:540px) { .search { flex-basis:100%; max-width:none; } }
+
+@media screen {
+ .filters > *, .actions > *{min-inline-size:0;max-inline-size:100%}
+ .filters label input{box-sizing:border-box;width:100%;min-inline-size:0}
+ .filters :is(button,a),.actions :is(button,a){min-block-size:44px;white-space:normal;overflow-wrap:anywhere}
+ .badge{white-space:normal;overflow-wrap:anywhere}
+ @media(max-width:540px){.filters label:not(.search){flex:1 1 min(100%,125px)}}
+}

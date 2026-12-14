@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { ServiceLocationWorkspace, type ServiceLocationRow } from './location-workspace';
 import { ServiceSectionTabs } from '../service-section-tabs';
+import styles from '../service-dashboard.module.css';
 
 export const dynamic = 'force-dynamic';
 const isAdministrator = (role: string) => role === 'owner' || role === 'manager';
@@ -26,5 +27,5 @@ export default async function ServiceLocationsPage({ searchParams }: { searchPar
     revision: Number(row.revision || 1), createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt)
   }));
   const customerRows = customers.map(row => ({ id: String(row.id), name: String(row.name), phone: String(row.phone || '') }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div><header className="dashboard-top"><h1>Customer locations</h1><span className="user-chip">{user.name}</span></header><ServiceSectionTabs active="locations"/><div className="module-intro"><div><p className="eyebrow">SERVICE CUSTOMERS</p><h2>Manage aquarium sites</h2><p>Locations belong to the shared customer directory and keep an append-only change history.</p></div></div><ServiceLocationWorkspace key={paging.page} initialLocations={rows} customers={customerRows}/><ListPagination pathname="/dashboard/service/locations" params={params} paging={paging} label="Saved sites" /></section></div>;
+  return <div className="dashboard-shell"><section className={`dashboard-main ${styles.workspace}`}><div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div><header className="dashboard-top"><h1>Customer locations</h1><span className="user-chip">{user.name}</span></header><ServiceSectionTabs active="locations"/><div className="module-intro"><div><p className="eyebrow">SERVICE CUSTOMERS</p><h2>Manage aquarium sites</h2><p>Locations belong to the shared customer directory and keep an append-only change history.</p></div></div><ServiceLocationWorkspace key={paging.page} initialLocations={rows} customers={customerRows}/><ListPagination pathname="/dashboard/service/locations" params={params} paging={paging} label="Saved sites" /></section></div>;
 }

@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { ServiceContractWorkspace, type ServiceContractRow, type ContractLocationOption, type ServiceEmployeeOption, type ServiceContractEventRow } from './contract-workspace';
 import { ServiceSectionTabs } from '../service-section-tabs';
+import styles from '../service-dashboard.module.css';
 
 export const dynamic = 'force-dynamic';
 const isAdministrator = (role: string) => role === 'owner' || role === 'manager';
@@ -35,5 +36,5 @@ export default async function ServiceContractsPage({ searchParams }: { searchPar
     ...(typeof row.suspensionReason === 'string' ? { suspensionReason: row.suspensionReason } : {}), createdAt: iso(row.createdAt) || new Date(0).toISOString()
   }));
   const eventRows: ServiceContractEventRow[] = events.map(row => ({ id: String(row.id), contractId: String(row.contractId), eventType: String(row.eventType), actorName: String(row.actorName), summary: String(row.summary), ...(typeof row.reason === 'string' ? { reason: row.reason } : {}), occurredAt: iso(row.occurredAt) || new Date(0).toISOString() }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div><header className="dashboard-top"><h1>Service contracts</h1><span className="user-chip">{user.name}</span></header><ServiceSectionTabs active="contracts"/><div className="module-intro"><div><p className="eyebrow">RECURRING SERVICE</p><h2>Monthly service agreements</h2><p>Contract fees and service frequency are recorded here. Invoice generation and tax posting are not enabled.</p></div></div><ServiceContractWorkspace key={paging.page} initialContracts={contractRows} initialEvents={eventRows} locations={locationRows} employees={employeeRows}/><ListPagination pathname="/dashboard/service/contracts" params={params} paging={paging} label="Service agreements" /></section></div>;
+  return <div className="dashboard-shell"><section className={`dashboard-main ${styles.workspace}`}><div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div><header className="dashboard-top"><h1>Service contracts</h1><span className="user-chip">{user.name}</span></header><ServiceSectionTabs active="contracts"/><div className="module-intro"><div><p className="eyebrow">RECURRING SERVICE</p><h2>Monthly service agreements</h2><p>Contract fees and service frequency are recorded here. Invoice generation and tax posting are not enabled.</p></div></div><ServiceContractWorkspace key={paging.page} initialContracts={contractRows} initialEvents={eventRows} locations={locationRows} employees={employeeRows}/><ListPagination pathname="/dashboard/service/contracts" params={params} paging={paging} label="Service agreements" /></section></div>;
 }

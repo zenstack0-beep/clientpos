@@ -11,3 +11,27 @@
 .voidForm,.voidForm label{display:grid;gap:.65rem}
 .voidForm textarea{width:100%;padding:.55rem;border:1px solid #d7e1e4;border-radius:.4rem}
 @media(max-width:540px){.header>*{min-width:0}.header button{max-width:100%}}
+
+@media screen {
+ .header > *,.invoiceActions > *{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+ .header :is(button,a),.invoiceActions :is(button,a){min-block-size:44px;white-space:normal;text-align:center}
+ .purchaseForm{min-inline-size:0;container: purchase-entry / inline-size}
+ .purchaseForm > *,.purchaseForm :global(.purchase-fields) > *,.purchaseForm :global(.purchase-line) > *{min-inline-size:0;max-inline-size:100%}
+ .purchaseForm fieldset{min-inline-size:0;margin-inline:0}
+ .purchaseForm legend{max-inline-size:100%;overflow-wrap:anywhere}
+ .purchaseForm :is(select,input,textarea){max-inline-size:100%}
+ .purchaseForm :global(.purchase-lines-head),.purchaseForm :global(.purchase-estimate){flex-wrap:wrap;gap:.55rem}
+ .purchaseForm :global(.purchase-estimate) > *{min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
+ .purchaseForm :global(.purchase-lines-head) button,.purchaseForm :global(.form-submit){min-block-size:44px;max-inline-size:100%;white-space:normal}
+ .dialog > *,.voidForm > *,.voidForm label{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+ .dialog textarea{box-sizing:border-box}
+ @container purchase-entry (max-width: 570px) {
+   .purchaseForm :global(.purchase-line),
+   .purchaseForm :global(.purchase-line.purchase-payment){grid-template-columns:repeat(2,minmax(0,1fr))}
+   .purchaseForm :global(.purchase-line) :is(select,button){grid-column:1/-1}
+   .purchaseForm :global(.purchase-line) button{justify-self:end}
+ }
+ @container purchase-entry (max-width: 390px) {
+   .purchaseForm :global(.purchase-fields){grid-template-columns:minmax(0,1fr)}
+ }
+}

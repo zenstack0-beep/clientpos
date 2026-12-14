@@ -1,0 +1,23 @@
+@media screen {
+  .stockPage :global(.movement-history-head) { flex-wrap: wrap; align-items: flex-start; }
+  .stockPage :global(.movement-history-head) > * { min-inline-size: 0; overflow-wrap: anywhere; }
+  .stockPage :global(.inventory-stock-workspace) :is(button,a) { min-block-size: 44px; }
+  .stockPage :global(.bw-overview-kpi) > * { min-inline-size: 0; overflow-wrap: anywhere; }
+  .operation { min-inline-size: 0; container: stock-operation / inline-size; }
+  .operation > *,
+  .operation :global(.purchase-line) > *,
+  .operation :global(.purchase-lines-head) > * { min-inline-size: 0; }
+  .operation :is(input,select,textarea) { max-inline-size: 100%; }
+  .operation :global(.purchase-lines-head) { flex-wrap: wrap; }
+  .operation :global(.purchase-lines-head) button { min-block-size: 44px; }
+  .operation :global(.purchase-line) small,
+  .operation :global(.transfer-actions) p { overflow-wrap: anywhere; }
+  .operation :global(.transfer-actions) { flex-wrap: wrap; align-items: center; gap: .75rem; }
+  .operation :global(.transfer-actions) button { max-inline-size: 100%; min-block-size: 44px; white-space: normal; }
+  @container stock-operation (max-width: 590px) {
+    .operation :global(.purchase-line) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .operation :global(.purchase-line) :is(select,button) { grid-column: 1 / -1; }
+    .operation :global(.purchase-line) button { min-block-size: 38px; justify-self: end; }
+    .operation :global(.transfer-actions) { flex-direction: column; align-items: stretch; }
+  }
+}

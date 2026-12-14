@@ -1,0 +1,39 @@
+.workspace :global(.cash-session-summary) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+}
+
+.workspace :global(.cash-session-summary) > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace :global(.cash-session-panel) > :global(.cash-session-form) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+}
+
+.workspace :global(.cash-session-form) :is(label, input, select, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace :global(.cash-session-form) button {
+  white-space: normal;
+}
+
+.workspace :global(.table-wrap) {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.workspace :global(.table-wrap) :global(.cash-session-form) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 180px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  gap: 9px;
+}
+
+.workspace :global(.table-wrap) :global(.cash-session-form) button {
+  justify-self: start;
+}

@@ -1,3 +1,4 @@
+import responsive from './inventory-responsive.module.css';
 import Link from 'next/link';
 import { Boxes } from 'lucide-react';
 import Decimal from 'decimal.js';
@@ -88,7 +89,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     sourceId: String(movement.sourceId || '').slice(0, 8), occurredAt: movement.occurredAt instanceof Date ? movement.occurredAt : new Date(String(movement.occurredAt)),
     ...(showCost ? { unitCost: String(movement.unitCost || '0'), totalCost: String(movement.totalCost || '0') } : {})
   }));
-  return <div className="dashboard-shell"><section className="dashboard-main dashboard-main-wide inventory-compact-page">
+  return <div className="dashboard-shell"><section className={`dashboard-main dashboard-main-wide inventory-compact-page ${responsive.stockPage}`}>
     <h1 className="bw-pos-sr-only">Inventory</h1>
     <section className="inventory-stock-workspace" data-inventory-layout="toolbar-v2" aria-label="Inventory stock">
       <form className="inventory-filter" method="get">

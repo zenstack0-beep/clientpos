@@ -1,5 +1,7 @@
 'use client';
 
+import recordTable from '../responsive-record-table.module.css';
+
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cashSessionDeviceHeaders } from '@/lib/offline/sync-client';
@@ -32,10 +34,10 @@ export function SupplierWorkspace({ rows, metrics, q, canView, canPay, canReadMo
     <DashboardMetricCards metrics={metrics} label="Supplier summary"/>
     {notice && <p role="status" className="sync-notice">{notice}</p>}
     <div className={styles.filters}><input aria-label="Search suppliers" value={query} onChange={e => setQuery(e.target.value)} maxLength={100} placeholder="Search…"/></div>
-    <div className="table-wrap"><table><thead><tr><th>Supplier</th><th>Phone</th><th>Terms</th>{canReadMoney && <th className={styles.money}>We owe</th>}<th><span className={styles.srOnly}>Actions</span></th></tr></thead>
-      <tbody>{rows.map(row => <tr key={row.id}><td><b>{row.name}</b>{(row.contact || row.companyName) && <small className={styles.subtitle}>{row.contact || row.companyName}</small>}</td><td>{row.phone || '—'}</td><td>{row.terms || '—'}</td>
-      {canReadMoney && <td className={styles.money}><b className={Number(row.balance) > 0 ? styles.balance : ''}>LKR {row.balance}</b></td>}
-      <td><div className={styles.rowActions}>
+    <div className={`table-wrap ${recordTable.adaptive}`}><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Supplier</th><th role="columnheader">Phone</th><th role="columnheader">Terms</th>{canReadMoney && <th role="columnheader" className={styles.money}>We owe</th>}<th role="columnheader"><span className={styles.srOnly}>Actions</span></th></tr></thead>
+      <tbody role="rowgroup">{rows.map(row => <tr role="row" key={row.id}><td role="cell" data-card-main data-label="Supplier"><b>{row.name}</b>{(row.contact || row.companyName) && <small className={styles.subtitle}>{row.contact || row.companyName}</small>}</td><td role="cell" data-label="Phone">{row.phone || '—'}</td><td role="cell" data-label="Terms">{row.terms || '—'}</td>
+      {canReadMoney && <td role="cell" data-label="We owe" className={styles.money}><b className={Number(row.balance) > 0 ? styles.balance : ''}>LKR {row.balance}</b></td>}
+      <td role="cell" data-card-actions><div className={styles.rowActions}>
         {canPay && <button type="button" className="primary-link" disabled={!row.dues.length} onClick={() => setModal({ kind: 'pay', row })}>Pay</button>}
         {canView && <button type="button" className="outline-button" onClick={() => setModal({ kind: 'statement', row })}>Statement</button>}
         <button type="button" className="outline-button" onClick={() => setModal({ kind: 'edit', row })}>Edit</button>

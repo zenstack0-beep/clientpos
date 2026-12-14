@@ -57,7 +57,7 @@ export function UserAdmin({ initialUsers, currentUserId }: { initialUsers: Manag
     </section>
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="user-notice" role="status">{notice}</p>}
-    <div className="table-wrap user-table"><table><thead><tr><th>Staff member</th><th>Username</th><th>Role</th><th>Status</th><th>Access</th></tr></thead><tbody>{users.map(user => <tr key={user.id}>
+    <div className="table-wrap user-table" role="region" aria-label="Staff accounts" tabIndex={0}><table><thead><tr><th>Staff member</th><th>Username</th><th>Role</th><th>Status</th><th>Access</th></tr></thead><tbody>{users.map(user => <tr key={user.id}>
       <td><b>{user.name}</b>{user.id === currentUserId && <small>Current account</small>}</td><td>{user.username}</td>
       <td><select className="user-role-select" aria-label={`Role for ${user.name}`} value={user.role} disabled={busy || user.id === currentUserId} onChange={event => void updateUser(user, { role: event.target.value })}>{Object.entries(roleNames).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
       <td><span className={user.active ? 'user-status-active' : 'user-status-inactive'}>{user.active ? 'Active' : 'Disabled'}</span></td>

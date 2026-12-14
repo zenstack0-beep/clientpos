@@ -1,5 +1,6 @@
 'use client';
 
+import styles from './settings-responsive.module.css';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Image from 'next/image';
 import { ImagePlus, Printer, Save, Settings2, Trash2 } from 'lucide-react';
@@ -99,7 +100,7 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
     finally { setBusy(false); }
   }
 
-  return <div className="settings-workspace">
+  return <div className={`settings-workspace ${styles.workspace}`}>
     <div className="module-intro"><div className="module-icon"><Settings2 size={20}/></div><div><p className="eyebrow">WORKSPACE CONFIGURATION</p><h2>Business settings</h2><p>Branding and print preferences save to this device and synchronize automatically.</p></div></div>
     <form className="settings-form" onSubmit={submit}>
       <section className="form-panel settings-section"><div className="form-panel-head"><div><h3>Business identity &amp; receipts</h3><p>These details appear in the workspace header and on printed invoices.</p></div></div>
@@ -153,7 +154,7 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
         </div>
         <div>
           <div className="settings-preview-head"><ImagePlus size={16}/><span>{settings.invoiceType === 'thermal' ? 'Compact thermal receipt' : 'Business invoice'} preview</span><small>Sample layout · Not an issued bill</small></div>
-          <div ref={sample}><BillDocument preview format={resolveBillFormat(settings.invoiceType)} businessName={businessName} settings={settings}
+          <div ref={sample} className={styles.invoicePreview}><BillDocument preview format={resolveBillFormat(settings.invoiceType)} businessName={businessName} settings={settings}
             division="Shop" invoiceNumber="SAMPLE" date="Sample date" customer="Sample customer" site="Main counter"
             status="PREVIEW" paymentUnverified={false} items={[{ name: 'Sample item', sku: '', quantity: '1', unitPrice: '0', discountAmount: '0', netAmount: '0' }]}
             subtotal="0" invoiceDiscount="0" total="0" paidAtIssue="0" outstanding="0" payments={[]} returns={[]} notes=""/></div>

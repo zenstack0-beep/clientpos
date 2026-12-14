@@ -160,3 +160,43 @@
   .inventory-compact-page .inventory-filter-actions > .outline-button { flex: 1 1 0; }
   .inventory-compact-page .inventory-compact-actions > .outline-button { flex: 1 1 100%; }
 }
+
+
+/* Screen-only containment: let content reflow instead of clipping at the viewport. */
+.bw-compact-pos-page .pos-layout > *,
+.bw-compact-pos-page :is(.pos-products,.pos-checkout,.pos-payment-row,.pos-customer-register-form,.pos-product-grid) > * { min-inline-size: 0; }
+.bw-compact-pos-page .pos-category-filter select { inline-size:100%; max-inline-size:100%; }
+.bw-compact-pos-page .pos-product-card :is(b,small,strong),
+.bw-compact-pos-page :is(.pos-hint,.pos-balance,.pos-customer-chip small,.bw-pos-item-unit) { overflow-wrap:anywhere; }
+.bw-compact-pos-page .pos-product-card { min-height:0; height:auto; }
+.bw-compact-pos-page .bw-pos-category-phone { display:none; }
+@media screen and (max-width:1050px) {
+  .bw-compact-pos-page .pos-layout { grid-template-columns:minmax(0,1fr); }
+  .bw-compact-pos-page .pos-checkout { position:static; }
+  .bw-compact-pos-page .pos-product-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr)); max-height:none; }
+  .bw-compact-pos-page .pos-cart { max-height:none; }
+  .bw-compact-pos-page .pos-payment-row :is(input,select) { width:100%; min-width:0; }
+}
+@media screen and (max-width:680px) {
+  .bw-compact-pos-page .bw-pos-main-catalog-filters { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+  .bw-compact-pos-page .bw-pos-category-desktop { display:none; }
+  .bw-compact-pos-page .bw-pos-category-phone { display:grid; min-width:0; }
+  .bw-pos-category-mobile { min-width:0; border:1px solid var(--erp-line); border-radius:9px; background:var(--erp-panel); color:var(--erp-ink); }
+  .bw-pos-category-mobile summary, .bw-pos-category-options button {
+    min-height:44px; min-width:0; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding:8px 11px; white-space:normal; overflow-wrap:anywhere; text-align:start; cursor:pointer;
+  }
+  .bw-pos-category-mobile summary::-webkit-details-marker { display:none; }
+  .bw-pos-category-mobile :is(summary,button) > span { min-width:0; }
+  .bw-pos-category-mobile :is(summary,button) > svg { flex:none; }
+  .bw-pos-category-mobile[open] summary svg { transform:rotate(180deg); }
+  .bw-pos-category-options { max-block-size:min(48dvh,280px); overflow:auto; overscroll-behavior:contain; border-top:1px solid var(--erp-line); padding:3px; }
+  .bw-pos-category-options button { width:100%; border:0; border-radius:6px; background:transparent; color:inherit; font:inherit; }
+  .bw-pos-category-options button:is(:hover,[aria-pressed="true"]) { background:var(--workspace-tint,var(--erp-canvas)); }
+  .bw-pos-category-mobile :is(summary,button):focus-visible { outline:2px solid var(--erp-accent); outline-offset:-2px; }
+  .bw-compact-pos-page .pos-product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .bw-compact-pos-page .pos-product-card { padding:9px; }
+  .bw-compact-pos-page .pos-customer-chip, .bw-compact-pos-page .pos-customer-register-actions { flex-wrap:wrap; }
+  .bw-compact-pos-page .pos-customer-chip b { text-overflow:clip; overflow:visible; overflow-wrap:anywhere; }
+  .bw-compact-pos-page .pos-search input { min-height:44px; }
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import recordTable from '../responsive-record-table.module.css';
+
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import styles from './purchase-layout.module.css';
@@ -48,16 +50,16 @@ export function PurchaseTable({ serverRows, userId, role, filters, includePendin
     window.addEventListener('bw-local-data-updated', refresh);
     return () => { window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refresh); };
   }, [refresh]);
-  return <div className="table-wrap"><table>
-    <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Invoice</th><th className={styles.numeric}>Total</th><th className={styles.numeric}>Paid</th><th>Balance / status</th><th>Action</th></tr></thead>
-    <tbody>{rows.map(row => <tr key={row.id}>
-      <td><b>{row.purchaseNumber}</b>{row.status === 'void' && <small className={styles.voided}>VOID</small>}</td>
-      <td className={styles.date}>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK', { timeZone: 'Asia/Colombo' }) : '—'}</td>
-      <td>{row.supplierName || '—'}{row.division && <small>{row.division}</small>}</td><td>{row.supplierInvoiceNumber || '—'}</td>
-      <td className={styles.numeric}>{row.totalAmount === '—' ? '—' : 'LKR ' + row.totalAmount}</td>
-      <td className={styles.numeric}>{row.paidAmount === '—' ? '—' : 'LKR ' + row.paidAmount}</td>
-      <td>{row.status === 'pending-sync' ? 'Pending synchronization' : row.status === 'void' ? 'Voided' : 'LKR ' + row.dueAmount}</td>
-      <td>{row.status !== 'pending-sync' && <Link className="outline-button" href={`/dashboard/purchases/${encodeURIComponent(row.id)}`} aria-label={`View purchase ${row.purchaseNumber}`}>View</Link>}</td>
+  return <div className={`table-wrap ${recordTable.adaptive}`}><table role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader">No.</th><th role="columnheader">Date</th><th role="columnheader">Supplier</th><th role="columnheader">Invoice</th><th role="columnheader" className={styles.numeric}>Total</th><th role="columnheader" className={styles.numeric}>Paid</th><th role="columnheader">Balance / status</th><th role="columnheader">Action</th></tr></thead>
+    <tbody role="rowgroup">{rows.map(row => <tr role="row" key={row.id}>
+      <td role="cell" data-card-main data-label="Purchase"><b>{row.purchaseNumber}</b>{row.status === 'void' && <small className={styles.voided}>VOID</small>}</td>
+      <td role="cell" data-label="Date" className={styles.date}>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString('en-LK', { timeZone: 'Asia/Colombo' }) : '—'}</td>
+      <td role="cell" data-label="Supplier">{row.supplierName || '—'}{row.division && <small>{row.division}</small>}</td><td role="cell" data-label="Supplier invoice">{row.supplierInvoiceNumber || '—'}</td>
+      <td role="cell" data-label="Total" className={styles.numeric}>{row.totalAmount === '—' ? '—' : 'LKR ' + row.totalAmount}</td>
+      <td role="cell" data-label="Paid" className={styles.numeric}>{row.paidAmount === '—' ? '—' : 'LKR ' + row.paidAmount}</td>
+      <td role="cell" data-label="Balance / status">{row.status === 'pending-sync' ? 'Pending synchronization' : row.status === 'void' ? 'Voided' : 'LKR ' + row.dueAmount}</td>
+      <td role="cell" data-card-actions>{row.status !== 'pending-sync' && <Link className="outline-button" href={`/dashboard/purchases/${encodeURIComponent(row.id)}`} aria-label={`View purchase ${row.purchaseNumber}`}>View</Link>}</td>
     </tr>)}</tbody>
   </table>{rows.length === 0 && <p className="table-empty">No purchases received yet.</p>}</div>;
 }

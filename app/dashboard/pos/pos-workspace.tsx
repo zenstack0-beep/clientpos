@@ -2,7 +2,7 @@
 
 import Decimal from 'decimal.js';
 import Link from 'next/link';
-import { Minus, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Minus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -40,6 +40,38 @@ function DiscountControl({ label, selection, update, scope }: { label: string; s
       <option value="amount">LKR</option><option value="percent">%</option>
     </select>
   </div>;
+}
+
+function PosCategoryPicker({ categories, value, onChange }: { categories: string[]; value: string; onChange: (value: string) => void }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const choices = ['', ...categories];
+  return <>
+    <label className="pos-category-filter bw-pos-category-desktop">Category
+      <select value={value} onChange={event => onChange(event.target.value)}>
+        {choices.map(category => <option value={category} key={category}>{category || 'All categories'}</option>)}
+      </select>
+    </label>
+    <div className="pos-category-filter bw-pos-category-phone">
+      <span id="pos-phone-category-label">Category</span>
+      <details ref={disclosure} className="bw-pos-category-mobile" onKeyDown={event => {
+        if (event.key === 'Escape' && disclosure.current?.open) {
+          event.preventDefault();
+          disclosure.current.open = false;
+          summary.current?.focus();
+        }
+      }}>
+        <summary ref={summary}><span>{value || 'All categories'}</span><ChevronDown size={16} aria-hidden="true"/></summary>
+        <div role="group" aria-labelledby="pos-phone-category-label" className="bw-pos-category-options">
+          {choices.map(category => <button type="button" key={category} aria-pressed={value === category} onClick={() => {
+            onChange(category);
+            if (disclosure.current) disclosure.current.open = false;
+            summary.current?.focus();
+          }}><span>{category || 'All categories'}</span>{value === category && <Check size={16} aria-hidden="true"/>}</button>)}
+        </div>
+      </details>
+    </div>
+  </>;
 }
 
 export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit, discountLimit = 100, adjustment }: Props) {
@@ -381,7 +413,7 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         if (!scanned) return;
         event.preventDefault(); if (addProduct(scanned)) { setSearch(''); setNotice(`${scanned.name} added by scan.`); }
       }} autoFocus placeholder="Type to search or scan a barcode" /><small>Shortcuts: / or Ctrl/⌘+K search · F2 customer · Ctrl/⌘+Enter complete</small></label>
-      {categories.length > 1 && <label className="pos-category-filter">Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
+      {categories.length > 1 && <PosCategoryPicker categories={categories} value={category} onChange={setCategory}/>}
       </div>
       <div className="pos-product-grid" role="region" aria-label="Available products" tabIndex={0}>{filteredProducts.map(product => { const price = resolvePosUnitPrice(product, priceTier); return <button type="button" className="pos-product-card" key={product.id} disabled={price === null} onClick={() => addProduct(product)}><b>{product.name}{product.syncState === 'pending' && <span className="pos-pending-tag">Pending sync</span>}</b><small>{product.sku} · {product.unitName}</small><strong>{price === null ? priceMissing : displayMoney(safeDecimal(price))}</strong><small>{product.trackStock ? `${product.available} available` : 'Non-stock item'}</small></button>; })}</div>
       {filteredProducts.length === 0 && <p className="table-empty">No matching products.</p>}

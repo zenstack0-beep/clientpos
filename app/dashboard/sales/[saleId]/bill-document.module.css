@@ -125,3 +125,11 @@
 .voidForm input:not([type="checkbox"]) { min-width:0; width:100%; }
 .voidConfirm { display:flex; align-items:flex-start; gap:8px; }
 .voidForm button { justify-self:start; }
+
+@media screen {
+ .toolbar > *, .invoiceActions > * {min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+ .invoiceActions :is(button,a){min-block-size:44px;white-space:normal;text-align:center}
+ .invoiceReturn :global(.table-wrap){min-inline-size:0;max-inline-size:100%;overflow-x:auto}
+ .invoiceReturn :global(.table-wrap) input[type=number]{min-inline-size:6rem}
+ .invoiceReturn :global(.table-wrap) label{display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}
+}

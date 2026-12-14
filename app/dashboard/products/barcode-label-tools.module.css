@@ -62,3 +62,9 @@
     grid-column: auto;
   }
 }
+
+@media screen {
+ .toolbar > *, .copies > * { min-inline-size:0; max-inline-size:100%; overflow-wrap:anywhere; }
+ .button { min-block-size:44px; white-space:normal; text-align:center; }
+ .copies input { box-sizing:border-box; }
+}

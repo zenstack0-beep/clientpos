@@ -8,6 +8,7 @@ import './erp-custom.css';
 import './workspace-functional.css';
 import './workspace-template.css';
 import './pos-main-layout.css';
+import './responsive-ui.css';
 import { OfflineRegistration } from './offline-registration';
 
 export const metadata: Metadata = {

@@ -30,7 +30,7 @@ export function DeviceAdmin({ initialDevices }: { initialDevices: ManagedDevice[
   return <section className="form-panel device-admin-panel">
     <div className="form-panel-head"><div><h3>Registered devices</h3><p>Devices are registered after a staff member signs in and starts synchronization. Revoke a lost or shared browser from here.</p></div></div>
     {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="user-notice" role="status">{notice}</p>}
-    <div className="table-wrap user-table"><table><thead><tr><th>Device</th><th>Account</th><th>Registered</th><th>Last sync check</th><th>Access</th><th>Action</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
+    <div className="table-wrap user-table" role="region" aria-label="Registered devices" tabIndex={0}><table><thead><tr><th>Device</th><th>Account</th><th>Registered</th><th>Last sync check</th><th>Access</th><th>Action</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
       <td><b>{device.label || 'Browser device'}</b><small>{device.id.slice(0, 8)}…{device.id.slice(-4)}</small></td>
       <td>{device.user ? <><b>{device.user.name}</b><small>{device.user.username}</small></> : 'Account unavailable'}</td>
       <td>{displayDate(device.registeredAt)}</td><td>{displayDate(device.lastSeenAt)}</td>

@@ -1,0 +1,39 @@
+.overview {
+  min-width: 0;
+}
+.overview:has(> :global(.bw-overview-widget)) {
+  margin-block-end: 16px;
+}
+/* The shared dashboard renders this action inside a paragraph. Put the link
+   in a flex row so the row reserves its full tap target, including on phones. */
+.overview :global(.bw-overview-widget) > p:has(> :global(.outline-button)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 10px 14px 14px;
+}
+.overview :global(.bw-overview-widget) > p > :global(.outline-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+/* Allow long customer/site/technician names to wrap inside cards without
+   pushing the status chip, checklist or other items beyond the work area. */
+.workspace :global(.service-job-list) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace :is(:global(.service-job-card), :global(.service-calendar-visit)) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.workspace :global(.service-job-head) > *,
+.workspace :global(.service-job-meta) > *,
+.workspace :global(.service-calendar-visit) > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}

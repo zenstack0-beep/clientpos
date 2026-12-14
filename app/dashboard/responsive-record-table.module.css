@@ -1,0 +1,53 @@
+/* Keep the original semantic table on wide workspaces and in print. */
+.adaptive {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  container: record-list / inline-size;
+}
+.mobileOnly { display: none; }
+
+@media screen {
+  @container record-list (max-width: 760px) {
+    .adaptive > table { display: block; white-space: normal; min-inline-size: 0; }
+    .adaptive > table > thead:not([data-card-selectable]) {
+      position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    .adaptive > table > thead[data-card-selectable] { display: block; }
+    .adaptive > table > thead[data-card-selectable] > tr { display: block; }
+    .adaptive > table > thead[data-card-selectable] th:not([data-card-select-all]) {
+      position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    .adaptive > table > thead[data-card-selectable] th[data-card-select-all] {
+      position: static; display: block; padding: 0.4rem 0.75rem; border-bottom: 1px solid var(--erp-line, var(--line));
+    }
+    .adaptive > table > thead[data-card-selectable] label { display: inline-flex; align-items: center; gap: .55rem; min-block-size: 44px; }
+    .mobileOnly { display: inline; }
+    .adaptive > table > tbody {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: stretch;
+      gap: .55rem; padding: .55rem;
+    }
+    .adaptive > table > tbody:empty { display: none; }
+    .adaptive > table > tbody > tr {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start;
+      gap: .45rem .75rem; min-inline-size: 0; padding: .7rem; border: 1px solid var(--erp-line, var(--line));
+      border-radius: .55rem;
+    }
+    .adaptive > table > tbody > tr > td {
+      display: block; min-inline-size: 0; padding: 0; border: none;
+      text-align: start; white-space: normal; overflow-wrap: anywhere;
+    }
+    .adaptive > table > tbody > tr > td[data-label]::before {
+      display: block; margin-block-end: .2rem; content: attr(data-label);
+      font-size: .75rem; line-height: 1.2; font-weight: 650; color: var(--erp-muted, var(--muted));
+    }
+    .adaptive > table > tbody > tr > td:is([data-card-main], [data-card-actions], [data-card-wide]) { grid-column: 1 / -1; }
+    .adaptive > table > tbody > tr > td[data-card-main] { padding-block-end: .35rem; border-bottom: 1px solid var(--erp-line, var(--line)); }
+    .adaptive > table > tbody > tr > td[data-card-actions]:empty { display: none; }
+    .adaptive > table > tbody > tr > td[data-card-actions] { padding-block-start: .35rem; }
+    .adaptive > table > tbody > tr > td[data-card-actions] :is(button, a) {
+      min-inline-size: 0; min-block-size: 42px; white-space: normal; overflow-wrap: anywhere;
+    }
+  }
+}

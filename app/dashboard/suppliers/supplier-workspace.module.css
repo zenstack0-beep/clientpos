@@ -28,3 +28,13 @@
  .statement[open] button{display:none}
  .statement[open]::backdrop{background:transparent}
 }
+
+@media screen {
+ .header > *,.actions > *,.rowActions > *,.fields > *{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+ .header :is(button,a),.dialog :is(footer,header) button{min-block-size:44px;white-space:normal;text-align:center}
+ .rowActions :is(button,a){white-space:normal}
+ .dialog{box-sizing:border-box;overscroll-behavior:contain}
+ .dialog form,.fields,.fields label{min-inline-size:0}
+ .dialog :is(input,select,textarea){min-inline-size:0;max-inline-size:100%;box-sizing:border-box}
+ .statement :global(.table-wrap){min-inline-size:0;max-inline-size:100%;overflow-x:auto}
+}

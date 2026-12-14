@@ -1,0 +1,36 @@
+.workspace :global(.user-create-form) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.workspace :global(.user-create-form) > label {
+  min-width: 0;
+}
+
+.workspace :global(.user-create-form) :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace :global(.user-create-actions) {
+  grid-column: 1 / -1;
+}
+
+.workspace :global(.user-table) {
+  width: 100%;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.workspace :global(.user-table) td:not(:has(select, button)) {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .workspace :global(.user-create-form) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace :global(.user-create-actions) > button {
+    width: 100%;
+  }
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import responsive from './inventory-responsive.module.css';
+
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
@@ -118,7 +120,7 @@ export function AdjustmentWorkspace({ products, locations, balances, userId, rol
   return <>
     <section className="form-panel">
       <div className="form-panel-head"><div><h3>Adjust location stock</h3><p>Use a positive quantity to add stock or a negative quantity to remove it. Every saved adjustment creates an immutable movement and accounting entry.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div></div>
-      <form className="entity-form transfer-form" onSubmit={submit}>
+      <form className={`entity-form transfer-form ${responsive.operation}`} onSubmit={submit}>
         <label>Division<select value={divisionId} onChange={event => changeDivision(event.target.value)}>{divisions.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <label>Location<select value={locationId} onChange={event => setLocationId(event.target.value)} required>{locationsForDivision.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <label>Product<select value={productId} onChange={event => setProductId(event.target.value)} required>{products.map(row => <option value={row.id} key={row.id}>{row.name} · {row.sku}</option>)}</select></label>

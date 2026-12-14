@@ -1,5 +1,7 @@
 'use client';
 
+import responsive from './inventory-responsive.module.css';
+
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
@@ -110,7 +112,7 @@ export function TransferWorkspace({ products, locations, availableStock, userId,
   return <>
     <section className="form-panel">
       <div className="form-panel-head"><div><h3>Move stock between locations</h3><p>Transfer preserves the source weighted-average cost. Choose up to 30 products for one transfer. No items move if any line fails.</p>{notice && <p className="sync-notice" role="status">{notice}</p>}</div></div>
-      <form className="entity-form transfer-form" onSubmit={submit}>
+      <form className={`entity-form transfer-form ${responsive.operation}`} onSubmit={submit}>
         <label>From location<select value={sourceLocationId} onChange={event => { const id = event.target.value; setSourceLocationId(id); if (id === destinationLocationId) setDestinationLocationId(locations.find(row => row.id !== id)?.id || ''); }} required>{locations.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <label>To location<select value={destinationLocationId} onChange={event => setDestinationLocationId(event.target.value)} required>{locations.filter(row => row.id !== sourceLocationId).map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
         <div className="full-field">
