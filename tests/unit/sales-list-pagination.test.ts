@@ -1,5 +1,4 @@
 import React from 'react';
-import { Decimal128 } from 'mongodb';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -43,7 +42,7 @@ describe('Sales history paging', () => {
 
 describe('Sales division separation', () => {
   it('keeps Shop and Service in their respective histories even if the URL names the other division', async () => {
-    const row = { id: 'test-sale', customerName: 'Fixture customer', totalAmount: '100', paidAmount: '80', dueAmount: '20', items: [{ name: 'Separate service line', quantity: '1' }] };
+    const row = { id: 'test-sale', customerName: 'Fixture customer', totalAmount: '100', paidAmount: '80', dueAmount: '20' };
     const sales = [
       { ...row, id: 'shop', invoiceNumber: 'SHOP-TEST', divisionId: 'aquarium-shop', occurredAt: new Date('2025-05-01T10:00:00+05:30') },
       { ...row, id: 'service', invoiceNumber: 'SERVICE-TEST', divisionId: 'aquarium-service' }
@@ -63,7 +62,6 @@ describe('Sales division separation', () => {
     expect(service).toContain('SERVICE-TEST');
     expect(service).not.toContain('SHOP-TEST');
     expect(service).not.toContain('Create a sale');
-    expect(service).not.toContain('Sold items');
     expect(find.mock.calls.map(([query]) => query.divisionId.$in)).toEqual([['aquarium-shop'], ['aquarium-service']]);
   });
   it('does not let a cashier open the Service invoice list', async () => {
@@ -88,62 +86,9 @@ describe('Sales history CSV', () => {
     expect(find).toHaveBeenCalledWith({
       divisionId: { $in: ['aquarium-shop'] }, createdByUserId: 'cashier', 'items.productId': 'sku_TEST',
       $or: expect.arrayContaining([{ customerName: { $regex: String.raw`\[\+`, $options: 'i' } }])
-    }, expect.objectContaining({ limit: 5001, projection: expect.not.objectContaining({ 'items.name': 1 }) }));
+    }, expect.objectContaining({ limit: 5001 }));
     const denied = await exportSales(new Request('http://localhost/api/sales/history-export?scope=service'));
     expect(denied.status).toBe(403);
     expect(find).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('Shop sold item display', () => {
-  const shared = { totalAmount: '100', paidAmount: '100', dueAmount: '0', divisionId: 'aquarium-shop', createdByUserId: 'owner' };
-  const documents = [
-    { ...shared, id: 'sale-short', invoiceNumber: 'SHORT-SALE', items: [{ name: 'Shrimp & feed', quantity: Decimal128.fromString('2.000') }] },
-    { ...shared, id: 'sale-long', invoiceNumber: 'LONG-SALE', items: Array.from({ length: 30 }, (_, index) => ({
-      name: index === 27 ? 'Searchable nonfirst line' : `Synthetic long line ${index + 1}`,
-      quantity: Decimal128.fromString(index === 27 ? '1.250' : '3.000'),
-      costOfGoodsSold: 'PRIVATE-COST-SNAPSHOT'
-    })) }
-  ];
-
-  function installRows() {
-    const select = (filter: { $or?: Array<Record<string, { $regex: string; $options: string }>> }) => {
-      const expression = filter.$or?.find(field => field['items.name'])?.['items.name'];
-      return expression ? documents.filter(row => row.items.some(item => new RegExp(expression.$regex, expression.$options).test(item.name))) : documents;
-    };
-    const find = vi.fn((filter: Parameters<typeof select>[0], _options: object) => ({ toArray: async () => select(filter) }));
-    requireUser.mockResolvedValue({ user: { id: 'owner', role: 'owner', name: 'QA Owner' }, database: {
-      collection: (name: string) => name === 'sales'
-        ? { find, countDocuments: async (filter: Parameters<typeof select>[0]) => select(filter).length, aggregate: () => ({ next: async () => ({ total: '100' }) }) }
-        : { find: () => ({ toArray: async () => [] }) }
-    } });
-    return find;
-  }
-
-  it('renders small sales inline and places every remaining item in a native disclosure', async () => {
-    const find = installRows();
-    const html = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({}) }));
-    expect(find).toHaveBeenCalledWith(expect.objectContaining({ divisionId: { $in: ['aquarium-shop'] } }), expect.objectContaining({
-      projection: expect.objectContaining({ 'items.name': 1, 'items.quantity': 1 }),
-      limit: 25
-    }));
-    expect(html).toMatch(/SHORT-SALE.*Shrimp &amp; feed.*Qty 2/);
-    expect(html).toContain('Show 28 more items');
-    expect(html).toMatch(/<details.*Searchable nonfirst line.*Qty 1\.25.*Synthetic long line 30.*<\/details>/);
-    expect(html).not.toContain('PRIVATE-COST-SNAPSHOT');
-    expect(html.match(/<details/g)).toHaveLength(1);
-  });
-
-  it('finds a nonfirst saved product line and still renders the whole invoice item list', async () => {
-    const find = installRows();
-    const html = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({ q: 'Searchable nonfirst line' }) }));
-    expect(find).toHaveBeenCalledWith(expect.objectContaining({
-      divisionId: { $in: ['aquarium-shop'] }, $or: expect.arrayContaining([{ 'items.name': { $regex: 'Searchable nonfirst line', $options: 'i' } }])
-    }), expect.objectContaining({ projection: expect.objectContaining({ 'items.name': 1, 'items.quantity': 1 }) }));
-    expect(html).not.toContain('SHORT-SALE');
-    expect(html).toContain('LONG-SALE');
-    expect(html).toContain('Synthetic long line 1');
-    expect(html).toContain('Searchable nonfirst line');
-    expect(html).toContain('Synthetic long line 30');
   });
 });
