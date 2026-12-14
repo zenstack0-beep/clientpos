@@ -8,13 +8,12 @@ import { addCashSessionAmount, expectedCash, findOpenCashSession } from '@/modul
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
 import { ensureSaleReturnAccount } from '@/migrations/0009-sale-returns';
 import { calculateReturnAmounts } from './return-math';
+import { readSaleReturnTotals } from './return-totals';
 
 type Actor = { id: string; role: string; deviceId?: string };
 type SaleLine = { productId: string; name: string; quantity: Decimal128; netAmount: Decimal128; stockUnitCost: Decimal128; costOfGoodsSold: Decimal128; unitId?: string; trackStock?: boolean };
 type ReturnLine = { lineIndex: number; restock?: boolean; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type SaleRecord = { id: string; void?: boolean; status?: string; reversal?: unknown; returnOperationVersion?: number; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
-type ReturnLineAggregate = { _id: number; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
-type ReturnTenderAggregate = { _id: string; refundAmount: Decimal128; receivableApplied: Decimal128 };
 
 const refundAccounts: Record<'cash' | 'card' | 'bank_transfer', string> = { cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010' };
 const hash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -44,14 +43,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
     cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, sale.divisionId, actor.deviceId || '');
     if (!cashSession || cashSession.locationId !== sale.locationId) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
-  const previousLines = await returns.aggregate<ReturnLineAggregate>([
-    { $match: { saleId: sale.id } }, { $unwind: '$lines' },
-    { $group: { _id: '$lines.lineIndex', quantity: { $sum: '$lines.quantity' }, netAmount: { $sum: '$lines.netAmount' }, costAmount: { $sum: '$lines.costAmount' } } }
-  ], { session }).toArray();
-  const previousTenders = await returns.aggregate<ReturnTenderAggregate>([
-    { $match: { saleId: sale.id } },
-    { $group: { _id: '$refundMethod', refundAmount: { $sum: '$refundAmount' }, receivableApplied: { $sum: '$receivableApplied' } } }
-  ], { session }).toArray();
+  const { lines: previousLines, tenders: previousTenders } = await readSaleReturnTotals(database, sale.id, session);
   const lineReturns = new Map(previousLines.map(row => [row._id, row]));
   const tenderReturns = new Map(previousTenders.map(row => [row._id, row]));
   const config = await database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session });

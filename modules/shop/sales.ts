@@ -5,7 +5,7 @@ import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { hasPermission } from '@/lib/auth/permissions';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
-import { issueAtAverageCost } from '@/modules/costing/weighted-average';
+import { issueAtBookValue } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
 import { resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { settlePosTender } from './pos-tender';
@@ -105,17 +105,20 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
       const offlineAllocated = decimal(decimalText(balance.offlineAllocated));
       const available = decimal(onHandText).minus(reserved).minus(offlineAllocated);
       if (available.lt(itemQuantity)) throw new Error('INSUFFICIENT_STOCK');
-      unitCost = decimal(decimalText(balance.weightedAverageCost));
-      const issued = issueAtAverageCost({ quantity: onHandText, averageUnitCost: unitCost.toFixed(8) }, itemQuantity.toFixed(unit.precision));
+      const historicalAverage = decimal(decimalText(balance.weightedAverageCost));
+      const issued = issueAtBookValue({
+        quantity: onHandText, averageUnitCost: historicalAverage.toFixed(8),
+        ...(balance.stockValue == null ? {} : { stockValue: decimalText(balance.stockValue) })
+      }, itemQuantity.toFixed(unit.precision));
       issueCost = decimal(issued.costOfIssue);
-      marginCost = balance.weightedAverageCost == null ? null : money(issueCost);
-      const remainingQuantity = decimal(issued.remaining.quantity);
-      const stockValue = money(remainingQuantity.times(unitCost));
+      unitCost = decimal(issued.unitCostOfIssue);
+      marginCost = balance.weightedAverageCost == null && balance.stockValue == null ? null :
+        Decimal.max(issueCost, money(historicalAverage.times(itemQuantity)));
       await balances.replaceOne({ _id: balanceId }, {
         ...balance,
         onHand: Decimal128.fromString(issued.remaining.quantity),
         weightedAverageCost: Decimal128.fromString(issued.remaining.averageUnitCost),
-        stockValue: Decimal128.fromString(stockValue.toFixed(2)),
+        stockValue: Decimal128.fromString(issued.remaining.stockValue),
         revision: Number(balance.revision || 0) + 1,
         updatedAt: new Date()
       }, { session });

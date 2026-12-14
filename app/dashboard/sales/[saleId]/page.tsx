@@ -11,6 +11,7 @@ import { revisionUnavailable, type SaleRevisionSnapshot } from '@/modules/shop/s
 import { SaleReturnForm } from './return-form';
 import { overviewDivisionScope } from '@/modules/dashboard/overview';
 import { invoicePaymentLabel } from '@/modules/shop/invoice-math';
+import { readSaleReturnTotals } from '@/modules/shop/return-totals';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 import { BillDocument } from './bill-document';
 import { resolveBillFormat } from './bill-format';
@@ -45,11 +46,12 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
   const canReturn = hasPermission(user.role, 'sales.refund') && !reversed;
   const business = await database.collection<{ _id: string; name?: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { name: 1, settings: 1 } });
   const settings = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
-  const [returns, allocations, catalog, cashSession] = await Promise.all([
-    database.collection('sale_returns').find({ saleId }, { projection: { _id: 0, id: 1, returnNumber: 1, refundMethod: 1, refundAmount: 1, refundStatus: 1, lines: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 200 }).toArray(),
+  const [returns, allocations, catalog, cashSession, returnTotals] = await Promise.all([
+    database.collection('sale_returns').find({ saleId }, { projection: { _id: 0, id: 1, returnNumber: 1, refundMethod: 1, refundAmount: 1, refundStatus: 1, occurredAt: 1 }, sort: { occurredAt: -1 }, limit: 200 }).toArray(),
     database.collection<{ amount: { toString(): string }; paymentId?: string }>('payment_allocations').find({ saleId }, { projection: { _id: 0, amount: 1, paymentId: 1 } }).toArray(),
     database.collection<{ _id: string; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { projection: { units: 1 } }),
-    hasPermission(user.role, 'sales.create') ? database.collection<{ id: string; divisionId: string; registerName: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: sale.divisionId, locationId: sale.locationId, status: 'open' }, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1 } }) : Promise.resolve(null)
+    hasPermission(user.role, 'sales.create') ? database.collection<{ id: string; divisionId: string; registerName: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: sale.divisionId, locationId: sale.locationId, status: 'open' }, { projection: { _id: 0, id: 1, divisionId: 1, registerName: 1 } }) : Promise.resolve(null),
+    canReturn ? readSaleReturnTotals(database, saleId) : Promise.resolve({ lines: [], tenders: [] })
   ]);
   const allocated = allocations.reduce((sum, row) => sum.plus(row.amount.toString()), new Decimal(0));
   const outstanding = reversed ? '0.00' : Decimal.max(0, new Decimal(sale.dueAmount.toString()).minus(allocated)).toFixed(2);
@@ -61,15 +63,8 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
   for (const row of allocations) {
     if (row.paymentId) allocatedByPayment.set(row.paymentId, (allocatedByPayment.get(row.paymentId) || new Decimal(0)).plus(row.amount.toString()));
   }
-  const returnedByLine = new Map<number, Decimal>();
-  for (const returned of returns) for (const line of (returned.lines as Array<{ lineIndex: number; quantity: { toString(): string } }>)) {
-    returnedByLine.set(line.lineIndex, (returnedByLine.get(line.lineIndex) || new Decimal(0)).plus(line.quantity.toString()));
-  }
-  const returnedByMethod = new Map<string, Decimal>();
-  for (const returned of returns) {
-    const method = String(returned.refundMethod);
-    returnedByMethod.set(method, (returnedByMethod.get(method) || new Decimal(0)).plus(String(returned.refundAmount)));
-  }
+  const returnedByLine = new Map(returnTotals.lines.map(row => [row._id, new Decimal(row.quantity.toString())]));
+  const returnedByMethod = new Map(returnTotals.tenders.map(row => [row._id, new Decimal(row.refundAmount.toString())]));
   const returnLines = sale.items.map((item, lineIndex) => ({
     lineIndex, name: String(item.name), sku: String(item.sku || ''), soldQuantity: String(item.quantity), precision: catalog?.units.find(unit => unit.id === String(item.unitId))?.precision ?? 3,
     returnedQuantity: (returnedByLine.get(lineIndex) || new Decimal(0)).toFixed(3), netAmount: String(item.netAmount), trackStock: item.trackStock === true

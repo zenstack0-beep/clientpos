@@ -23,3 +23,23 @@ export function issueAtAverageCost(current: StockCost, issued: string): { remain
     costOfIssue: money(unitCost.times(amount)).toFixed(2)
   };
 }
+
+/** Issue from the recorded book value so the stock subledger and the journal use the same cents. */
+export function issueAtBookValue(current: StockCost & { stockValue?: string }, issued: string) {
+  const onHand = quantity(current.quantity), amount = quantity(issued);
+  const average = decimal(current.averageUnitCost);
+  const value = money(current.stockValue ?? onHand.times(average));
+  if (amount.lte(0) || onHand.lt(amount) || average.isNegative() || value.isNegative()) throw new Error('Insufficient or invalid stock for this issue.');
+  const remainingQuantity = onHand.minus(amount);
+  const cost = remainingQuantity.isZero() ? value : money(value.times(amount).div(onHand));
+  const remainingValue = value.minus(cost);
+  return {
+    costOfIssue: cost.toFixed(2),
+    unitCostOfIssue: cost.div(amount).toFixed(8),
+    remaining: {
+      quantity: remainingQuantity.toFixed(3),
+      stockValue: remainingValue.toFixed(2),
+      averageUnitCost: remainingQuantity.isZero() ? '0.00000000' : remainingValue.div(remainingQuantity).toFixed(8)
+    }
+  };
+}

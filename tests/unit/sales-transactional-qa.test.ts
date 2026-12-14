@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Decimal128, MongoClient, type Db } from 'mongodb';
+import Decimal from 'decimal.js';
+import { readSaleReturnTotals } from '@/modules/shop/return-totals';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST as lookupCustomer } from '@/app/api/sales/customer-lookup/route';
 import { GET as listSales, POST as postSale } from '@/app/api/sales/route';
@@ -149,4 +151,75 @@ describe.skipIf(process.env.BW_SALES_LOCAL_QA !== '1')('Blue Water POS transacti
     const results = (await sales.json()).sales as Array<{ id: string; dueAmount: string }>;
     expect(results.find(invoice => invoice.id === sale.saleId)?.dueAmount).toBe('800.00');
   }, 20_000);
+  it('books every cent when selling out and restores that exact inventory value on returns', async () => {
+    const testProductId = randomUUID();
+    const balanceId = testProductId + '|' + divisionId;
+    const balances = db.collection<{ _id: string; onHand: Decimal128; stockValue: Decimal128 } & Record<string, unknown>>('stock_balances');
+    await db.collection('products').insertOne({
+      id: testProductId, name: 'Cent residue fixture', sku: 'qa-' + testProductId, active: true, trackStock: true, type: 'equipment', unitId: 'each', retailPrice: d('10.00')
+    });
+    await balances.insertOne({
+      _id: balanceId, productId: testProductId, locationId: divisionId, onHand: d('3'), reserved: d('0'),
+      offlineAllocated: d('0'), weightedAverageCost: d('3.33333333'), stockValue: d('10.00'), revision: 1
+    });
+    const postedSales: string[] = [];
+    const journalDelta = async (id: string, accountId: string) => {
+      const journal = await db.collection<{ transactionId: string; lines: { accountId: string; debit: Decimal128; credit: Decimal128 }[] }>('journal_entries').findOne({ transactionId: id });
+      const line = journal?.lines.find(row => row.accountId === accountId);
+      return new Decimal(line?.debit.toString() ?? '0').minus(line?.credit.toString() ?? '0');
+    };
+    const remainingValues = ['6.67', '3.33', '0.00'];
+    let inventoryLedger = new Decimal('10.00');
+    for (const value of remainingValues) {
+      const sale = { ...saleFixture(), items: [{ productId: testProductId, quantity: '1' }], payments: [{ method: 'bank_transfer', amount: '10.00' }] };
+      const response = await postSale(makeRequest('/api/sales', sale));
+      expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
+      postedSales.push(sale.saleId);
+      const inventory = await journalDelta(sale.saleId, 'account-1200');
+      const cogs = await journalDelta(sale.saleId, 'account-5000');
+      expect(cogs.add(inventory).toFixed(2)).toBe('0.00');
+      expect(String((await db.collection('inventory_movements').findOne({ operationId: sale.saleId }))?.totalCost)).toBe(cogs.toFixed(2));
+      expect(String((await db.collection('sales').findOne({ id: sale.saleId }))?.costOfGoodsSold)).toBe(cogs.toFixed(2));
+      inventoryLedger = inventoryLedger.plus(inventory);
+      expect(String((await balances.findOne({ _id: balanceId }))?.stockValue)).toBe(value);
+      expect(inventoryLedger.toFixed(2)).toBe(value);
+    }
+    expect(Number(String((await balances.findOne({ _id: balanceId }))?.onHand))).toBe(0);
+
+    for (const saleId of postedSales) {
+      const returnId = randomUUID();
+      const path = '/api/sales/' + saleId + '/returns';
+      const response = await postReturn(makeRequest(path, { returnId, saleId, divisionId,
+        lines: [{ lineIndex: 0, quantity: '1' }], refundMethod: 'bank_transfer', reason: 'QA exact cost return' }),
+        { params: Promise.resolve({ saleId }) });
+      expect(response.status, JSON.stringify(await response.clone().json())).toBe(201);
+      const inventory = await journalDelta(returnId, 'account-1200');
+      expect(inventory.plus(await journalDelta(saleId, 'account-1200')).toFixed(2)).toBe('0.00');
+      inventoryLedger = inventoryLedger.plus(inventory);
+      expect(String((await balances.findOne({ _id: balanceId }))?.stockValue)).toBe(inventoryLedger.toFixed(2));
+    }
+    expect(Number(String((await balances.findOne({ _id: balanceId }))?.onHand))).toBe(3);
+    expect(inventoryLedger.toFixed(2)).toBe('10.00');
+  }, 20_000);
+
+  it('reads every prior return for invoice control limits even when only 200 are displayed', async () => {
+    const saleId = randomUUID();
+    await db.collection('sale_returns').insertMany(Array.from({ length: 205 }, (_, i) => ({
+      id: randomUUID(), returnNumber: 'QA-HISTORY-' + i, saleId, refundMethod: i === 0 ? 'customer_credit' : 'bank_transfer',
+      refundAmount: d('1.10'), receivableApplied: d(i === 0 ? '0.60' : '0.00'), occurredAt: new Date(i + 1),
+      lines: [{ lineIndex: 0, quantity: d('1.000'), netAmount: d('1.10'), costAmount: d('0.03') }]
+    })));
+    await db.collection('sale_returns').insertOne({
+      id: randomUUID(), returnNumber: 'QA-HISTORY-OTHER', saleId: randomUUID(), refundMethod: 'bank_transfer', refundAmount: d('999.00'),
+      lines: [{ lineIndex: 0, quantity: d('99'), netAmount: d('999.00'), costAmount: d('99.00') }]
+    });
+    expect(await db.collection('sale_returns').find({ saleId }).sort({ occurredAt: -1 }).limit(200).toArray()).toHaveLength(200);
+    const totals = await readSaleReturnTotals(db, saleId);
+    expect(totals.lines.map(row => [row._id, String(row.quantity), String(row.netAmount), String(row.costAmount)]))
+      .toEqual([[0, '205.000', '225.50', '6.15']]);
+    expect(Object.fromEntries(totals.tenders.map(row => [row._id, [String(row.refundAmount), String(row.receivableApplied)]])))
+      .toEqual({ bank_transfer: ['224.40', '0.00'], customer_credit: ['1.10', '0.60'] });
+    expect(await readSaleReturnTotals(db, randomUUID())).toEqual({ lines: [], tenders: [] });
+  }, 20_000);
+
 });
