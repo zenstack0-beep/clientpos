@@ -247,10 +247,10 @@ async function applyOperation(database: Db, actor: Actor, operation: Operation):
   } catch (error) {
     // Retry ambiguous or transient database failures with the same operation ID.
     // A later replay can return the existing sale without posting stock or cash twice.
-    if (operation.kind === 'sale.create' && (error instanceof MongoNetworkError
+    if (['sale.create', 'service.job', 'business.settings'].includes(operation.kind) && (error instanceof MongoNetworkError
       || error instanceof MongoServerSelectionError
       || (error instanceof MongoError && (error.hasErrorLabel('TransientTransactionError') || error.hasErrorLabel('UnknownTransactionCommitResult'))))) {
-      return { operationId: operation.operationId, status: 'retry', error: 'Waiting for the server to confirm this sale.' };
+      return { operationId: operation.operationId, status: 'retry', error: 'Waiting for the server to confirm this operation.' };
     }
     const code = (error as { code?: number }).code;
     const message = (error as Error).message;

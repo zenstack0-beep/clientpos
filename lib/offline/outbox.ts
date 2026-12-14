@@ -2,6 +2,7 @@
 
 import { getLocalDatabase, prepareLocalData, projectionTargets, syncMetadataKeyForUser, type CachedEntity, type EncryptedPayload, type PendingOperation, type RemoteSyncEntity } from './database';
 import { decryptPayload, encryptPayload } from './crypto';
+import { settingsAcknowledgementKey } from './settings-synchronization';
 
 type LocalEntityProjection = Omit<CachedEntity, 'userId' | 'encryptedData'> & { data: Record<string, unknown> };
 type LocalOperation = Omit<PendingOperation, 'createdAt' | 'status' | 'attempts' | 'encryptedPayload'> & { payload: Record<string, unknown> };
@@ -132,7 +133,7 @@ export async function acknowledgeOperation(userId: string, operationId: string, 
     const currentData = await decryptPayload<Record<string, unknown>>(entitySnapshot.encryptedData);
     nextEncryptedData = await encryptPayload({ ...currentData, ...result, syncState: 'synchronized' });
   }
-  await database.transaction('rw', database.outbox, database.scopedEntities, async () => {
+  await database.transaction('rw', database.outbox, database.scopedEntities, database.metadata, async () => {
     const operation = await database.outbox.get(operationId);
     if (!operation || operation.createdByUserId !== userId) return;
     if (entityKey && nextEncryptedData) {
@@ -142,6 +143,9 @@ export async function acknowledgeOperation(userId: string, operationId: string, 
         updatedAt: 0,
         ...(current.updatedAt === entitySnapshot?.updatedAt ? { encryptedData: nextEncryptedData } : {})
       });
+    }
+    if (operation.kind === 'business.settings' && typeof result?.revision === 'number' && Number.isSafeInteger(result.revision) && result.revision > 0) {
+      await database.metadata.put({ key: settingsAcknowledgementKey(userId), value: { operationId, revision: result.revision }, updatedAt: Date.now() });
     }
     await database.outbox.delete(operationId);
   });

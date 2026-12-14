@@ -1,9 +1,11 @@
 'use client';
 
+import { saveServiceJobWithRecovery } from '@/modules/service/job-save-recovery';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { getLocalDatabase, prepareUserSync } from '@/lib/offline/database';
 import { decryptPayload } from '@/lib/offline/crypto';
@@ -79,6 +81,15 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
   const [availableProducts, setAvailableProducts] = useState(materialProducts);
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
+  const jobWriteInFlight = useRef(false);
+  const pendingJobCommand = useRef<{ fingerprint: string; command: ReturnType<typeof serviceJobCreateSchema.parse> | ReturnType<typeof serviceJobUpdateSchema.parse> } | null>(null);
+  function retainCommand<T extends NonNullable<typeof pendingJobCommand.current>['command']>(fingerprint: string, command: T): T {
+    const previous = pendingJobCommand.current;
+    if (previous?.fingerprint === fingerprint && previous.command.action === command.action) return previous.command as T;
+    pendingJobCommand.current = { fingerprint, command };
+    return command;
+  }
+  const finishJobWrite = () => { jobWriteInFlight.current = false; setBusy(false); };
   const [message, setMessage] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [selectedLocationId, setSelectedLocationId] = useState('');
@@ -141,26 +152,27 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
 
   async function saveCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true); setMessage('');
+    if (busy || jobWriteInFlight.current) return;
+    jobWriteInFlight.current = true; setBusy(true); setMessage('');
     const form = event.currentTarget;
     const data = new FormData(form);
-    const jobId = crypto.randomUUID();
-    const eventId = crypto.randomUUID();
+    const proposedJobId = crypto.randomUUID();
+    const proposedEventId = crypto.randomUUID();
     const scheduledAt = colomboIso(String(data.get('scheduledAt') || ''));
     const assignedTechnicianId = String(data.get('assignedTechnicianId') || '') || undefined;
     const checklist = String(data.get('checklist') || '').split('\n').map(label => label.trim()).filter(Boolean).slice(0, 20).map(label => ({ id: crypto.randomUUID(), label }));
     const parsed = serviceJobCreateSchema.safeParse({
-      action: 'create', jobId, eventId, divisionId: 'aquarium-service', customerId: String(data.get('customerId') || ''),
+      action: 'create', jobId: proposedJobId, eventId: proposedEventId, divisionId: 'aquarium-service', customerId: String(data.get('customerId') || ''),
       ...(String(data.get('serviceLocationId') || '') ? { serviceLocationId: String(data.get('serviceLocationId')) } : {}),
       serviceLocationName: String(data.get('serviceLocationName') || ''), serviceAddress: String(data.get('serviceAddress') || ''),
       serviceType: String(data.get('serviceType') || ''), ...(scheduledAt ? { scheduledAt } : {}), ...(assignedTechnicianId ? { assignedTechnicianId } : {}),
       description: String(data.get('description') || ''), checklist, occurredAt: new Date().toISOString(), originMode: online ? 'online' : 'offline'
     });
-    if (!parsed.success) { setMessage('Check the customer, location, and service details.'); setBusy(false); return; }
-    const command = parsed.data;
+    if (!parsed.success) { setMessage('Check the customer, location, and service details.'); finishJobWrite(); return; }
+    const command = retainCommand(JSON.stringify(['create', Array.from(data.entries())]), parsed.data);
+    const { jobId, eventId } = command;
     const customer = customers.find(row => row.id === command.customerId);
-    if (!customer) { setMessage('Choose a customer from the shared customer directory.'); setBusy(false); return; }
+    if (!customer) { setMessage('Choose a customer from the shared customer directory.'); finishJobWrite(); return; }
     const assigned = technicians.find(row => row.id === command.assignedTechnicianId);
     const now = new Date().toISOString();
     const status: ServiceJobStatus = assigned ? 'assigned' : command.scheduledAt ? 'scheduled' : 'pending';
@@ -173,55 +185,53 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     };
     const createdEvent = optimisticEvent(eventId, jobId, 'created', status, 'Service job created');
     const queue = async () => commitOfflineOperation({
-      operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: 'service.job', divisionId: 'aquarium-service', payload: { recordId: jobId, record: command } },
+      operation: { operationId: eventId, createdByUserId: userId, schemaVersion: 1, kind: 'service.job', divisionId: 'aquarium-service', payload: { recordId: jobId, record: command } },
       projections: [
         { collection: 'service_jobs', id: jobId, divisionId: 'aquarium-service', data: optimistic as unknown as Record<string, unknown>, serverRevision: 0, updatedAt: Date.now() },
         ...(role === 'service_technician' ? [] : [{ collection: 'service_job_events', id: eventId, divisionId: 'aquarium-service', data: createdEvent as unknown as Record<string, unknown>, serverRevision: 0, updatedAt: Date.now() }])
       ]
     });
     try {
-      if (online) {
-        try {
-          const response = await fetch('/api/service/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(command) });
-          const body = await response.json().catch(() => ({})) as { job?: ServiceJobRow; error?: string };
-          if (!response.ok || !body.job) { setMessage(body.error || 'The job was not saved. Review the form and retry.'); setBusy(false); return; }
-          setJobs(current => [body.job!, ...current]);
-          setEvents(current => [createdEvent, ...current]);
-        } catch {
-          await queue(); setJobs(current => [optimistic, ...current]); setEvents(current => [createdEvent, ...current]);
-          window.dispatchEvent(new Event('bw-outbox-pending'));
-          setMessage('Connection was interrupted. The job is saved on this device and will sync when online.'); resetCreateForm(form); setBusy(false); return;
-        }
-      } else {
-        await queue(); setJobs(current => [optimistic, ...current]); setEvents(current => [createdEvent, ...current]);
-        window.dispatchEvent(new Event('bw-outbox-pending'));
-        setMessage('Job saved on this device. It will sync when online.'); resetCreateForm(form); setBusy(false); return;
+      const outcome = online ? await saveServiceJobWithRecovery<ServiceJobRow>(
+        () => fetch('/api/service/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(command) }),
+        queue, jobId
+      ) : (await queue(), { state: 'pending' as const });
+      if (outcome.state === 'rejected') {
+        pendingJobCommand.current = null;
+        setMessage(outcome.error || 'The job was not saved. Review the form and retry.');
+        return;
       }
-      setMessage('Service job saved.'); resetCreateForm(form);
+      const saved = outcome.state === 'saved' ? outcome.job : optimistic;
+      setJobs(current => [saved, ...current.filter(row => row.id !== saved.id)]);
+      setEvents(current => [createdEvent, ...current.filter(row => row.id !== eventId)]);
+      if (outcome.state === 'pending') window.dispatchEvent(new Event('bw-outbox-pending'));
+      setMessage(outcome.state === 'saved' ? 'Service job saved.' : 'Job saved on this device. It will sync with the same reference, so do not submit it again.');
+      pendingJobCommand.current = null;
+      resetCreateForm(form);
     } catch {
-      setMessage('The job could not be saved locally. Keep this page open and retry when storage is available.');
-    } finally { setBusy(false); }
+      setMessage('Could not confirm or queue this job. Keep this page open and retry without changing the fields.');
+    } finally { finishJobWrite(); }
   }
 
   async function saveUpdate(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true); setMessage('');
+    if (busy || jobWriteInFlight.current) return;
+    jobWriteInFlight.current = true; setBusy(true); setMessage('');
     const form = event.currentTarget;
     const data = new FormData(form);
-    const eventId = crypto.randomUUID();
+    const proposedEventId = crypto.randomUUID();
     const status = String(data.get('status') || job.status) as ServiceJobStatus;
     const scheduledAt = colomboIso(String(data.get('scheduledAt') || ''));
     const completedChecklistIds = data.getAll('completedChecklistIds').map(String);
     if (status === 'completed' && job.checklist.some(item => !completedChecklistIds.includes(item.id))) {
       setMessage('Complete every Visit checklist item before closing this job.');
-      setBusy(false);
+      finishJobWrite();
       return;
     }
     const note = String(data.get('note') || '').trim();
     const acknowledgement = String(data.get('customerAcknowledgementName') || '').trim();
     const patch: Record<string, unknown> = {
-      action: 'update', jobId: job.id, eventId, divisionId: 'aquarium-service', expectedRevision: job.revision,
+      action: 'update', jobId: job.id, eventId: proposedEventId, divisionId: 'aquarium-service', expectedRevision: job.revision,
       status, scheduledAt, completedChecklistIds,
       ...(canAssign && data.has('assignedTechnicianId') && (String(data.get('assignedTechnicianId') || '') || null) !== (job.assignedTechnicianId || null)
         ? { assignedTechnicianId: String(data.get('assignedTechnicianId') || '') || null } : {}),
@@ -229,8 +239,9 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
       occurredAt: new Date().toISOString(), originMode: online ? 'online' : 'offline'
     };
     const parsed = serviceJobUpdateSchema.safeParse(patch);
-    if (!parsed.success) { setMessage('Check the status change, cancellation reason, and completed checklist.'); setBusy(false); return; }
-    const command = parsed.data;
+    if (!parsed.success) { setMessage('Check the status change, cancellation reason, and completed checklist.'); finishJobWrite(); return; }
+    const command = retainCommand(JSON.stringify(['update', job.id, job.revision, Array.from(data.entries())]), parsed.data);
+    const eventId = command.eventId;
     const technician = technicians.find(row => row.id === command.assignedTechnicianId);
     const checklist = job.checklist.map(item => ({ ...item, completed: command.completedChecklistIds?.includes(item.id) || false }));
     const now = new Date().toISOString();
@@ -244,34 +255,30 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     const summary = command.status && command.status !== job.status ? `Status changed: ${titles[job.status]} → ${titles[command.status]}` : command.note ? 'Technician note added' : 'Service job updated';
     const eventRow = optimisticEvent(eventId, job.id, 'updated', nextJob.status, summary, command.note);
     const queue = async () => commitOfflineOperation({
-      operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: 'service.job', divisionId: 'aquarium-service', payload: { recordId: job.id, record: command } },
+      operation: { operationId: eventId, createdByUserId: userId, schemaVersion: 1, kind: 'service.job', divisionId: 'aquarium-service', payload: { recordId: job.id, record: command } },
       projections: [
         { collection: 'service_jobs', id: job.id, divisionId: 'aquarium-service', data: nextJob as unknown as Record<string, unknown>, serverRevision: job.revision, updatedAt: Date.now() },
         ...(role === 'service_technician' ? [] : [{ collection: 'service_job_events', id: eventId, divisionId: 'aquarium-service', data: eventRow as unknown as Record<string, unknown>, serverRevision: 0, updatedAt: Date.now() }])
       ]
     });
     try {
-      if (online) {
-        try {
-          const response = await fetch(`/api/service/jobs/${job.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(command) });
-          const body = await response.json().catch(() => ({})) as { job?: ServiceJobRow; error?: string };
-          if (!response.ok || !body.job) { setMessage(body.error || 'The job update was not saved. Reload and review the latest job.'); setBusy(false); return; }
-          setJobs(current => current.map(row => row.id === job.id ? body.job! : row));
-          setEvents(current => [eventRow, ...current]);
-        } catch {
-          await queue(); setJobs(current => current.map(row => row.id === job.id ? nextJob : row)); setEvents(current => [eventRow, ...current]);
-          window.dispatchEvent(new Event('bw-outbox-pending'));
-          setMessage('Connection was interrupted. The change is saved on this device and will sync when online.'); setBusy(false); return;
-        }
-      } else {
-        await queue(); setJobs(current => current.map(row => row.id === job.id ? nextJob : row)); setEvents(current => [eventRow, ...current]);
-        window.dispatchEvent(new Event('bw-outbox-pending'));
-        setMessage('Change saved on this device. It will sync when online.'); setBusy(false); return;
+      const outcome = online ? await saveServiceJobWithRecovery<ServiceJobRow>(
+        () => fetch(`/api/service/jobs/${job.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(command) }), queue, job.id
+      ) : (await queue(), { state: 'pending' as const });
+      if (outcome.state === 'rejected') {
+        pendingJobCommand.current = null;
+        setMessage(outcome.error || 'The job update was not saved. Reload and review the latest job.');
+        return;
       }
-      setMessage(status === 'completed' ? 'Service job closed.' : 'Service job updated.');
+      const saved = outcome.state === 'saved' ? outcome.job : nextJob;
+      setJobs(current => current.map(row => row.id === job.id ? saved : row));
+      setEvents(current => [eventRow, ...current.filter(row => row.id !== eventId)]);
+      if (outcome.state === 'pending') window.dispatchEvent(new Event('bw-outbox-pending'));
+      setMessage(outcome.state === 'pending' ? 'Change saved on this device. It will sync with the same reference, so do not submit it again.' : status === 'completed' ? 'Service job closed.' : 'Service job updated.');
+      pendingJobCommand.current = null;
     } catch {
-      setMessage('The update could not be saved locally. Keep this page open and retry when storage is available.');
-    } finally { setBusy(false); }
+      setMessage('Could not confirm or queue this change. Keep this page open and retry without changing the fields.');
+    } finally { finishJobWrite(); }
   }
 
   async function saveMaterial(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {

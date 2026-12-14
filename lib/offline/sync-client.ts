@@ -84,8 +84,11 @@ async function syncBatch(userId: string) {
     for (const item of result.results) {
       const operation = expected.get(item.operationId);
       if (!operation || known.has(item.operationId)) continue;
-      if (item.status === 'retry' || (item.status === 'acked' && operation.kind === 'sale.create' && !item.sale?.invoiceNumber)) {
-        retries.set(item.operationId, item.error || 'Waiting for the server to confirm this sale.');
+      if (item.status === 'retry' || (item.status === 'acked' && (
+        (operation.kind === 'sale.create' && !item.sale?.invoiceNumber) ||
+        (operation.kind === 'business.settings' && (!Number.isSafeInteger(item.settings?.revision) || item.settings!.revision < 1))
+      ))) {
+        retries.set(item.operationId, item.error || (operation.kind === 'business.settings' ? 'Waiting for the server to confirm Settings.' : 'Waiting for the server to confirm this sale.'));
         continue;
       }
       known.add(item.operationId);

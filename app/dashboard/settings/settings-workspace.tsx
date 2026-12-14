@@ -1,11 +1,13 @@
 'use client';
 
 import styles from './settings-responsive.module.css';
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Image from 'next/image';
 import { ImagePlus, Printer, Save, Settings2, Trash2 } from 'lucide-react';
 import { businessSettingsSchema, defaultBusinessSettings, type BusinessSettings } from '@/lib/settings/business-settings';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
+import { readSettingsSynchronization, type SettingsSynchronization } from '@/lib/offline/settings-synchronization';
+import { useRouter } from 'next/navigation';
 import { BillDocument } from '../sales/[saleId]/bill-document';
 import { billPaperLayout, billPrintPageCss, resolveBillFormat, resolvePrintAlignment } from '../sales/[saleId]/bill-format';
 
@@ -64,11 +66,46 @@ function printTestBill(sample: HTMLElement | null, settings: BusinessSettings) {
 
 export function BusinessSettingsWorkspace({ userId, businessName: initialBusinessName, revision: initialRevision, settings: initialSettings }: Props) {
   const [businessName, setBusinessName] = useState(initialBusinessName);
+  const router = useRouter();
+  const [error, setError] = useState('');
   const [revision, setRevision] = useState(initialRevision);
+  const [syncStatus, setSyncStatus] = useState<SettingsSynchronization>({ state: 'idle' });
+  const [syncChecked, setSyncChecked] = useState(false);
+  const trackedOperation = useRef<string | undefined>(undefined);
+  const writing = useRef(false);
+  const handledRevision = useRef(initialRevision);
+  useEffect(() => {
+    let active = true;
+    let read = 0;
+    const refresh = async () => {
+      const current = ++read;
+      try {
+        const status = await readSettingsSynchronization(userId, trackedOperation.current);
+        if (!active || current !== read) return;
+        setSyncStatus(status);
+        if (status.state === 'acknowledged' && status.revision !== undefined) {
+          const acknowledgedRevision = status.revision;
+          if (acknowledgedRevision > handledRevision.current) {
+            handledRevision.current = acknowledgedRevision;
+            setRevision(previous => Math.max(previous, acknowledgedRevision));
+            router.refresh();
+          }
+        }
+      } catch {
+        if (active && current === read) {
+          setError('This browser could not verify Settings synchronization. Changes may not have reached the server.');
+          setSyncStatus({ state: 'idle' });
+        }
+      } finally {
+        if (active && current === read) setSyncChecked(true);
+      }
+    };
+    const timer = window.setTimeout(() => void refresh(), 0);
+    window.addEventListener('bw-local-data-updated', refresh);
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('bw-local-data-updated', refresh); };
+  }, [userId, router]);
   const [settings, setSettings] = useState<BusinessSettings>({ ...defaultBusinessSettings, ...initialSettings });
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const update = <K extends keyof BusinessSettings>(key: K, value: BusinessSettings[K]) => setSettings(current => ({ ...current, [key]: value }));
 
   const sample = useRef<HTMLDivElement>(null);
@@ -77,27 +114,30 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true); setError(''); setNotice('');
+    if (writing.current || !syncChecked || syncStatus.state === 'pending') return;
+    setBusy(true); setError('');
     const parsed = businessSettingsSchema.safeParse(settings);
     if (!parsed.success || businessName.trim().length < 2 || businessName.trim().length > 120) {
       setError(parsed.success ? 'Enter a business name between 2 and 120 characters.' : parsed.error.issues[0]?.message || 'Check the settings and try again.');
       setBusy(false); return;
     }
+    writing.current = true;
     try {
+      const operationId = crypto.randomUUID();
       const nextRevision = revision + 1;
       const cleanName = businessName.trim();
       const configData = { id: 'main', name: cleanName, settings: parsed.data, revision: nextRevision, updatedAt: Date.now() };
       await commitOfflineOperation({
-        operation: { operationId: crypto.randomUUID(), createdByUserId: userId, schemaVersion: 1, kind: 'business.settings', divisionId: 'system', payload: { recordId: 'main', baseRevision: revision, businessName: cleanName, settings: parsed.data } },
+        operation: { operationId, createdByUserId: userId, schemaVersion: 1, kind: 'business.settings', divisionId: 'system', payload: { recordId: 'main', baseRevision: revision, businessName: cleanName, settings: parsed.data } },
         projections: [{ collection: 'business_config', id: 'main', divisionId: 'system', serverRevision: 0, updatedAt: Date.now(), data: configData }]
       });
-      setRevision(nextRevision);
-      setNotice(navigator.onLine ? 'Saved. Synchronization is in progress.' : 'Saved on this device. It will sync when the connection returns.');
+      trackedOperation.current = operationId;
+      setSyncStatus({ state: 'pending' });
       window.dispatchEvent(new CustomEvent('bw-outbox-pending'));
       window.dispatchEvent(new CustomEvent('bw-local-data-updated'));
       window.dispatchEvent(new CustomEvent('bw-business-settings-updated', { detail: configData }));
     } catch { setError('Settings could not be saved to this device. Check available storage and try again.'); }
-    finally { setBusy(false); }
+    finally { writing.current = false; setBusy(false); }
   }
 
   return <div className={`settings-workspace ${styles.workspace}`}>
@@ -160,8 +200,11 @@ export function BusinessSettingsWorkspace({ userId, businessName: initialBusines
             subtotal="0" invoiceDiscount="0" total="0" paidAtIssue="0" outstanding="0" payments={[]} returns={[]} notes=""/></div>
         </div>
       </section>
-      {(notice || error) && <p className={error ? 'form-error settings-notice' : 'sync-notice settings-notice'} role={error ? 'alert' : 'status'}>{error || notice}</p>}
-      <div className="settings-save-bar"><p>Changes are saved locally first and sync automatically when connected.</p><button type="submit" className="primary-link settings-save" disabled={busy}><Save size={15}/>{busy ? 'Saving…' : 'Save business settings'}</button></div>
+      {syncStatus.state === 'pending' && <p className="sync-notice settings-notice" role="status">Saved on this device only. Waiting for the server to confirm.</p>}
+      {syncStatus.state === 'acknowledged' && <p className="sync-notice settings-notice" role="status">Settings confirmed by the server.</p>}
+      {(syncStatus.state === 'conflict' || syncStatus.state === 'rejected') && <p className="form-error settings-notice" role="alert">Settings were not synchronized. {syncStatus.reason || 'Reload to review the latest server settings before trying again.'}</p>}
+      {error && <p className="form-error settings-notice" role="alert">{error}</p>}
+      <div className="settings-save-bar"><p>Changes are saved locally first and sync automatically when connected.</p><button type="submit" className="primary-link settings-save" disabled={busy || !syncChecked || syncStatus.state === 'pending'}><Save size={15}/>{busy ? 'Saving…' : 'Save business settings'}</button></div>
     </form>
   </div>;
 }

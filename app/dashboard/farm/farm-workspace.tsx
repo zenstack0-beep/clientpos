@@ -1,5 +1,7 @@
 'use client';
 
+import { applyFarmMortality } from '@/modules/farm/batch-display';
+
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CachedRecordPagination } from '@/app/dashboard/cached-record-pagination';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -120,7 +122,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           const mortality = record as { batchId: string; quantity: string };
           const batch = batchForMortality;
           if (!batch || Number(batch.remainingQuantity) < Number(mortality.quantity)) throw new Error('The locally loaded batch does not have enough fish for this mortality record.');
-          const updated = { ...batch, remainingQuantity: String(Number(batch.remainingQuantity) - Number(mortality.quantity)), status: Number(batch.remainingQuantity) === Number(mortality.quantity) ? 'depleted' : 'active' };
+          const updated = applyFarmMortality(batch, mortality.quantity);
           const relatedTank = batch.tankId ? tanks.find(tank => tank.id === batch.tankId) : undefined;
           const updatedTank = relatedTank ? { ...relatedTank, currentFishCount: Math.max(0, relatedTank.currentFishCount - Number(mortality.quantity)) } : undefined;
           const projections = [{ collection: 'fish_batches', id: updated.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: updated }, { collection: 'farm_events', id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: record }, ...(updatedTank ? [{ collection: 'farm_tanks', id: updatedTank.id, divisionId: 'fish-farm', serverRevision: 0, updatedAt, data: updatedTank }] : [])];
@@ -150,8 +152,8 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
         } else {
           const mortality = record as { batchId: string; quantity: string };
           const batch = batchForMortality;
-          setBatches(rows => rows.map(row => row.id === mortality.batchId ? { ...row, remainingQuantity: String(Number(row.remainingQuantity) - Number(mortality.quantity)) } : row));
-          setBatchOptions(rows => rows.map(row => row.id === mortality.batchId ? { ...row, remainingQuantity: String(Number(row.remainingQuantity) - Number(mortality.quantity)) } : row));
+          setBatches(rows => rows.map(row => row.id === mortality.batchId ? applyFarmMortality(row, mortality.quantity) : row));
+          setBatchOptions(rows => rows.map(row => row.id === mortality.batchId ? applyFarmMortality(row, mortality.quantity) : row));
           if (batch?.tankId) setTanks(rows => rows.map(tank => tank.id === batch.tankId ? { ...tank, currentFishCount: Math.max(0, tank.currentFishCount - Number(mortality.quantity)) } : tank));
         }
         setEvents(rows => [{ id, type: activity === 'farm.production' ? 'production' : 'mortality', batchId: activity === 'farm.production' ? id : (record as { batchId: string }).batchId, ...(typeof (record as { tankId?: string }).tankId === 'string' ? { tankId: (record as { tankId: string }).tankId } : {}), quantity: String((record as { quantity: string }).quantity), reason: (record as { reason?: string }).reason, notes: String((record as { notes: string }).notes), occurredAt: now }, ...rows]);
