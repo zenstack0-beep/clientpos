@@ -4,6 +4,7 @@ import { requireUser } from '@/lib/auth/current-user';
 import type { PageQuery } from '@/lib/pagination';
 import { businessDateToday } from '@/lib/timezone';
 import { expenseCategories, expenseCategory, expenseDivisionSchema, expenseDivisions, expenseFiltersSchema } from '@/lib/validation/operating-expenses';
+import { readDrawerExpenses } from '@/modules/expenses/drawer-expenses';
 import { readLinkedExpenseSources } from '@/modules/expenses/linked-sources';
 import { canReadOperatingExpenses, canRecordOperatingExpenses, readManualExpenses } from '@/modules/expenses/operating-expenses';
 import { ListPagination } from '../list-pagination';
@@ -23,10 +24,13 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const parsed = expenseFiltersSchema.safeParse({ division: params.division, from: params.from, to: params.to, category: params.category });
   const division = expenseDivisionSchema.safeParse(params.division).data ?? 'aquarium-shop';
   const divisionName = expenseDivisions.find(item => item.id === division)?.label;
-  const [manual, sources] = parsed.success ? await Promise.all([
+  const [manual, sources, drawer] = parsed.success ? await Promise.all([
     readManualExpenses(database, user.role, parsed.data, params.page),
-    readLinkedExpenseSources(database, division, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, user.role).catch(() => null)
-  ]) : [null, []] as const;
+    readLinkedExpenseSources(database, division, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, user.role).catch(() => null),
+    readDrawerExpenses(database, user.role, division, {
+      from: parsed.data.from || undefined, to: parsed.data.to || undefined
+    }, params.drawerPage).catch(() => null)
+  ]) : [null, [], null] as const;
   const field = (name: string) => typeof params[name] === 'string' ? params[name] : '';
   function divisionLink(target: string) {
     const query = new URLSearchParams({ division: target });
@@ -74,6 +78,24 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       </article>)}</div>
     </section>}
 
+    {parsed.success && <section className="form-panel" id="drawer-expense-history">
+      <h2>Cash drawer expenses</h2>
+      <p className={styles.muted}>Read-only expenses already posted from cash drawers for this division and date range. Do not enter them again in the manual expense form. The manual category filter does not apply here.</p>
+      {drawer ? <>
+        <div className="bw-overview-kpis" aria-label="Drawer expense totals">
+          <div className="bw-overview-kpi"><span>Drawer expenses in view</span><b>{drawer.paging.total.toLocaleString('en-LK')}</b></div>
+          <div className="bw-overview-kpi"><span>Drawer expenses total</span><b>LKR {drawer.amount}</b></div>
+        </div>
+        {drawer.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
+          <thead><tr><th scope="col">Date</th><th scope="col">Cash register</th><th scope="col">Amount</th><th scope="col">Reason</th><th scope="col">Recorded by</th></tr></thead>
+          <tbody>{drawer.rows.map(row => <tr key={row.id}>
+            <td>{row.date}</td><td>{row.register || '—'}</td><td>LKR {row.amount}</td><td>{row.note || '—'}</td><td>{row.recordedBy || '—'}</td>
+          </tr>)}</tbody>
+        </table></div> : <p className={styles.muted}>No cash drawer expenses match these dates.</p>}
+        <ListPagination pathname={href} params={{ ...parsed.data, page: params.page }} paging={drawer.paging} pageKey="drawerPage" anchor="drawer-expense-history" label="Drawer expenses"/>
+      </> : <p role="status">Drawer expenses are temporarily unavailable.</p>}
+    </section>}
+
     {canRecordOperatingExpenses(user.role) && <ExpenseForm key={division} division={division} today={businessDateToday()}/>}
 
     {manual && parsed.success && <section className="form-panel" id="manual-expense-history">
@@ -93,7 +115,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           </tr>;
         })}</tbody>
       </table></div> : <p className={styles.muted}>No manual expenses match these filters.</p>}
-      <ListPagination pathname={href} params={parsed.data} paging={manual.paging} anchor="manual-expense-history" label="Manual expenses"/>
+      <ListPagination pathname={href} params={{ ...parsed.data, drawerPage: params.drawerPage }} paging={manual.paging} anchor="manual-expense-history" label="Manual expenses"/>
     </section>}
   </section></div>;
 }
