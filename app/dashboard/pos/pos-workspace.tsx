@@ -414,12 +414,15 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       }
       const result = await response.json().catch(() => null) as { sale?: { saleId: string; invoiceNumber: string; totalAmount: string; dueAmount: string; changeAmount?: string }; error?: string } | null;
       if (!response.ok) {
-        if (response.status >= 500) { await saveOffline(sale); return; }
+        if (response.status === 408 || response.status >= 500) { await saveOffline(sale); return; }
         if (response.status === 409 && cashSession) window.dispatchEvent(new Event(COUNTER_BROWSER_CHECK));
         throw new Error(result?.error || 'Sale could not be completed.');
       }
       if (result?.sale?.saleId !== saleId || !result.sale.invoiceNumber) {
-        throw new Error('Could not confirm the sale. Retry without changing the bill or check Sales & Returns before billing again.');
+        // The server may have committed this sale before the response was lost or
+        // replaced. Recover using the same sale ID, never a second checkout.
+        await saveOffline(sale);
+        return;
       }
       saleAttempt.current = null;
       offerSavedReceipt(saleId);
