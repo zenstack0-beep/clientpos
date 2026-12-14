@@ -20,6 +20,9 @@ describe('POS sale revision draft', () => {
     expect(revisionUnavailable(original, false, true)).toMatch(/payment/);
     expect(revisionUnavailable({ ...original, status: 'void' }, false, false)).toMatch(/reversed/);
     expect(revisionUnavailable({ ...original, divisionId: 'aquarium-service' }, false, false)).toMatch(/Shop/);
-    expect(revisionUnavailable({ ...original, payments: [{ method: 'card', status: 'unverified', amount: '10.00' }] }, false, false)).toMatch(/recorded cash only/);
+    expect(revisionUnavailable({ ...original, payments: [{ method: 'card', status: 'unverified', amount: '10.00' }] }, false, false)).toMatch(/external reconciliation/);
+    const advance = { ...original, payments: [{ method: 'customer_advance', status: 'allocated', amount: '10.00' }] };
+    expect(revisionUnavailable(advance, false, false)).toBe('');
+    expect(adjustmentSeed(advance)).toMatchObject({ hadCash: false, payments: [{ method: 'customer_advance', amount: '10.00' }] });
   });
 });

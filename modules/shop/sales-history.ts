@@ -2,7 +2,7 @@ import { type Db, type Document } from 'mongodb';
 import Decimal from 'decimal.js';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal } from '@/lib/financial/decimal';
-import { overviewPresetRange, parseOverviewRange } from '@/modules/dashboard/date-range';
+import { parseOverviewRange } from '@/modules/dashboard/date-range';
 import { overviewDivisionScope } from '@/modules/dashboard/overview';
 
 export type SalesHistoryParams = { q?: string; from?: string; to?: string; divisionId?: string; locationId?: string; productId?: string; page?: string };
@@ -22,9 +22,8 @@ export function salesHistorySelection(user: HistoryUser, divisionId: SalesHistor
   const q = text(raw.q), from = text(raw.from, 10), to = text(raw.to, 10);
   const locationId = user.role === 'owner' || user.role === 'manager' ? text(raw.locationId) : '';
   const productId = /^[a-zA-Z0-9_-]{1,100}$/.test(text(raw.productId)) ? text(raw.productId) : '';
-  // Keep explicit stock/product drill-downs historical; the ordinary list starts with this month.
-  const defaults = divisionId === 'aquarium-shop' && !productId && !locationId && !from && !to ? overviewPresetRange('this-month') : null;
-  const range = from || to ? parseOverviewRange(from || null, to || null) : defaults ? parseOverviewRange(defaults.from, defaults.to) : null;
+  // Date ranges are opt-in: a search or unfiltered list must also find older POS bills.
+  const range = from || to ? parseOverviewRange(from || null, to || null) : null;
   const invalidRange = Boolean((from || to) && !range);
   const filter: Record<string, unknown> = { divisionId: { $in: [divisionId] } };
   if (!canReadAll) filter.createdByUserId = user.id;
@@ -33,7 +32,7 @@ export function salesHistorySelection(user: HistoryUser, divisionId: SalesHistor
   if (locationId) filter.locationId = locationId;
   if (productId) filter['items.productId'] = productId;
   if (q) filter.$or = ['invoiceNumber', 'customerName', 'items.name', 'items.sku', 'items.imei'].map(field => ({ [field]: { $regex: escapeRegex(q), $options: 'i' } }));
-  const params = { q: q || undefined, from: from || defaults?.from, to: to || defaults?.to, locationId: locationId || undefined, productId: productId || undefined, page: raw.page };
+  const params = { q: q || undefined, from: from || undefined, to: to || undefined, locationId: locationId || undefined, productId: productId || undefined, page: raw.page };
   return { filter, params, invalidRange };
 }
 

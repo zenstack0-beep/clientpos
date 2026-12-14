@@ -3,6 +3,7 @@ import { Decimal128, MongoClient, type Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST as postSale } from '@/app/api/sales/route';
 import { POST as postReturn } from '@/app/api/sales/[saleId]/returns/route';
+import { POST as postAdjust } from '@/app/api/sales/[saleId]/adjust/route';
 import { POST as postVoid } from '@/app/api/sales/[saleId]/void/route';
 import { POST as postReceipt } from '@/app/api/payments/customer/route';
 import { readCustomerStatement } from '@/modules/accounting/statement-reader';
@@ -41,7 +42,9 @@ describe('invoice reversal validation', () => {
 });
 
 describe.skipIf(process.env.BW_REVERSAL_LOCAL_QA !== '1')('Shop invoice reversal on isolated MongoDB', () => {
-  const client = new MongoClient('mongodb://127.0.0.1:29484/?replicaSet=bwvoidqa', { serverSelectionTimeoutMS: 2000 });
+  const port = Number(process.env.BW_REVERSAL_LOCAL_MONGO_PORT || 29484);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Expected a local replica port.');
+  const client = new MongoClient(`mongodb://127.0.0.1:${port}/?directConnection=true`, { serverSelectionTimeoutMS: 2000 });
   let db: Db;
   const stock = () => db.collection('stock_balances').findOne({ productId, locationId: shop });
   const sale = (id: string) => db.collection('sales').findOne({ id });
@@ -193,6 +196,80 @@ describe.skipIf(process.env.BW_REVERSAL_LOCAL_QA !== '1')('Shop invoice reversal
       expect(String((await balance(raceCustomer))?.balance)).toBe('900.00');
       expect((await sale(saleWithReceiptRace))?.reversal).toBeUndefined();
     }
+  }, 30_000);
+
+
+  it('refunds a cashier’s closed-drawer cash bill through the manager’s current authorized drawer only', async () => {
+    await db.collection('stock_balances').updateOne({ productId, locationId: shop }, { $set: { onHand: d('10'), stockValue: d('7000'), weightedAverageCost: d('700') } });
+    const oldDrawer = randomUUID(), cashier = { id: randomUUID(), role: 'cashier' }, cashierDevice = randomUUID();
+    await db.collection<{ _id: string; userId: string; active: boolean }>('sync_devices').insertOne({ _id: cashierDevice, userId: cashier.id, active: true });
+    await db.collection('cash_sessions').insertOne({ id: oldDrawer, cashierUserId: cashier.id, deviceId: cashierDevice, divisionId: shop, locationId: shop, status: 'open', openingCash: d('0'), cashSales: d('0'), cashRefunds: d('0') });
+    const draft = draftSale({ cashSessionId: oldDrawer, payments: [{ method: 'cash', amount: '1200.00' }] });
+    const transaction = client.startSession();
+    try {
+      await transaction.withTransaction(() => createSaleInTransaction(db, transaction, { ...cashier, deviceId: cashierDevice }, saleSchema.parse(draft)));
+    } finally { await transaction.endSession(); }
+    await db.collection('cash_sessions').updateOne({ id: oldDrawer }, { $set: { status: 'closed', closedAt: new Date() } });
+    const unchanged = await db.collection('cash_sessions').findOne({ id: oldDrawer });
+    const args = { reversalId: randomUUID(), reason: 'Refund paid from manager till', cashSessionId: drawerId };
+    expect((await callVoid(draft.saleId, args, true)).status).toBe(409);
+    expect(await db.collection('cash_sessions').findOne({ id: oldDrawer })).toEqual(unchanged);
+    await db.collection('cash_sessions').updateOne({ id: drawerId }, { $inc: { openingCash: d('1500') } });
+    const beforeRefund = Number(String((await drawer())?.cashRefunds));
+    expect((await callVoid(draft.saleId, args, true)).status).toBe(201);
+    expect((await callVoid(draft.saleId, args, true)).status).toBe(200);
+    expect(Number(String((await drawer())?.cashRefunds))).toBe(beforeRefund + 1200);
+    expect(await db.collection('cash_sessions').findOne({ id: oldDrawer })).toEqual(unchanged);
+    expect(await db.collection('sale_reversals').findOne({ saleId: draft.saleId })).toMatchObject({ originalCashSessionId: oldDrawer, cashSessionId: drawerId });
+  }, 30_000);
+
+  it('restores internal advance and receivable exactly once with a matching journal and statement', async () => {
+    const customerId = await makeCustomer();
+    const funded = await postReceipt(request('/api/payments/customer', { paymentId: randomUUID(), customerId, divisionId: shop, amount: '900', method: 'bank_transfer' }));
+    expect(funded.status).toBe(201);
+    const original = await create(draftSale({ customerId, payments: [{ method: 'customer_advance', amount: '500' }] }));
+    expect(Number(String((await balance(customerId))?.advance))).toBe(400);
+    expect(Number(String((await balance(customerId))?.balance))).toBe(700);
+    expect((await readCustomerStatement(db, customerId)).statement.closingBalance).toBe('300.00');
+    const payload = { reversalId: randomUUID(), reason: 'Restore advance after cancellation' };
+    expect((await callVoid(original, payload)).status).toBe(201);
+    expect((await callVoid(original, payload)).status).toBe(200);
+    expect(Number(String((await balance(customerId))?.advance))).toBe(900);
+    expect(Number(String((await balance(customerId))?.balance))).toBe(0);
+    const statement = await readCustomerStatement(db, customerId);
+    expect(statement.statement.closingBalance).toBe('-900.00');
+    const inverse = await db.collection('journal_entries').findOne({ transactionId: payload.reversalId });
+    expect(inverse?.lines.some((line: { accountId: string; credit: Decimal128 }) => line.accountId === 'account-2100' && Number(String(line.credit)) === 500)).toBe(true);
+  }, 30_000);
+
+  it('does not double count earlier customer-credit returns or create a phantom advance', async () => {
+    const customerId = await makeCustomer();
+    const bill = await create(draftSale({ customerId, items: [{ productId, quantity: '3' }] }));
+    for (const qty of ['2', '1']) {
+      const returned = await postReturn(request('/api/sales/' + bill + '/returns', { returnId: randomUUID(), saleId: bill, divisionId: shop, lines: [{ lineIndex: 0, quantity: qty, restock: true }], refundMethod: 'customer_credit', reason: 'Customer returned item' }), { params: Promise.resolve({ saleId: bill }) });
+      expect(returned.status, JSON.stringify(await returned.clone().json())).toBe(201);
+    }
+    expect(Number(String((await balance(customerId))?.balance))).toBe(0);
+    expect(Number(String((await balance(customerId))?.advance))).toBe(0);
+    expect(await db.collection('payment_allocations').countDocuments({ saleId: bill, sourceType: 'sale-return-credit' })).toBe(2);
+  }, 30_000);
+
+  it('restores the advance before applying it to a replacement bill atomically', async () => {
+    const customerId = await makeCustomer();
+    const funded = await postReceipt(request('/api/payments/customer', { paymentId: randomUUID(), customerId, divisionId: shop, amount: '1200', method: 'bank_transfer' }));
+    expect(funded.status).toBe(201);
+    const payments = [{ method: 'customer_advance', amount: '1200.00' }];
+    const original = await create(draftSale({ customerId, payments }));
+    const adjustment = { reversalId: randomUUID(), reason: 'Correct internal advance invoice', expectedTotal: '1200.00', sale: draftSale({ customerId, payments, originMode: 'online' }) };
+    expect(Number(String((await balance(customerId))?.advance))).toBe(0);
+    const wrong = await postAdjust(request('/api/sales/' + original + '/adjust', { ...adjustment, expectedTotal: '1201.00' }), { params: Promise.resolve({ saleId: original }) });
+    expect(wrong.status).toBe(409);
+    expect((await sale(original))?.reversal).toBeUndefined();
+    const valid = await postAdjust(request('/api/sales/' + original + '/adjust', adjustment), { params: Promise.resolve({ saleId: original }) });
+    expect(valid.status, JSON.stringify(await valid.clone().json())).toBe(201);
+    expect(Number(String((await balance(customerId))?.advance))).toBe(0);
+    expect((await sale(original))?.reversal).toMatchObject({ replacementSaleId: adjustment.sale.saleId });
+    expect((await readCustomerStatement(db, customerId)).statement.closingBalance).toBe('0.00');
   }, 30_000);
 
   it('rolls back the reversal if a replacement cannot post, and commits both together on success', async () => {

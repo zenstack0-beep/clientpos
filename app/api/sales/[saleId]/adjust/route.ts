@@ -27,8 +27,8 @@ const errors: Record<string, string> = {
   WHOLESALE_PRICE_UNAVAILABLE: 'A product does not have a wholesale price.',
   PRODUCT_UNAVAILABLE: 'One of the replacement products is no longer active.',
   CASH_SESSION_REQUIRED: 'Open the Shop cash drawer before recording cash.',
-  CASH_SESSION_UNAVAILABLE: 'The original cash drawer must still be open in this browser.',
-  CASH_SESSION_DEVICE_MISMATCH: 'Use the registered browser for the original cash drawer.'
+  CASH_SESSION_UNAVAILABLE: 'An authorized Shop cash drawer must be open on this browser.',
+  CASH_SESSION_DEVICE_MISMATCH: 'Use the registered browser for the selected cash drawer.'
 };
 
 export async function POST(request: Request, { params }: { params: Promise<{ saleId: string }> }) {

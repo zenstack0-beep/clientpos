@@ -8,6 +8,7 @@ import { historyProjection, historySort, hydrateSalesHistory, salesHistorySelect
 import { pagination } from '@/lib/pagination';
 import { ListPagination } from '../list-pagination';
 import styles from './sales-history.module.css';
+import { PendingShopInvoices } from './pending-shop-invoices';
 
 export type { SalesHistoryParams };
 
@@ -46,7 +47,8 @@ export async function ScopedSalesHistory({ searchParams, divisionId }: { searchP
       <Link href={listPath} className="outline-button">Clear</Link>
     </form>
     {invalidRange && <p className="form-error" role="alert">Enter both dates, in order, within a 366-day range.</p>}
-    <p className={styles.summary}>{paging.total} {paging.total === 1 ? 'invoice' : 'invoices'} · Total LKR {decimal(amounts?.total.toString() || '0').toFixed(2)}{params.productId ? ' · Selected product' : ''}</p>
+    {!service && <PendingShopInvoices userId={user.id}/>}
+    <p className={styles.summary}>{paging.total} {paging.total === 1 ? 'invoice' : 'invoices'} · Total LKR {decimal(amounts?.total.toString() || '0').toFixed(2)}{params.productId ? ' · Selected product' : ''}{!params.from && !params.to ? ' · All dates' : ''}</p>
     <div className={`table-wrap ${recordTable.adaptive}`}><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Invoice</th><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Customer</th><th role="columnheader" scope="col">Cashier</th><th role="columnheader" scope="col" className={styles.num}>Total</th><th role="columnheader" scope="col" className={styles.num}>Paid</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Action</th></tr></thead>
       <tbody role="rowgroup">{rows.map(row => {
         const url = '/dashboard/sales/' + encodeURIComponent(row.id) + '?' + new URLSearchParams({ returnTo }).toString();

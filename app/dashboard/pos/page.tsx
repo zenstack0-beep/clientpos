@@ -5,6 +5,7 @@ import { adjustmentSeed, revisionUnavailable, type SaleRevisionSnapshot } from '
 import { requireUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
+import { canReverseShopSale } from '@/modules/shop/sale-reversal';
 import { PosWorkspace } from './pos-workspace';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ export default async function PosPage({ searchParams }: { searchParams?: Promise
   const query = await searchParams;
   const requestedAdjustment = query?.adjust;
   const adjustmentId = z.uuid().safeParse(requestedAdjustment);
-  const original = requestedAdjustment && adjustmentId.success && hasPermission(user.role, 'sales.refund')
+  const original = requestedAdjustment && adjustmentId.success && canReverseShopSale(user.role)
     ? await database.collection<SaleRevisionSnapshot>('sales').findOne({ id: adjustmentId.data, divisionId: 'aquarium-shop' })
     : null;
   const adjustmentBlock = (message: string) => <section className="offline-page"><h1>Adjust bill unavailable</h1><p>{message}</p><Link href="/dashboard/sales">Back to Sales &amp; Returns</Link></section>;
@@ -39,7 +40,7 @@ export default async function PosPage({ searchParams }: { searchParams?: Promise
     database.collection<{ id: string; registerName: string; status: string }>('cash_sessions').findOne({ cashierUserId: user.id, divisionId: 'aquarium-shop', locationId: 'aquarium-shop', status: 'open' }, { projection: { _id: 0, id: 1, registerName: 1, status: 1 } }),
     canDiscount ? database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { settings: 1 } }) : null
   ]);
-  if (original?.payments.length && (!cashSession || cashSession.id !== original.cashSessionId)) return adjustmentBlock('The original Shop cash drawer must still be open under your account.');
+  if (original?.payments.some(row => row.method === 'cash') && !cashSession) return adjustmentBlock('Open your Shop cash drawer on the registered browser to record the actual cash refund.');
   if (original) {
     const missingIds = original.items.map(item => item.productId).filter(id => !products.some(product => product.id === id));
     if (missingIds.length) {
@@ -69,6 +70,10 @@ export default async function PosPage({ searchParams }: { searchParams?: Promise
       trackStock: Boolean(product.trackStock), available: Decimal.max(0, onHand.minus(reserved).minus(allocated)).toFixed(3)
     };
   });
+  if (original?.customerId) {
+    const restored = original.payments.filter(row => row.method === 'customer_advance').reduce((sum, row) => sum.plus(String(row.amount)), new Decimal(0));
+    if (restored.gt(0)) advanceByCustomer.set(original.customerId, restored.plus(advanceByCustomer.get(original.customerId) || '0').toFixed(2));
+  }
   const safeCustomers = customers.map(customer => ({ id: String(customer.id), name: String(customer.name), phone: String(customer.phone || ''), companyName: String(customer.companyName || ''), type: String(customer.type), creditLimit: String(customer.creditLimit || '0.00'), advance: advanceByCustomer.get(String(customer.id)) || '0.00' }));
   return <div className="dashboard-shell"><section className="dashboard-main dashboard-main-wide bw-compact-pos-page"><h1 className="bw-pos-sr-only">Point of sale</h1><PosWorkspace key={original?.id ?? 'new-sale'} adjustment={original ? adjustmentSeed(original, query?.returnTo) : undefined} products={safeProducts} customers={safeCustomers} units={units} role={user.role} cashSession={cashSession ? { id: cashSession.id, registerName: cashSession.registerName } : null} userId={user.id} canDiscount={canDiscount} discountLimit={businessConfig?.settings ? readBusinessSettings(businessConfig.settings).maxCashierDiscountPercent : defaultBusinessSettings.maxCashierDiscountPercent} canCredit={hasPermission(user.role, 'sales.credit')}/></section></div>;
 }

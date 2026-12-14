@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { cashSessionDeviceHeaders } from '@/lib/offline/sync-client';
 import styles from './bill-document.module.css';
 
-export function VoidSaleForm({ saleId, invoiceNumber, userId, cashSessionId, hadCash }: {
-  saleId: string; invoiceNumber: string; userId: string; cashSessionId?: string; hadCash: boolean;
+export function VoidSaleForm({ saleId, invoiceNumber, userId, cashSessionId, hadCash, hadAdvance, registerName }: {
+  saleId: string; invoiceNumber: string; userId: string; cashSessionId?: string; hadCash: boolean; hadAdvance: boolean; registerName?: string;
 }) {
   const router = useRouter();
   const request = useRef<{ reason: string; reversalId: string } | null>(null);
@@ -49,7 +49,8 @@ export function VoidSaleForm({ saleId, invoiceNumber, userId, cashSessionId, had
     <form className={styles.voidForm} onSubmit={event => void submit(event)}>
       <strong>Void {invoiceNumber}?</strong>
       <p>The original invoice stays in history. Tracked stock is restored and the accounting and any unpaid balance are reversed.</p>
-      {hadCash && <p>The drawer reversal is recorded here. Return the actual cash at the till.</p>}
+      {hadCash && <p>Only confirm when you are handing back the actual cash. The payout is recorded in {registerName || 'your current drawer'}; previous drawers are unchanged.</p>}
+      {hadAdvance && <p>Customer advance used on this invoice is restored to that customer’s account. It is not a cash refund.</p>}
       <label>Reason<input required minLength={3} maxLength={240} value={reason} onChange={event => setReason(event.target.value)}/></label>
       <label className={styles.voidConfirm}><input required type="checkbox"/> I understand this reverses the entire invoice.</label>
       <button className="outline-button bw-ui-danger" type="submit" disabled={busy || saved}>{busy ? 'Voiding…' : saved ? 'Voided' : 'Confirm void'}</button>

@@ -13,7 +13,7 @@ type Actor = { id: string; role: string; deviceId?: string };
 type Kind = 'void' | 'adjust';
 type ReversalRequest = SaleReversalDraft & { saleId: string; kind: Kind; replacementSaleId?: string };
 type ReversalLink = { reversalId: string; kind: Kind; replacementSaleId?: string; occurredAt: Date };
-type ReversalRow = ReversalLink & { _id: string; requestHash: string; saleId: string; invoiceNumber: string; actorId: string; cashAmount: Decimal128; dueAmount: Decimal128 };
+type ReversalRow = ReversalLink & { _id: string; requestHash: string; saleId: string; invoiceNumber: string; actorId: string; cashAmount: Decimal128; dueAmount: Decimal128; advanceAmount?: Decimal128 };
 type OriginalLine = {
   productId: string; unitId: string; trackStock: boolean; quantity: Decimal128; netAmount: Decimal128;
   stockUnitCost: Decimal128; costOfGoodsSold: Decimal128;
@@ -46,7 +46,7 @@ function exactAmount(raw: unknown, precision = 2): Decimal {
 function reply(row: ReversalRow, duplicate: boolean) {
   return {
     reversalId: row.reversalId, saleId: row.saleId, invoiceNumber: row.invoiceNumber,
-    cashAmount: row.cashAmount.toString(), dueAmount: row.dueAmount.toString(), kind: row.kind,
+    cashAmount: row.cashAmount.toString(), dueAmount: row.dueAmount.toString(), advanceAmount: row.advanceAmount?.toString() || '0.00', kind: row.kind,
     ...(row.replacementSaleId && { replacementSaleId: row.replacementSaleId }), duplicate
   };
 }
@@ -86,13 +86,15 @@ export async function reverseShopSaleInTransaction(database: Db, session: Client
   const total = exactAmount(sale.totalAmount), paid = exactAmount(sale.paidAmount), due = exactAmount(sale.dueAmount), saleCost = exactAmount(sale.costOfGoodsSold);
   if (!total.gt(0) || !paid.plus(due).eq(total)) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
   // External methods have no integrated reversal/confirmation; do not declare a refund for those.
-  if (sale.payments.some(payment => payment.method !== 'cash' || payment.status !== 'recorded')) return error('REVERSAL_UNSUPPORTED_TENDER');
-  const cash = sale.payments.reduce((sum, payment) => sum.plus(exactAmount(payment.amount)), new Decimal(0));
-  if (!cash.eq(paid) || (due.gt(0) && !sale.customerId)) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
+  if (sale.payments.some(payment => !(payment.method === 'cash' && payment.status === 'recorded') && !(payment.method === 'customer_advance' && payment.status === 'allocated'))) return error('REVERSAL_UNSUPPORTED_TENDER');
+  const totalTender = (method: string) => sale.payments.filter(payment => payment.method === method).reduce((sum, payment) => sum.plus(exactAmount(payment.amount)), new Decimal(0));
+  const cash = totalTender('cash'), advance = totalTender('customer_advance');
+  if (!cash.plus(advance).eq(paid) || ((due.gt(0) || advance.gt(0)) && !sale.customerId)) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
   if (cash.gt(0)) {
-    if (!sale.cashSessionId || draft.cashSessionId !== sale.cashSessionId || !actor.deviceId) return error('REVERSAL_ORIGINAL_DRAWER_REQUIRED');
-    const drawer = await findOpenCashSession(database, session, actor.id, sale.cashSessionId, divisionId, actor.deviceId);
-    if (!drawer || drawer.locationId !== sale.locationId) return error('REVERSAL_ORIGINAL_DRAWER_REQUIRED');
+    if (!sale.cashSessionId || !draft.cashSessionId || !actor.deviceId) return error('REVERSAL_DRAWER_REQUIRED');
+    // Refund through today's authorized drawer at the sale location. Never change a historical drawer.
+    const drawer = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, divisionId, actor.deviceId);
+    if (!drawer || drawer.locationId !== sale.locationId) return error('REVERSAL_DRAWER_REQUIRED');
     const running = await database.collection<Parameters<typeof expectedCash>[0]>('cash_sessions').findOne({ id: drawer.id }, { session });
     if (!running || decimal(expectedCash(running)).lt(cash)) return error('REVERSAL_DRAWER_INSUFFICIENT');
   } else if (draft.cashSessionId || sale.cashSessionId) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
@@ -102,6 +104,7 @@ export async function reverseShopSaleInTransaction(database: Db, session: Client
   const expected = new Map<string, Decimal>([['account-4000', total.negated()]]);
   if (cash.gt(0)) expected.set('account-1000', cash);
   if (due.gt(0)) expected.set('account-1100', due);
+  if (advance.gt(0)) expected.set('account-2100', advance);
   if (saleCost.gt(0)) { expected.set('account-5000', saleCost); expected.set('account-1200', saleCost.negated()); }
   const recorded = new Map<string, Decimal>();
   const inverse = journal.lines.map(line => {
@@ -156,12 +159,11 @@ export async function reverseShopSaleInTransaction(database: Db, session: Client
   }
   if (!itemTotal.eq(total) || !trackedCost.eq(saleCost) || trackedLines !== issues.length) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
 
-  if (due.gt(0)) {
-    // Customer payments already write this same row. The shared write prevents a
-    // concurrent allocation from winning against the no-later-payment check.
+  if (due.gt(0) || advance.gt(0)) {
+    // The same customer row serializes later allocations and restoration of internal advance.
     const changed = await database.collection('customer_balances').updateOne(
-      { customerId: sale.customerId, balance: { $gte: decimal128(due) } },
-      { $inc: { balance: decimal128(due.negated()) }, $set: { updatedAt: now } }, { session }
+      { customerId: sale.customerId, ...(due.gt(0) ? { balance: { $gte: decimal128(due) } } : {}), ...(advance.gt(0) ? { advance: { $type: 'decimal' as const } } : {}) },
+      { $inc: { ...(due.gt(0) ? { balance: decimal128(due.negated()) } : {}), ...(advance.gt(0) ? { advance: decimal128(advance) } : {}) }, $set: { updatedAt: now } }, { session }
     );
     if (changed.matchedCount !== 1) return error('REVERSAL_CUSTOMER_BALANCE_UNAVAILABLE');
   }
@@ -173,7 +175,7 @@ export async function reverseShopSaleInTransaction(database: Db, session: Client
   if (!inverseEntry.inserted) return error('REVERSAL_ID_CONFLICT');
   const row = { _id: draft.reversalId, ...link, requestHash, saleId: sale.id, invoiceNumber: sale.invoiceNumber,
     divisionId, locationId: sale.locationId, customerId: sale.customerId || null, actorId: actor.id, reason: draft.reason,
-    cashSessionId: draft.cashSessionId || null, cashAmount: decimal128(cash), dueAmount: decimal128(due), originalJournalId: journal._id,
+    cashSessionId: draft.cashSessionId || null, originalCashSessionId: sale.cashSessionId || null, cashAmount: decimal128(cash), dueAmount: decimal128(due), advanceAmount: decimal128(advance), originalJournalId: journal._id,
     reversalJournalId: inverseEntry.entryId, createdAt: now };
   await reversals.insertOne(row, { session });
   return reply(row, false);
@@ -187,9 +189,9 @@ const failures: Record<string, [string, number]> = {
   REVERSAL_ID_CONFLICT: ['This reversal ID already belongs to another operation.', 409],
   REVERSAL_HAS_RETURNS: ['Invoices with prior returns cannot be voided or adjusted.', 409],
   REVERSAL_HAS_LATER_PAYMENTS: ['Invoices with later payments must be reconciled before correction.', 409],
-  REVERSAL_UNSUPPORTED_TENDER: ['Card, bank transfer and customer advance sales require a separate reconciliation. They cannot be reversed here.', 409],
-  REVERSAL_ORIGINAL_DRAWER_REQUIRED: ['Cash invoices must be reversed by the operator of the original still-open drawer from its registered browser.', 409],
-  REVERSAL_DRAWER_INSUFFICIENT: ['The original drawer does not have enough recorded cash for this refund.', 409],
+  REVERSAL_UNSUPPORTED_TENDER: ['Card and bank transfer sales require a separate reconciliation. Use Return items to record an eligible refund.', 409],
+  REVERSAL_DRAWER_REQUIRED: ['Open your authorized cash drawer at the sale location to record an actual cash refund.', 409],
+  REVERSAL_DRAWER_INSUFFICIENT: ['The selected drawer does not have enough recorded cash for this refund.', 409],
   REVERSAL_STOCK_UNAVAILABLE: ['The stock history cannot be reconciled automatically. No changes were recorded.', 409],
   REVERSAL_SNAPSHOT_UNAVAILABLE: ['This invoice is missing a supported accounting or stock snapshot. No changes were recorded.', 409],
   REVERSAL_JOURNAL_UNAVAILABLE: ['The original journal cannot be reconciled automatically. No changes were recorded.', 409],

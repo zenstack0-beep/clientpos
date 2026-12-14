@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { requireUser, getAuthenticatedUser } = vi.hoisted(() => ({ requireUser: vi.fn(), getAuthenticatedUser: vi.fn() }));
 vi.mock('@/lib/auth/current-user', () => ({ requireUser, getAuthenticatedUser }));
 vi.mock('@/modules/dashboard/overview', () => ({ overviewDivisionScope: (role: string) => role === 'owner' ? ['aquarium-shop', 'aquarium-service'] : ['aquarium-shop'] }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('next/link', () => ({ default: ({ children, prefetch, ...props }: React.ComponentProps<'a'> & { prefetch?: boolean }) => { void prefetch; return React.createElement('a', props, children); } }));
 
 import { GET as exportSales } from '@/app/api/sales/history-export/route';
@@ -43,7 +44,7 @@ describe('Sales division separation', () => {
   it('keeps Shop and Service in their respective histories even if the URL names the other division', async () => {
     const row = { id: 'test-sale', customerName: 'Fixture customer', totalAmount: '100', paidAmount: '80', dueAmount: '20' };
     const sales = [
-      { ...row, id: 'shop', invoiceNumber: 'SHOP-TEST', divisionId: 'aquarium-shop' },
+      { ...row, id: 'shop', invoiceNumber: 'SHOP-TEST', divisionId: 'aquarium-shop', occurredAt: new Date('2025-05-01T10:00:00+05:30') },
       { ...row, id: 'service', invoiceNumber: 'SERVICE-TEST', divisionId: 'aquarium-service' }
     ];
     const select = (query: { divisionId: { $in: string[] } }) => sales.filter(sale => query.divisionId.$in.includes(sale.divisionId));
@@ -55,6 +56,8 @@ describe('Sales division separation', () => {
     const shop = renderToStaticMarkup(await SalesHistory({ searchParams: Promise.resolve({ divisionId:'aquarium-service' }) }));
     const service = renderToStaticMarkup(await ServiceInvoices({ searchParams: Promise.resolve({ divisionId:'aquarium-shop' }) }));
     expect(shop).toContain('SHOP-TEST');
+    expect(shop).toContain('All dates');
+    expect(find.mock.calls[0][0]).not.toHaveProperty('occurredAt');
     expect(shop).not.toContain('SERVICE-TEST');
     expect(service).toContain('SERVICE-TEST');
     expect(service).not.toContain('SHOP-TEST');

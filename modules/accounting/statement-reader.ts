@@ -38,6 +38,8 @@ function appendInvoiceActivities(entries: AccountActivityInput[], row: LedgerDoc
 
   const paymentParts = row.payments || [];
   paymentParts.forEach((payment, index) => {
+    // An internal advance is a prior receipt, not another payment into the account.
+    if (kind === 'sale' && payment.method === 'customer_advance') return;
     const amount = value(payment.amount);
     entries.push({ id: `${row.id}:initial-payment:${index}`, occurredAt, createdAt, reference, description: `${kind === 'sale' ? 'Paid at sale' : 'Paid at receiving'} · ${readable(payment.method || 'payment')}${payment.status ? ` · ${readable(payment.status)}` : ''}`, direction: 'decrease', amount, order: index + 1 });
   });
@@ -68,10 +70,11 @@ export async function readCustomerStatement(database: Db, customerId: string) {
   const entries: AccountActivityInput[] = [];
   sales.forEach(sale => {
     appendInvoiceActivities(entries, sale, 'sale');
-    if (sale.reversal && decimal(value(sale.dueAmount)).gt(0)) entries.push({
+    const reversedBalance = decimal(value(sale.dueAmount)).plus((sale.payments || []).filter(payment => payment.method === 'customer_advance').reduce((sum, payment) => sum.plus(value(payment.amount)), decimal('0')));
+    if (sale.reversal && reversedBalance.gt(0)) entries.push({
       id: sale.reversal.reversalId, occurredAt: sale.reversal.occurredAt, createdAt: sale.reversal.occurredAt,
       reference: sale.invoiceNumber || sale.id, description: sale.reversal.kind === 'adjust' ? 'Invoice reversed for replacement' : 'Invoice voided',
-      direction: 'decrease', amount: value(sale.dueAmount)
+      direction: 'decrease', amount: reversedBalance.toFixed(2)
     });
   });
   receipts.forEach(receipt => appendLaterPayment(entries, receipt, 'customer'));

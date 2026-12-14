@@ -4,7 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
-import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
+import { addCashSessionAmount, expectedCash, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
 import { ensureSaleReturnAccount } from '@/migrations/0009-sale-returns';
 import { calculateReturnAmounts } from './return-math';
@@ -42,7 +42,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
     if (!draft.cashSessionId) throw new Error('CASH_SESSION_REQUIRED');
     if (draft.originMode === 'offline') throw new Error('CASH_REFUND_REQUIRES_ONLINE');
     cashSession = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, sale.divisionId, actor.deviceId || '');
-    if (!cashSession) throw new Error('CASH_SESSION_UNAVAILABLE');
+    if (!cashSession || cashSession.locationId !== sale.locationId) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
   const previousLines = await returns.aggregate<ReturnLineAggregate>([
     { $match: { saleId: sale.id } }, { $unwind: '$lines' },
@@ -114,13 +114,17 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   }
   refundAmount = money(refundAmount);
   if (!refundAmount.gt(0)) throw new Error('RETURN_AMOUNT_INVALID');
+  if (cashSession) {
+    const drawer = await database.collection<Parameters<typeof expectedCash>[0]>('cash_sessions').findOne({ id: cashSession.id }, { session });
+    if (!drawer || decimal(expectedCash(drawer)).lt(refundAmount)) throw new Error('CASH_REFUND_DRAWER_INSUFFICIENT');
+  }
   const occurredAt = new Date(draft.occurredAt || Date.now()), now = new Date();
 
   let receivableApplied = new Decimal(0), advanceIssued = new Decimal(0);
   if (draft.refundMethod === 'customer_credit') {
     if (!sale.customerId) throw new Error('RETURN_CUSTOMER_REQUIRED');
     const allocations = await database.collection<{ total: Decimal128 }>('payment_allocations').aggregate([
-      { $match: { saleId: sale.id } }, { $group: { _id: null, total: { $sum: '$amount' } } }
+      { $match: { saleId: sale.id, sourceType: { $ne: 'sale-return-credit' } } }, { $group: { _id: null, total: { $sum: '$amount' } } }
     ], { session }).next();
     const paidAfterSale = decimal(amountText(allocations?.total));
     const previousCreditApplied = previousTenders.reduce((sum, row) => sum.plus(row.receivableApplied.toString()), new Decimal(0));
