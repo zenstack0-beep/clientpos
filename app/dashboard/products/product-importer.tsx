@@ -34,6 +34,7 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
   const router = useRouter();
   const [preview, setPreview] = useState<Preview | null>(null), [history, setHistory] = useState<ImportHistory[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [warning, setWarning] = useState('');
+  const [queuedImportId, setQueuedImportId] = useState<string>();
 
   const refreshHistory = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -53,7 +54,7 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
     const input = event.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
-    setBusy(true); setError(''); setNotice(''); setWarning(''); setPreview(null);
+    setBusy(true); setError(''); setNotice(''); setWarning(''); setQueuedImportId(undefined); setPreview(null);
     try {
       if (file.size > 1_000_000) throw new Error('CSV files must be 1 MB or smaller.');
       const buffer = await file.arrayBuffer();
@@ -137,7 +138,11 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
       if (pending?.status === 'conflict' || pending?.status === 'rejected') {
         setNotice(`No products in this batch were imported. ${pending.lastError || 'Review the CSV and retry.'}`);
       } else if (pending) {
+        setQueuedImportId(importId);
         setNotice(`${accepted.length} products are saved on this device and are waiting to sync.`);
+        // Cover an acknowledgement that finished between inspecting the outbox
+        // and displaying the queued status. Use only this batch's server row.
+        void refreshHistory();
       } else {
         setNotice(`${accepted.length} products imported. ${preview.sourceRowCount - accepted.length} invalid or duplicate rows were skipped.`);
         await refreshHistory(); router.refresh();
@@ -147,13 +152,17 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
     } finally { setBusy(false); }
   }
 
+  const completedBatch = queuedImportId ? history.find(batch => batch.importId === queuedImportId) : undefined;
+  const importNotice = completedBatch
+    ? `${completedBatch.createdProductCount} products imported. ${completedBatch.skippedRowCount} invalid or duplicate rows were skipped.`
+    : notice;
   const acceptedCount = preview?.rows.filter(row => row.record && row.errors.length === 0).length || 0;
   return <section className="form-panel">
     <div className="form-panel-head"><div><h3>CSV import</h3><p>Preview, validate, and queue up to 100 new products as one all-or-nothing batch.</p><small>Required: name, SKU, category, type, unitId, cost, retailPrice, minimumStock. Categories: {categories.join(', ') || 'none configured'}. Unit IDs: {units.map(unit => unit.id).join(', ') || 'none configured'}. Types: live_fish, equipment, accessory, food, medicine, consumable, service, non_stock. Supplier name must match an active supplier.</small></div><button type="button" className="outline-button" onClick={downloadTemplate}>Download template</button></div>
     <label className="import-file-field">Product CSV<input type="file" accept=".csv,text/csv" onChange={event => void loadFile(event)} disabled={busy}/></label>
     {busy && <p role="status">{preview ? 'Importing products…' : 'Checking CSV rows…'}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {notice && <p className="sync-notice" role="status">{notice}</p>}
+    {importNotice && <p className="sync-notice" role="status">{importNotice}</p>}
     {warning && <p className="sync-notice" role="status">{warning}</p>}
     {preview && <>
       <div className="form-panel-head"><p>{acceptedCount} ready · {preview.sourceRowCount - acceptedCount} skipped · {preview.sourceRowCount} source rows</p><button type="button" className="primary-link form-submit" disabled={busy || !acceptedCount} onClick={() => void importValidRows()}>{busy ? 'Importing…' : `Import ${acceptedCount} valid products`}</button></div>
