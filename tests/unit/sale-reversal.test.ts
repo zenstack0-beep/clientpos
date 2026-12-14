@@ -260,16 +260,20 @@ describe.skipIf(process.env.BW_REVERSAL_LOCAL_QA !== '1')('Shop invoice reversal
     expect(funded.status).toBe(201);
     const payments = [{ method: 'customer_advance', amount: '1200.00' }];
     const original = await create(draftSale({ customerId, payments }));
-    const adjustment = { reversalId: randomUUID(), reason: 'Correct internal advance invoice', expectedTotal: '1200.00', sale: draftSale({ customerId, payments, originMode: 'online' }) };
+    const adjustment = { reversalId: randomUUID(), reason: 'Apply discount to advance invoice', expectedTotal: '1100.00', sale: draftSale({ customerId, payments: [{ method: 'customer_advance', amount: '1100.00' }], invoiceDiscountSelection: { mode: 'amount', value: '100.00' }, originMode: 'online' }) };
     expect(Number(String((await balance(customerId))?.advance))).toBe(0);
     const wrong = await postAdjust(request('/api/sales/' + original + '/adjust', { ...adjustment, expectedTotal: '1201.00' }), { params: Promise.resolve({ saleId: original }) });
     expect(wrong.status).toBe(409);
     expect((await sale(original))?.reversal).toBeUndefined();
+    const tooMuchAdvance = await postAdjust(request('/api/sales/' + original + '/adjust', { ...adjustment, sale: { ...adjustment.sale, payments } }), { params: Promise.resolve({ saleId: original }) });
+    expect(tooMuchAdvance.status).toBe(409);
+    expect((await tooMuchAdvance.json()).error).toContain('Reduce the non-cash payment');
+    expect((await sale(original))?.reversal).toBeUndefined();
     const valid = await postAdjust(request('/api/sales/' + original + '/adjust', adjustment), { params: Promise.resolve({ saleId: original }) });
     expect(valid.status, JSON.stringify(await valid.clone().json())).toBe(201);
-    expect(Number(String((await balance(customerId))?.advance))).toBe(0);
+    expect(Number(String((await balance(customerId))?.advance))).toBe(100);
     expect((await sale(original))?.reversal).toMatchObject({ replacementSaleId: adjustment.sale.saleId });
-    expect((await readCustomerStatement(db, customerId)).statement.closingBalance).toBe('0.00');
+    expect((await readCustomerStatement(db, customerId)).statement.closingBalance).toBe('-100.00');
   }, 30_000);
 
   it('rolls back the reversal if a replacement cannot post, and commits both together on success', async () => {
@@ -300,4 +304,32 @@ describe.skipIf(process.env.BW_REVERSAL_LOCAL_QA !== '1')('Shop invoice reversal
       expect(Number(String((await stock())?.onHand))).toBe(Number(String(oldStock?.onHand)));
     } finally { await session.endSession(); }
   }, 30_000);
+  it('checks the net cash refund for a discounted replacement and atomically blocks an unaffordable refund', async () => {
+    await db.collection('stock_balances').updateOne({ productId, locationId: shop }, { $set: { onHand: d('10'), stockValue: d('7000'), weightedAverageCost: d('700') } });
+    const original = await create(draftSale({ cashSessionId: drawerId, payments: [{ method: 'cash', amount: '1200.00' }] }), true);
+    // Prior drawer movements leave only LKR 100, less than the original LKR 1,200.
+    await db.collection('cash_sessions').updateOne({ id: drawerId }, { $set: { openingCash: d('100'), cashSales: d('1200'), cashRefunds: d('1200'), cashOut: d('0') } });
+    const before = await drawer();
+    const replace = (discount: string, expectedTotal: string) => ({
+      reversalId: randomUUID(), reason: 'Apply agreed discount', expectedTotal,
+      sale: draftSale({ cashSessionId: drawerId, originMode: 'online', payments: [{ method: 'cash', amount: '1200.00' }], invoiceDiscountSelection: { mode: 'amount', value: discount } })
+    });
+    const post = (body: ReturnType<typeof replace>) => postAdjust(request('/api/sales/' + original + '/adjust', body, true), { params: Promise.resolve({ saleId: original }) });
+    const tooLarge = replace('120.00', '1080.00');
+    expect((await post(tooLarge)).status).toBe(409);
+    expect((await sale(original))?.reversal).toBeUndefined();
+    expect(await sale(tooLarge.sale.saleId)).toBeNull();
+    expect(await drawer()).toEqual(before);
+    const valid = replace('75.00', '1125.00');
+    const posted = await post(valid);
+    expect(posted.status, JSON.stringify(await posted.clone().json())).toBe(201);
+    expect((await posted.json()).sale).toMatchObject({ totalAmount: '1125.00', dueAmount: '0.00', changeAmount: '75.00' });
+    expect(String((await sale(original))?.totalAmount)).toBe('1200.00');
+    expect((await sale(original))?.reversal).toMatchObject({ kind: 'adjust', replacementSaleId: valid.sale.saleId });
+    expect(String((await drawer())?.cashSales)).toBe('2325.00');
+    expect(String((await drawer())?.cashRefunds)).toBe('2400.00');
+    expect((await post(valid)).status).toBe(200);
+    expect(String((await drawer())?.cashRefunds)).toBe('2400.00');
+  }, 30_000);
+
 });

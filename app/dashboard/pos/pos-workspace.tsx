@@ -96,6 +96,12 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   const lookupVersion = useRef(0);
   const [lookingUpCustomer, setLookingUpCustomer] = useState(false);
   const selectedCustomer = onlineCustomer?.id === customerId ? onlineCustomer : customers.find(customer => customer.id === customerId);
+  // A successful adjustment first restores the original invoice's applied advance.
+  const availableAdvance = safeDecimal(selectedCustomer?.advance || '0').plus(
+    adjustment && customerId && customerId === adjustment.customerId
+      ? adjustment.payments.filter(payment => payment.method === 'customer_advance').reduce((sum, payment) => sum.plus(payment.amount), new Decimal(0))
+      : 0
+  );
   const priceTier = posPriceTier(selectedCustomer?.type);
   const priceMissing = priceTier === 'wholesale' ? 'Wholesale price not set' : 'Retail price not set';
   function selectCustomer(customer: Customer) {
@@ -205,8 +211,13 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
   let tender: ReturnType<typeof settlePosTender> | undefined;
   let tenderError = '';
   try { tender = settlePosTender(total, positivePayments); }
-  catch { tenderError = 'Only cash can exceed the unpaid portion of the bill for change. Check the payment amounts.'; }
+  catch { tenderError = adjustment
+    ? 'The non-cash payments are higher than the revised total. Reduce the payment amounts before saving.'
+    : 'Only cash can exceed the unpaid portion of the bill for change. Check the payment amounts.'; }
   const due = total.minus(tender?.paid ?? total);
+  const reviseAdvanceAmount = Boolean(adjustment && customerId && !discountError && total.gt(0)
+    && payments.length === 1 && payments[0].method === 'customer_advance'
+    && safeDecimal(payments[0].amount).gt(total) && availableAdvance.gte(total));
 
   useEffect(() => {
     if (adjustment) return; // Reissues must use the live catalogue, not cached/offline edits.
@@ -382,6 +393,11 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         const previous = adjustmentAttempt.current;
         const attempt = previous?.fingerprint === fingerprint ? previous : { fingerprint, saleId: crypto.randomUUID(), reversalId: crypto.randomUUID() };
         adjustmentAttempt.current = attempt;
+        if (adjustment.hadCash && !saleDraft.cashSessionId) throw new Error('Open your Shop cash drawer to adjust this cash invoice.');
+        if (saleDraft.cashSessionId) {
+          const registration = await ensureSyncDeviceRegistered(userId);
+          if (!registration.registered) throw new Error(registration.message);
+        }
         let response: Response;
         try {
           response = await fetch(`/api/sales/${adjustment.id}/adjust`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(saleDraft.cashSessionId ? cashSessionDeviceHeaders(userId) : {}) }, credentials: 'same-origin', body: JSON.stringify({ reason, expectedTotal, reversalId: attempt.reversalId, sale: { ...saleDraft, saleId: attempt.saleId } }) });
@@ -502,11 +518,12 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       <form ref={checkoutRef} className="pos-payments" onSubmit={submit}>
         <div className="bw-pos-payment-fields">
         <div className="pos-section-head"><h3>Payment</h3><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'card', amount: '0.00' }])}>Add split payment</button></div>
-        {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option>{selectedCustomer && safeDecimal(selectedCustomer.advance).gt(0) && <option value="customer_advance">Customer advance · LKR {selectedCustomer.advance}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
+        {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option>{customerId && availableAdvance.gt(0) && <option value="customer_advance">Customer advance · {displayMoney(availableAdvance)}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
         {tenderError ? <p className="form-error" role="alert">{tenderError}</p> : <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : tender?.change ?? new Decimal(0))}</b></div>}
+        {reviseAdvanceAmount && <button type="button" className="outline-button" onClick={() => updatePayment(0, { amount: total.toFixed(2) })}>Use revised total for advance</button>}
         {due.gt(0) && (!customerId || !canCredit) && <p className="pos-hint">A customer and credit permission are required to leave a balance.</p>}
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
-        {adjustment && <label>Reason for adjustment<input required minLength={3} maxLength={240} value={adjustmentReason} onChange={event => setAdjustmentReason(event.target.value)}/></label>}
+        {adjustment && <label>Reason for adjustment (required)<input required minLength={3} maxLength={240} value={adjustmentReason} onChange={event => setAdjustmentReason(event.target.value)}/></label>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
         {postedInvoiceId && receiptPrintIssue === postedInvoiceId && <p className="pos-hint" role="status">Automatic printing was unavailable. Use View / print bill to print this saved receipt.</p>}
         {postedInvoiceId && <Link className="outline-button" href={`/dashboard/sales/${postedInvoiceId}`}>View / print bill</Link>}

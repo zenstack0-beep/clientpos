@@ -7,6 +7,7 @@ import { saleSchema } from '@/lib/validation/sale';
 import { requestCashSessionDeviceId } from '@/lib/security/cash-session-device';
 import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 import { createSaleInTransaction } from '@/modules/shop/sales';
+import { expectedCash } from '@/modules/accounting/cash-sessions';
 import { canReverseShopSale, reverseShopSaleInTransaction, saleReversalFailure } from '@/modules/shop/sale-reversal';
 
 export const runtime = 'nodejs';
@@ -20,6 +21,14 @@ const bodySchema = z.object({
 const errors: Record<string, string> = {
   ADJUSTMENT_CONFLICT: 'This replacement bill already belongs to another operation.',
   ADJUSTMENT_TOTAL_CHANGED: 'The server total changed. Reopen Adjust bill to refresh prices, discounts and stock before saving.',
+  PAYMENT_EXCEEDS_TOTAL: 'Reduce the non-cash payment to the revised bill total. The original invoice was not changed.',
+  CUSTOMER_ADVANCE_INSUFFICIENT: 'The selected customer does not have enough advance for the revised bill.',
+  INVALID_DISCOUNT: 'Enter a valid discount for the revised bill.',
+  DISCOUNT_NOT_AUTHORIZED: 'Your role cannot apply this discount.',
+  DISCOUNT_EXCEEDS_MARGIN: 'The discount exceeds the available profit. Try a smaller discount.',
+  DISCOUNT_LIMIT_EXCEEDED: 'The discount exceeds the workspace discount limit.',
+  BELOW_COST_NOT_AUTHORIZED: 'Your role cannot approve a sale below cost.',
+  BELOW_COST_BLOCKED: 'Workspace settings block sales below cost.',
   INSUFFICIENT_STOCK: 'Not enough stock for the replacement. The original invoice was not changed.',
   CUSTOMER_REQUIRED_FOR_CREDIT: 'Select a customer or settle the full balance.',
   CUSTOMER_CREDIT_LIMIT: 'The replacement exceeds the customer credit limit.',
@@ -63,12 +72,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
       if (existing && existing.replacesSaleId !== originalId.data) throw new Error('ADJUSTMENT_CONFLICT');
       const old = await sales.findOne({ id: originalId.data }, { session: transaction, projection: { 'payments.method': 1 } });
       const oldCash = Array.isArray(old?.payments) && old.payments.some(row => row.method === 'cash');
-      await reverseShopSaleInTransaction(database, transaction, actor, {
+      const reversed = await reverseShopSaleInTransaction(database, transaction, actor, {
         reversalId, saleId: originalId.data, reason, kind: 'adjust', replacementSaleId: sale.saleId,
         ...(oldCash && sale.cashSessionId ? { cashSessionId: sale.cashSessionId } : {})
-      });
+      }, { settleDrawerWithReplacement: true });
       const replacement = await createSaleInTransaction(database, transaction, actor, sale);
       if (!new Decimal(replacement.totalAmount).eq(expectedTotal)) throw new Error('ADJUSTMENT_TOTAL_CHANGED');
+      if (oldCash && sale.cashSessionId && !reversed.duplicate) {
+        const drawer = await database.collection<Parameters<typeof expectedCash>[0]>('cash_sessions').findOne({ id: sale.cashSessionId }, { session: transaction });
+        if (!drawer || new Decimal(expectedCash(drawer)).lt(0)) throw new Error('REVERSAL_DRAWER_INSUFFICIENT');
+      }
       if (!replacement.duplicate) await sales.updateOne({ id: sale.saleId }, { $set: { replacesSaleId: originalId.data, saleReversalId: reversalId } }, { session: transaction });
       return replacement;
     });

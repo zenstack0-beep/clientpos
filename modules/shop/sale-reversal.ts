@@ -52,7 +52,7 @@ function reply(row: ReversalRow, duplicate: boolean) {
 }
 
 /** Atomically add an audited reversal. Never edits the original amounts, items or journals. */
-export async function reverseShopSaleInTransaction(database: Db, session: ClientSession, actor: Actor, draft: ReversalRequest) {
+export async function reverseShopSaleInTransaction(database: Db, session: ClientSession, actor: Actor, draft: ReversalRequest, options?: { settleDrawerWithReplacement: true }) {
   if (!session.inTransaction()) return error('REVERSAL_REQUIRES_TRANSACTION');
   if (!canReverseShopSale(actor.role)) return error('REVERSAL_FORBIDDEN');
   if ((draft.kind !== 'adjust' && draft.kind !== 'void') || (draft.kind === 'adjust') !== !!draft.replacementSaleId
@@ -95,8 +95,12 @@ export async function reverseShopSaleInTransaction(database: Db, session: Client
     // Refund through today's authorized drawer at the sale location. Never change a historical drawer.
     const drawer = await findOpenCashSession(database, session, actor.id, draft.cashSessionId, divisionId, actor.deviceId);
     if (!drawer || drawer.locationId !== sale.locationId) return error('REVERSAL_DRAWER_REQUIRED');
-    const running = await database.collection<Parameters<typeof expectedCash>[0]>('cash_sessions').findOne({ id: drawer.id }, { session });
-    if (!running || decimal(expectedCash(running)).lt(cash)) return error('REVERSAL_DRAWER_INSUFFICIENT');
+    // Adjustments can offset the reversal with the cash posted by the replacement
+    // in this same transaction. A standalone void still needs the full refund.
+    if (!(draft.kind === 'adjust' && options?.settleDrawerWithReplacement)) {
+      const running = await database.collection<Parameters<typeof expectedCash>[0]>('cash_sessions').findOne({ id: drawer.id }, { session });
+      if (!running || decimal(expectedCash(running)).lt(cash)) return error('REVERSAL_DRAWER_INSUFFICIENT');
+    }
   } else if (draft.cashSessionId || sale.cashSessionId) return error('REVERSAL_SNAPSHOT_UNAVAILABLE');
 
   const journal = await database.collection<{ immutable: boolean; divisionId: string; lines: JournalLine[] }>('journal_entries').findOne({ transactionId: sale.id }, { session });
