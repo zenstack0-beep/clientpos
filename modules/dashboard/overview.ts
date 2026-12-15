@@ -2,6 +2,8 @@ import { farmQuantity, serviceDashboardFilter } from './operation-filters';
 import Decimal from 'decimal.js';
 import type { Db, Document } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
+import { readDivisionPerformance } from './division-performance';
+import { expenseDivisionSchema } from '@/lib/validation/operating-expenses';
 import { parseOverviewRange } from './date-range';
 import type { OverviewDivisionOption, OverviewLocationOption, OverviewRange, OverviewSummary } from './types';
 
@@ -136,7 +138,9 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
   const selectedSalesDivisions = selectedDivisionIds.filter(id => (id === 'aquarium-shop' || id === 'aquarium-service') && (!query.locationId || locations.some(location => location.id === query.locationId && location.divisionIds.includes(id))));
   const ownSales = !hasPermission(user.role, 'sales.read.all') && hasPermission(user.role, 'sales.read.own');
 
-  const [current, previous, productCount, customerCount, supplierCount, stockRollup, stockByLocation, balanceRows, tankRows, batchRows, farmEvents, serviceRows, openSessions, saleActivity, purchaseActivity, farmActivity, serviceActivity] = await Promise.all([
+  const divisionForPerformance = expenseDivisionSchema.safeParse(query.divisionId);
+  const [divisionPerformance, current, previous, productCount, customerCount, supplierCount, stockRollup, stockByLocation, balanceRows, tankRows, batchRows, farmEvents, serviceRows, openSessions, saleActivity, purchaseActivity, farmActivity, serviceActivity] = await Promise.all([
+    financial && !locationFilter && divisionForPerformance.success ? readDivisionPerformance(database, divisionForPerformance.data, parsed).catch(() => null) : Promise.resolve(null),
     readPeriod(database, parsed, selectedSalesDivisions, locationFilter, user, financial, ownSales),
     readPeriod(database, { start: parsed.previousStart, endExclusive: parsed.previousEndExclusive }, selectedSalesDivisions, locationFilter, user, financial, ownSales, false),
     hasPermission(user.role, 'products.read') ? database.collection('products').countDocuments({ active: true }, { maxTimeMS: 5_000 }) : Promise.resolve(null),
@@ -208,6 +212,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     ? await readServiceFinancialSnapshot(database, { occurredAt: { $gte: parsed.start, $lt: parsed.endExclusive },
         ...(locationFilter ? { locationId: locationFilter } : {}), ...(ownSales ? { createdByUserId: user.id } : {}) }) : null;
   const financialSummary = financial ? {
+    divisionPerformance,
     salesAmount: current.salesAmount,
     shopSalesIncluded: selectedSalesDivisions.length > 0,
     salesCount: current.salesCount,

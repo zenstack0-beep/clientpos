@@ -4,7 +4,7 @@ import { productSchema } from './product';
 export const productImportPreviewSchema = z.object({
   rows: z.array(z.object({
     rowNumber: z.number().int().positive().max(1_000_001),
-    sku: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/),
+    sku: z.string().trim().max(80).regex(/^[a-zA-Z0-9._-]*$/).optional().default(''),
     barcode: z.string().trim().max(80).optional().default('')
   }).strict()).min(1).max(100)
 }).strict();
@@ -31,8 +31,8 @@ export const productImportRecordSchema = z.object({
     if (sourceRows.has(row.rowNumber)) context.addIssue({ code: 'custom', path: ['rows', index, 'rowNumber'], message: 'Source row numbers must be unique.' });
     sourceRows.add(row.rowNumber);
     if (recordIds.has(row.recordId)) context.addIssue({ code: 'custom', path: ['rows', index, 'recordId'], message: 'Product IDs must be unique.' });
-    if (skus.has(sku)) context.addIssue({ code: 'custom', path: ['rows', index, 'record', 'sku'], message: 'SKUs must be unique in one import.' });
+    if (sku && skus.has(sku)) context.addIssue({ code: 'custom', path: ['rows', index, 'record', 'sku'], message: 'SKUs must be unique in one import.' });
     if (barcode && barcodes.has(barcode)) context.addIssue({ code: 'custom', path: ['rows', index, 'record', 'barcode'], message: 'Barcodes must be unique in one import.' });
-    recordIds.add(row.recordId); skus.add(sku); if (barcode) barcodes.add(barcode);
+    recordIds.add(row.recordId); if (sku) skus.add(sku); if (barcode) barcodes.add(barcode);
   }
 });

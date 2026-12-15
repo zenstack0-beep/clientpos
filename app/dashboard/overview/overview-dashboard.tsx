@@ -1,5 +1,6 @@
 'use client';
 
+import { DivisionPerformanceCards } from './division-performance-cards';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -249,7 +250,7 @@ export function OverviewDashboard({
   const reportingPeriod = <div className="bw-finance-period">
             <div><strong>Reporting period</strong><span aria-live="polite">{appliedRange.from} to {appliedRange.to}{offline || !online ? ' · last saved view' : ''}</span></div>
             <div className="bw-finance-presets" role="group" aria-label={shopWorkspace ? "Shop sales date ranges" : "Financial snapshot date ranges"}>
-              {overviewPresets.filter(([key]) => (shopWorkspace ? ['today', 'this-week', 'this-month', 'custom'] : quickPeriods).includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-expanded={key === 'custom' ? showCustom : undefined} aria-pressed={key === 'custom' ? showCustom || appliedPreset === 'custom' : appliedPreset === key && !showCustom} onClick={() => {
+              {overviewPresets.filter(([key]) => (shopWorkspace ? ['today', 'this-week', 'this-month', 'this-year', 'custom'] : quickPeriods).includes(key)).map(([key, label]) => <button type="button" key={key} className="outline-button" disabled={offline || !online || loading} aria-expanded={key === 'custom' ? showCustom : undefined} aria-pressed={key === 'custom' ? showCustom || appliedPreset === 'custom' : appliedPreset === key && !showCustom} onClick={() => {
                 setRangeError('');
                 if (key === 'custom') {
                   if (!showCustom) { setRange(appliedRange); setPreset('custom'); }
@@ -283,6 +284,7 @@ export function OverviewDashboard({
     </header>
 
     {shopWorkspace && <section className="bw-overview-controls bw-shop-period" aria-label="Main Shop filters">{reportingPeriod}</section>}
+    {shopWorkspace && (financial?.divisionPerformance ? <DivisionPerformanceCards totals={financial.divisionPerformance} range={appliedRange} division={appliedDivisionId} currency={currency}/> : financial?.divisionPerformance === null ? <p className="bw-overview-disclosure">Income and expenses are temporarily unavailable.</p> : null)}
 
     {customize && <section className="bw-overview-customize" id="overview-widget-settings" aria-label="Customize dashboard widgets"><div><b>Dashboard widgets</b><small>Saved on this device for this user.</small></div><div className="bw-overview-widget-options">{allWidgets.filter(roleAllows).map(id => <label key={id}><input type="checkbox" checked={!hiddenWidgets.includes(id)} onChange={() => toggleWidget(id)}/>{widgetLabels[id]}</label>)}</div><button type="button" className="text-button" onClick={() => { setHiddenWidgets([]); try { localStorage.removeItem(`dashboard-widgets:${userId}`); } catch { /* ignore */ } }}>Restore default</button></section>}
 

@@ -28,8 +28,8 @@ function fileHash(buffer: ArrayBuffer) {
   return crypto.subtle.digest('SHA-256', buffer).then(hash => Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''));
 }
 
-export function ProductImporter({ categories, units, suppliers, existingProducts, userId, role }: {
-  categories: string[]; units: Unit[]; suppliers: Supplier[]; existingProducts: ProductCode[]; userId: string; role: string;
+export function ProductImporter({ brands, productTypes, categories, units, suppliers, existingProducts, userId, role }: {
+  brands?: import('@/lib/catalog/product-brands').ProductBrand[]; productTypes: import('@/lib/catalog/product-types').ProductTypeOption[]; categories: string[]; units: Unit[]; suppliers: Supplier[]; existingProducts: ProductCode[]; userId: string; role: string;
 }) {
   const router = useRouter();
   const [preview, setPreview] = useState<Preview | null>(null), [history, setHistory] = useState<ImportHistory[]>([]);
@@ -59,7 +59,7 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
       if (file.size > 1_000_000) throw new Error('CSV files must be 1 MB or smaller.');
       const buffer = await file.arrayBuffer();
       const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-      const parsed = parseProductImportCsv(text, { categories, units, suppliers });
+      const parsed = parseProductImportCsv(text, { categories, units, suppliers, productTypes, productBrands: brands });
       if (parsed.error) throw new Error(parsed.error);
       if (!parsed.rows.length) throw new Error('The CSV has no product rows.');
 
@@ -75,7 +75,7 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
       const existingBarcodes = new Set(uniqueCodes.map(product => product.barcode).filter(Boolean));
       let rows = markDuplicates(parsed.rows, parsed.rows.flatMap(row => {
         if (!row.record) return [];
-        const fields = [...(existingSkus.has(row.record.sku.toLowerCase()) ? ['sku'] : []), ...(row.record.barcode && existingBarcodes.has(row.record.barcode) ? ['barcode'] : [])];
+        const fields = [...(row.record.sku && existingSkus.has(row.record.sku.toLowerCase()) ? ['sku'] : []), ...(row.record.barcode && existingBarcodes.has(row.record.barcode) ? ['barcode'] : [])];
         return fields.length ? [{ rowNumber: row.rowNumber, fields }] : [];
       }), 'on this device');
 
@@ -158,7 +158,7 @@ export function ProductImporter({ categories, units, suppliers, existingProducts
     : notice;
   const acceptedCount = preview?.rows.filter(row => row.record && row.errors.length === 0).length || 0;
   return <section className="form-panel">
-    <div className="form-panel-head"><div><h3>CSV import</h3><p>Preview, validate, and queue up to 100 new products as one all-or-nothing batch.</p><small>Required: name, SKU, category, type, unitId, cost, retailPrice, minimumStock. Categories: {categories.join(', ') || 'none configured'}. Unit IDs: {units.map(unit => unit.id).join(', ') || 'none configured'}. Types: live_fish, equipment, accessory, food, medicine, consumable, service, non_stock. Supplier name must match an active supplier.</small></div><button type="button" className="outline-button" onClick={downloadTemplate}>Download template</button></div>
+    <div className="form-panel-head"><div><h3>CSV import</h3><p>Preview, validate, and queue up to 100 new products as one all-or-nothing batch.</p><small>Required: name, category, type, unitId, cost, retailPrice, minimumStock. Categories: {categories.join(', ') || 'none configured'}. Unit IDs: {units.map(unit => unit.id).join(', ') || 'none configured'}. Type IDs: {productTypes.map(type => type.id).join(', ') || 'none configured'}. Supplier name must match an active supplier.</small></div><button type="button" className="outline-button" onClick={downloadTemplate}>Download template</button></div>
     <label className="import-file-field">Product CSV<input type="file" accept=".csv,text/csv" onChange={event => void loadFile(event)} disabled={busy}/></label>
     {busy && <p role="status">{preview ? 'Importing products…' : 'Checking CSV rows…'}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

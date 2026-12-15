@@ -1,3 +1,5 @@
+import { isAllowedProductBrand, type ProductBrand } from './product-brands';
+import { isActiveProductType, type ProductTypeOption } from './product-types';
 import { productSchema } from '@/lib/validation/product';
 import { decimal } from '@/lib/financial/decimal';
 import type { z } from 'zod';
@@ -9,7 +11,7 @@ export const PRODUCT_IMPORT_HEADERS = [
 
 export type ProductImportRecord = z.infer<typeof productSchema>;
 export type ProductImportPreviewRow = { rowNumber: number; record?: ProductImportRecord; errors: string[]; duplicateFields: string[] };
-export type ProductImportConfig = { categories: string[]; units: Array<{ id: string; precision: number }>; suppliers: Array<{ id: string; name: string }> };
+export type ProductImportConfig = { categories: string[]; productTypes?: ProductTypeOption[]; productBrands?: ProductBrand[]; units: Array<{ id: string; precision: number }>; suppliers: Array<{ id: string; name: string }> };
 
 function parseCsvMatrix(source: string): { rows: string[][]; lineNumbers: number[]; error?: string } {
   const text = source.replace(/^\uFEFF/, '');
@@ -53,7 +55,7 @@ function parseCsvMatrix(source: string): { rows: string[][]; lineNumbers: number
   return { rows, lineNumbers };
 }
 
-const requiredHeaders = ['name', 'sku', 'category', 'type', 'unitid', 'cost', 'retailprice', 'minimumstock'];
+const requiredHeaders = ['name', 'category', 'type', 'unitid', 'cost', 'retailprice', 'minimumstock'];
 const columnMap = new Map(PRODUCT_IMPORT_HEADERS.map(header => [header.toLowerCase(), header]));
 
 export function buildProductImportTemplate() {
@@ -100,6 +102,8 @@ export function parseProductImportCsv(source: string, config: ProductImportConfi
     if (!parsed.success) return { rowNumber, errors, duplicateFields: [] };
 
     const record = parsed.data;
+    if (!isAllowedProductBrand(record.brand, config)) errors.push('Choose an active configured brand or leave brand blank.');
+    if (!isActiveProductType(record.type, config)) errors.push('Choose an active configured product type.');
     if (!activeCategories.has(record.category)) errors.push('Choose an active configured category.');
     const unit = config.units.find(option => option.id === record.unitId);
     if (!unit) errors.push('Choose a configured unit.');
@@ -113,7 +117,7 @@ export function parseProductImportCsv(source: string, config: ProductImportConfi
   const skuRows = new Map<string, ProductImportPreviewRow[]>(), barcodeRows = new Map<string, ProductImportPreviewRow[]>();
   for (const row of rows) if (row.record) {
     const skuKey = row.record.sku.toLowerCase();
-    skuRows.set(skuKey, [...(skuRows.get(skuKey) || []), row]);
+    if (skuKey) skuRows.set(skuKey, [...(skuRows.get(skuKey) || []), row]);
     if (row.record.barcode) barcodeRows.set(row.record.barcode, [...(barcodeRows.get(row.record.barcode) || []), row]);
   }
   for (const group of skuRows.values()) if (group.length > 1) for (const row of group) {

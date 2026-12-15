@@ -39,6 +39,13 @@ describe('product CSV import parsing and validation', () => {
     expect(result.rows.every(item => item.errors.length > 0)).toBe(true);
   });
 
+  it('accepts multiple blank SKUs and barcodes without treating blanks as duplicates', () => {
+    const a = row('One', '', ''), b = row('Two', '', '');
+    const result = parseProductImportCsv(header + '\n' + a + '\n' + b, config);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows.every(item => item.errors.length === 0 && item.record?.sku === '' && item.record.barcode === '')).toBe(true);
+  });
+
   it('rejects malformed CSV, missing required headers, and oversized batches', () => {
     expect(parseProductImportCsv(`${header}\n"never closed`, config).error).toContain('not closed');
     expect(parseProductImportCsv('name,sku\nfish,1', config).error).toContain('Required columns');

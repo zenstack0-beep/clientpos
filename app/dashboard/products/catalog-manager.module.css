@@ -1,0 +1,6 @@
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.actions :is(button,a) { white-space: nowrap; }
+.active,.inactive { display:inline-flex; align-items:center; border:1px solid currentColor; border-radius:.4rem; padding:.2rem .5rem; font-weight:600; white-space:nowrap; }
+.active { color: var(--success, #166534); }
+.inactive { color: var(--muted-foreground, #596579); }
+.actions button { max-width: 100%; }

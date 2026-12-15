@@ -63,6 +63,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
       PRODUCT_NOT_FOUND: ['Product not found.', 404],
       PRODUCT_REVISION_CONFLICT: ['This product changed on another device. Reload it before saving.', 409],
       PRODUCT_EVENT_ID_CONFLICT: ['This update ID conflicts with an existing product change.', 409],
+      PRODUCT_BRAND_UNAVAILABLE: ['Choose an active configured brand or No brand.', 400],
+      PRODUCT_TYPE_UNAVAILABLE: ['Choose an active configured product type.', 400],
       PRODUCT_CATEGORY_UNAVAILABLE: ['Choose an active configured product category.', 400],
       PRODUCT_SUPPLIER_UNAVAILABLE: ['Choose an active supplier.', 400],
       PRODUCT_UNIT_PRECISION_INVALID: ['The minimum stock does not match this product unit precision.', 400],

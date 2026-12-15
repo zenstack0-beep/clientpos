@@ -1,3 +1,4 @@
+import { configuredProductTypes } from '@/lib/catalog/product-types';
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -35,18 +36,21 @@ export async function POST(request: Request) {
     return NextResponse.json({
       categories: result!.config.categories,
       inactiveCategories: result!.config.inactiveCategories || [],
+      productTypes: configuredProductTypes(result!.config),
+      ...(result!.config.productBrands ? { productBrands: result!.config.productBrands } : {}),
       revision: result!.config.revision || 1,
       duplicate: result!.duplicate
     }, { status: 200, headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const errors: Record<string, [string, number]> = {
+      CATALOG_LIMIT: ['The catalogue type limit has been reached.', 409],
       CATALOG_CONFIG_NOT_FOUND: ['Product catalogue settings are unavailable.', 503],
-      CATALOG_CATEGORY_REVISION_CONFLICT: ['Categories changed on another device. Reload the page and try again.', 409],
+      CATALOG_CATEGORY_REVISION_CONFLICT: ['Catalogue options changed on another device. Reload the page and try again.', 409],
       CATALOG_CATEGORY_EVENT_ID_CONFLICT: ['This category request conflicts with another saved change.', 409],
-      CATALOG_CATEGORY_EXISTS: ['That category already exists. Activate it from the list instead.', 409],
-      CATALOG_CATEGORY_NOT_FOUND: ['That category no longer exists. Reload the page and try again.', 404],
-      CATALOG_CATEGORY_NO_CHANGE: ['That category already has this status.', 400]
+      CATALOG_CATEGORY_EXISTS: ['That option already exists. Activate it from the list instead.', 409],
+      CATALOG_CATEGORY_NOT_FOUND: ['That option no longer exists. Reload the page and try again.', 404],
+      CATALOG_CATEGORY_NO_CHANGE: ['That option is unchanged.', 400]
     };
     if (errors[message]) return NextResponse.json({ error: errors[message][0] }, { status: errors[message][1], headers: noStore });
     if ((error as { code?: number }).code === 11000) return NextResponse.json({ error: 'This category change was already recorded.' }, { status: 409, headers: noStore });

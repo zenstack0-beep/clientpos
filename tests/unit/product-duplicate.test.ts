@@ -19,10 +19,13 @@ describe('product duplication', () => {
     expect(source.onHand).toBe('45');
   });
 
-  it('rejects duplicate drafts without a new valid SKU', () => {
-    expect(() => buildProductDuplicateInput({
+  it('allows blank codes on a duplicate, but rejects invalid entered SKUs', () => {
+    const draft = {
       name: 'Copy', sku: '', barcode: '', description: '', brand: '', category: 'Food', type: 'food',
       unitId: 'pack', cost: '0.00', retailPrice: '0.00', minimumStock: '4', trackStock: true
-    })).toThrow();
+    };
+    expect(buildProductDuplicateInput(draft)).toMatchObject({ sku: '', barcode: '' });
+    expect(() => buildProductDuplicateInput({ ...draft, sku: 'bad sku' })).toThrow();
+    expect(() => buildProductDuplicateInput({ ...draft, sku: ':internal-key' })).toThrow();
   });
 });

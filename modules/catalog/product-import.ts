@@ -1,3 +1,6 @@
+import { productSkuKey } from '@/lib/catalog/product-codes';
+import { isAllowedProductBrand, type ProductBrand } from '@/lib/catalog/product-brands';
+import { isActiveProductType, type ProductTypeOption } from '@/lib/catalog/product-types';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal } from '@/lib/financial/decimal';
 import type { z } from 'zod';
@@ -18,7 +21,7 @@ export async function importProductsInTransaction(database: Db, session: ClientS
     return { importId: command.importId, createdProductIds: previous.createdProductIds, createdProductCount: previous.createdProductCount, skippedRowCount: previous.skippedRowCount, duplicate: true };
   }
 
-  const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session, projection: { categories: 1, inactiveCategories: 1, units: 1 } });
+  const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; productTypes?: ProductTypeOption[]; productBrands?: ProductBrand[]; units: Array<{ id: string; precision: number }> }>('catalog_config').findOne({ _id: 'main' }, { session, projection: { categories: 1, inactiveCategories: 1, productTypes: 1, productBrands: 1, units: 1 } });
   if (!config) throw new Error('PRODUCT_IMPORT_CONFIGURATION_MISSING');
   const activeCategories = new Set(config.categories.filter(category => !config.inactiveCategories?.includes(category)));
   const units = new Map(config.units.map(unit => [unit.id, unit]));
@@ -27,7 +30,7 @@ export async function importProductsInTransaction(database: Db, session: ClientS
     ? await database.collection<{ id: string; name: string }>('suppliers').find({ id: { $in: supplierIds }, active: true }, { session, projection: { _id: 0, id: 1, name: 1 } }).toArray()
     : [];
   const supplierNames = new Map(suppliers.map(supplier => [supplier.id, supplier.name]));
-  const skuKeys = command.rows.map(row => row.record.sku.toLowerCase());
+  const skuKeys = command.rows.map(row => row.record.sku.toLowerCase()).filter(Boolean);
   const barcodes = command.rows.map(row => row.record.barcode).filter(Boolean);
   const duplicateFilter: Record<string, unknown>[] = [{ skuNormalized: { $in: skuKeys } }];
   if (barcodes.length) duplicateFilter.push({ barcode: { $in: barcodes } });
@@ -37,12 +40,12 @@ export async function importProductsInTransaction(database: Db, session: ClientS
   const now = new Date();
   const documents = command.rows.map(({ recordId, record }) => {
     const unit = units.get(record.unitId);
-    if (!activeCategories.has(record.category) || !unit || decimal(record.minimumStock).decimalPlaces() > unit.precision) throw new Error('INVALID_PRODUCT_CONFIGURATION');
+    if (!activeCategories.has(record.category) || !isActiveProductType(record.type, config) || !isAllowedProductBrand(record.brand, config) || !unit || decimal(record.minimumStock).decimalPlaces() > unit.precision) throw new Error('INVALID_PRODUCT_CONFIGURATION');
     if (record.supplierId && !supplierNames.has(record.supplierId)) throw new Error('INVALID_PRODUCT_SUPPLIER');
     if (decimal(record.retailPrice).lt(record.cost) || (record.wholesalePrice && decimal(record.wholesalePrice).isPositive() && decimal(record.wholesalePrice).lt(record.cost))) throw new Error('INVALID_PRODUCT_PRICING');
     const supplierName = record.supplierId ? supplierNames.get(record.supplierId) : undefined;
     return {
-      id: recordId, name: record.name, sku: record.sku, skuNormalized: record.sku.toLowerCase(),
+      id: recordId, name: record.name, sku: record.sku, skuNormalized: productSkuKey(record.sku, recordId),
       ...(record.barcode ? { barcode: record.barcode } : {}), description: record.description, brand: record.brand,
       ...(record.supplierId && supplierName ? { supplierId: record.supplierId, supplierName } : {}),
       category: record.category, type: record.type, unitId: record.unitId, cost: Decimal128.fromString(record.cost),

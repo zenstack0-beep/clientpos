@@ -13,6 +13,7 @@ const owner = { id: 'owner-test', name: 'Test Owner', role: 'owner' };
 const tech = { id: 'tech-test', name: 'Test Technician', role: 'service_technician' };
 function fixture(financial = true) {
   return {
+    generatedAt: '2026-12-13T06:00:00.000Z',
     range: { from: '2026-12-01', to: '2026-12-13' },
     operations: {
       farm: { activeTanks: 2, liveFish: 42, batches: 3, produced: '18', mortalityQuantity: '1' },
@@ -34,6 +35,7 @@ describe('module dashboards', () => {
     expect(load).toHaveBeenCalledWith(database, owner, { divisionId: 'fish-farm', from: '2026-12-01', to: '2026-12-13', locationId: null });
     expect(html).toContain('Fish Farm dashboard');
     expect(html).toContain('>42<');
+    for (const label of ['Today', 'This week', 'This month', 'This year', 'Apply range']) expect(html).toContain(label);
     expect(html).not.toContain('Service income');
     expect(findOne).not.toHaveBeenCalled();
   });
@@ -52,6 +54,18 @@ describe('module dashboards', () => {
     expect(html).toContain('Open jobs');
     expect(html).not.toContain('Service income');
     expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('adds income, expenses and profit without replacing operational cards', async () => {
+    const summary = fixture();
+    summary.financial!.divisionPerformance = {
+      grossSales: '100.00', salesReturns: '5.00', otherIncome: '0.00', income: '95.00', directCosts: '10.00',
+      salary: '15.00', manualExpenses: '3.00', drawerExpenses: '0.00', diesel: '0.00', otherCosts: '0.00',
+      expenses: '28.00', profit: '67.00', manualCategories: [{ id: 'transport', label: 'Transport', amount: '3.00' }]
+    };
+    load.mockResolvedValueOnce(summary);
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm' }));
+    for (const item of ['>Income<', '>Expenses<', '>Profit<', '95.00', '28.00', '67.00', 'Fish produced', 'Transport']) expect(html).toContain(item);
   });
 
   it('leaves the existing tools available if dashboard data fails', async () => {

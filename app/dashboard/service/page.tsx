@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { parseOverviewRange } from "@/modules/dashboard/date-range";
 import { ModuleDashboard } from '../overview/module-dashboard';
 import { readServiceWorklist, serviceWorklistFilter, serviceWorklistPageSize, serviceWorklistStatuses } from '@/lib/service/worklist';
 import { pagination, type PageQuery } from '@/lib/pagination';
@@ -39,6 +40,10 @@ function publicJob(row: Record<string, unknown>, canViewCosts: boolean): Service
 export default async function AquariumServicePage({ searchParams }: { searchParams: Promise<PageQuery> }) {
   const { user, database } = await requireUser();
   const params = await searchParams;
+  const requestedFrom = typeof params.from === 'string' ? params.from : null;
+  const requestedTo = typeof params.to === 'string' ? params.to : null;
+  const reportRange = parseOverviewRange(requestedFrom, requestedTo);
+  const invalidRange = !reportRange && Boolean(requestedFrom || requestedTo);
   if (!hasPermission(user.role, 'service.manage')) return <section className="offline-page"><h1>Access denied</h1><p>Your role cannot manage aquarium service jobs.</p><Link href="/dashboard">Back to overview</Link></section>;
   const technicianScope = user.role === 'service_technician' ? { assignedTechnicianId: user.id } : {};
   const query = readServiceWorklist(params);
@@ -86,7 +91,7 @@ export default async function AquariumServicePage({ searchParams }: { searchPara
   const safeLocationRows = locations.map(row => ({ id: String(row.id), customerId: String(row.customerId), customerName: String(row.customerName), name: String(row.name), address: String(row.address) }));
   const activeCustomerIds = new Set(safeCustomers.map(customer => customer.id));
   const safeLocations = safeLocationRows.filter(location => activeCustomerIds.has(location.customerId));
-  return <div className="dashboard-shell"><section className={`dashboard-main ${styles.workspace}`}><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Aquarium service</h1><span className="user-chip">{user.name}</span></header><div className={styles.overview}><Suspense fallback={null}><ModuleDashboard database={database} user={user} divisionId="aquarium-service"/></Suspense></div>{(user.role === 'owner' || user.role === 'manager') && <ServiceSectionTabs active="jobs"/>}<div className="module-intro"><div className="module-icon"><Wrench size={20}/></div><div><p className="eyebrow">SERVICE OPERATIONS</p><h2>Jobs and technician schedule</h2><p>Schedule work against shared customer records, track technician progress, and keep an append-only job history.</p></div>{user.role === 'service_technician' && <Link className="outline-button" href="/dashboard/service/calendar">My calendar</Link>}</div><section className="form-panel service-worklist-toolbar" aria-label="Filter service jobs">
+  return <div className="dashboard-shell"><section className={`dashboard-main ${styles.workspace}`}><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><h1>Aquarium service</h1><span className="user-chip">{user.name}</span></header><div className={styles.overview}><Suspense fallback={null}>{invalidRange && <p className="form-error" role="alert">Choose a valid date range of up to 366 days. Showing today instead.</p>}<ModuleDashboard database={database} user={user} divisionId="aquarium-service" from={reportRange?.range.from} to={reportRange?.range.to}/></Suspense></div>{(user.role === 'owner' || user.role === 'manager') && <ServiceSectionTabs active="jobs"/>}<div className="module-intro"><div className="module-icon"><Wrench size={20}/></div><div><p className="eyebrow">SERVICE OPERATIONS</p><h2>Jobs and technician schedule</h2><p>Schedule work against shared customer records, track technician progress, and keep an append-only job history.</p></div>{user.role === 'service_technician' && <Link className="outline-button" href="/dashboard/service/calendar">My calendar</Link>}</div><section className="form-panel service-worklist-toolbar" aria-label="Filter service jobs">
     <form action="/dashboard/service" method="get">
       <label>Search service jobs<input type="search" name="q" defaultValue={query.search} maxLength={80} placeholder="Job number, customer, site or technician"/></label>
       <label>Status<select name="status" defaultValue={status}>{serviceWorklistStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

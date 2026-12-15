@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   const parsed = productImportPreviewSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'The product-code preview is invalid.' }, { status: 400, headers: noStore });
 
-  const skus = [...new Set(parsed.data.rows.map(row => row.sku.toLowerCase()))];
+  const skus = [...new Set(parsed.data.rows.map(row => row.sku.toLowerCase()).filter(Boolean))];
   const barcodes = [...new Set(parsed.data.rows.map(row => row.barcode).filter(Boolean))];
   const clauses: Record<string, unknown>[] = [{ skuNormalized: { $in: skus } }];
   if (barcodes.length) clauses.push({ barcode: { $in: barcodes } });

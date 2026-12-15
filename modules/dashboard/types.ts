@@ -1,3 +1,5 @@
+import type { DivisionPerformance } from './division-performance';
+
 export type OverviewRange = { from: string; to: string };
 export type OverviewDivisionOption = { id: string; name: string };
 export type OverviewLocationOption = { id: string; name: string; divisionIds: string[] };
@@ -11,6 +13,7 @@ export type OverviewSummary = {
   locations: OverviewLocationOption[];
   permissions: { financial: boolean; inventory: boolean; farm: boolean; service: boolean };
   financial: null | {
+    divisionPerformance?: DivisionPerformance | null;
     salesAmount: string;
     shopSalesIncluded: boolean;
     salesCount: number;

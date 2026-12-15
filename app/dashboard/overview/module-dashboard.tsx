@@ -1,3 +1,5 @@
+import { DivisionPerformanceCards } from './division-performance-cards';
+import { overviewPresetRange, overviewPresets } from '@/modules/dashboard/date-range';
 import Link from 'next/link';
 import type { Db } from 'mongodb';
 import { DashboardMetricCards, type DashboardMetric } from './dashboard-metric-cards';
@@ -19,6 +21,8 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
   if (!summary) return null;
 
   const { farm, service } = summary.operations;
+  const path = isFarm ? '/dashboard/farm' : '/dashboard/service';
+  const performance = summary.financial?.divisionPerformance;
   const finance = summary.financial?.serviceFinance;
   const metrics: DashboardMetric[] = [];
   if (isFarm && farm) {
@@ -30,10 +34,10 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
       { label: 'Fish lost', value: farm.mortalityQuantity, hint: 'In selected period' }
     );
   }
+  const business = performance || (!isFarm && finance) ? await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { _id: 0, settings: 1 } }) : null;
+  const { currencySymbol } = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
   if (!isFarm && service) {
     if (finance) {
-      const business = await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { _id: 0, settings: 1 } });
-      const { currencySymbol } = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
       const money = (value: string) => `${currencySymbol} ${Number(value).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       metrics.push(
         { label: 'Service income', value: money(finance.netInvoiced), hint: 'Invoiced, net of returns' },
@@ -47,9 +51,22 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
       { label: 'Overdue jobs', value: service.overdueJobs, hint: 'Current' }
     );
   }
-  if (!metrics.length) return null;
+  if (!metrics.length && !performance) return null;
   return <section className="bw-overview-widget" aria-label={heading}>
     <header className="bw-overview-widget-head"><h2>{heading}</h2><small>{summary.range.from} to {summary.range.to}</small></header>
+    <div className="bw-finance-period">
+      <div className="bw-finance-presets" aria-label="Reporting periods">{overviewPresets.filter(([id]) => ['today', 'this-week', 'this-month', 'this-year'].includes(id)).map(([id, label]) => {
+        if (id === 'custom') return null;
+        const range = overviewPresetRange(id, new Date(summary.generatedAt));
+        return <Link key={id} className="outline-button" href={path + '?' + new URLSearchParams(range)} aria-current={range.from === summary.range.from && range.to === summary.range.to ? 'true' : undefined}>{label}</Link>;
+      })}</div>
+      <form className="bw-overview-date-inputs bw-finance-custom" action={path} aria-label="Custom financial date range">
+        <label>From<input name="from" type="date" defaultValue={summary.range.from} required/></label>
+        <label>To<input name="to" type="date" defaultValue={summary.range.to} required/></label>
+        <button className="outline-button" type="submit">Apply range</button>
+      </form>
+    </div>
+    {performance ? <DivisionPerformanceCards totals={performance} range={summary.range} division={divisionId} currency={currencySymbol}/> : summary.financial?.divisionPerformance === null ? <p className="bw-overview-disclosure">Income and expenses are temporarily unavailable.</p> : null}
     <DashboardMetricCards metrics={metrics}/>
     {!isFarm && finance && <p><Link className="outline-button" href={`/dashboard/service/invoices?from=${encodeURIComponent(summary.range.from)}&to=${encodeURIComponent(summary.range.to)}`}>View service invoices</Link></p>}
   </section>;

@@ -12,6 +12,8 @@ import { CustomerForm } from '@/app/dashboard/customers/customer-form';
 import { FarmWorkspace } from '@/app/dashboard/farm/farm-workspace';
 import { PaymentForm } from '@/app/dashboard/payments/payment-form';
 import { PosWorkspace } from '@/app/dashboard/pos/pos-workspace';
+import { legacyProductBrands, type ProductBrand } from '@/lib/catalog/product-brands';
+import { defaultProductTypes, type ProductTypeOption } from '@/lib/catalog/product-types';
 import { ProductForm } from '@/app/dashboard/products/product-form';
 import { PurchaseForm } from '@/app/dashboard/purchases/purchase-form';
 import { ServiceWorkspace } from '@/app/dashboard/service/service-workspace';
@@ -33,7 +35,7 @@ type ProductRow = { id: string; name: string; sku: string; barcode?: string; cat
 type CustomerRow = { id: string; name: string; companyName: string; type: string; creditLimit: string; balance: string; advance: string; phone: string };
 type CachedWorkspace = {
   products: ProductRow[]; customers: CustomerRow[]; suppliers: Array<{ id: string; name: string; balance: string; advance: string }>;
-  units: Array<{ id: string; name: string; precision: number }>; categories: string[];
+  units: Array<{ id: string; name: string; precision: number }>; categories: string[]; productTypes: ProductTypeOption[]; brands: string[];
   locations: Array<{ id: string; name: string; divisionIds: string[] }>;
   balances: Record<string, { onHand: string; available: string; unitCost: string; value: string }>;
   availableStock: Record<string, string>;
@@ -98,6 +100,12 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
   const units = (Array.isArray(catalog.units) ? catalog.units : []).filter((row): row is DataRow => !!row && typeof row === 'object').map(row => ({ id: String(row.id || ''), name: String(row.name || row.id || 'Unit'), precision: Number(row.precision || 3) }));
   const inactiveCategories = new Set((Array.isArray(catalog.inactiveCategories) ? catalog.inactiveCategories : []).map(String));
   const categories = (Array.isArray(catalog.categories) ? catalog.categories : []).map(String).filter((value: string) => value.trim() && !inactiveCategories.has(value));
+  const productTypes = (Array.isArray(catalog.productTypes)
+    ? catalog.productTypes.filter((row): row is ProductTypeOption => !!row && typeof row === 'object' && typeof row.id === 'string' && typeof row.label === 'string')
+    : defaultProductTypes).filter(row => !row.inactive);
+  const brands = (Array.isArray(catalog.productBrands)
+    ? catalog.productBrands.filter((row): row is ProductBrand => !!row && typeof row === 'object' && typeof row.label === 'string')
+    : legacyProductBrands((byCollection.get('products') || []).map(row => row.data.brand))).filter(row => !row.inactive).map(row => row.label);
   const unitMap = new Map(units.map(unit => [unit.id, unit]));
   const cachedBalances = byCollection.get('stock_balances') || [];
   const balances: CachedWorkspace['balances'] = {}, availableStock: CachedWorkspace['availableStock'] = {};
@@ -142,7 +150,7 @@ async function loadCachedWorkspace(profile: OfflineProfile): Promise<CachedWorks
   }
   const isActive = (data: DataRow) => data.status !== 'inactive' && data.deleted !== true;
   return {
-    products, customers, suppliers, units, categories,
+    products, customers, suppliers, units, categories, productTypes, brands,
     locations, balances, availableStock,
     tanks: (byCollection.get('farm_tanks') || []).map(row => row.data).filter(isActive),
     batches: (byCollection.get('fish_batches') || []).map(row => row.data).filter(isActive),
@@ -212,7 +220,7 @@ export function OfflineWorkspace() {
 
   if (!workspace) return <main className="erp-offline-loading"><span className="brand-mark">BW</span><p>{error || 'Opening your encrypted workspace…'}</p>{error && <section className="erp-offline-first-use"><span>Your local cache could not be opened. Reconnect, then sign in normally to rebuild this device’s workspace.</span><Link href="/login">Go to sign in</Link></section>}</main>;
 
-  const productForm = hasPermission(profile.role, 'products.manage') ? <ProductForm categories={workspace.categories} units={workspace.units} suppliers={workspace.suppliers} userId={profile.id} defaultLowStockLevel={workspace.defaultLowStockLevel}/> : null;
+  const productForm = hasPermission(profile.role, 'products.manage') ? <ProductForm brands={workspace.brands} productTypes={workspace.productTypes} categories={workspace.categories} units={workspace.units} suppliers={workspace.suppliers} userId={profile.id} defaultLowStockLevel={workspace.defaultLowStockLevel}/> : null;
   const customerForm = hasPermission(profile.role, 'customers.manage') ? <CustomerForm userId={profile.id}/> : null;
   const paymentParties = (kind: 'customer' | 'supplier') => kind === 'customer' ? workspace.customers.map(customer => ({ id: customer.id, name: customer.name, balance: customer.balance })) : workspace.suppliers.map(supplier => ({ id: supplier.id, name: supplier.name, balance: supplier.balance }));
   const purchaseProducts = workspace.products.map(product => ({ id: product.id, name: product.name, sku: product.sku, unitId: product.unitId, unitName: product.unitName, latestCost: product.latestCost }));

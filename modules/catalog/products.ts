@@ -1,3 +1,6 @@
+import { productSkuKey } from '@/lib/catalog/product-codes';
+import { isAllowedProductBrand, type ProductBrand } from '@/lib/catalog/product-brands';
+import { isActiveProductType, type ProductTypeOption } from '@/lib/catalog/product-types';
 import { createHash, randomUUID } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money } from '@/lib/financial/decimal';
@@ -30,10 +33,12 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   if (product.revision !== command.expectedRevision) throw new Error('PRODUCT_REVISION_CONFLICT');
 
   const changes = command.changes;
-  const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; units: Array<{ id: string; precision: number }> }>('catalog_config')
-    .findOne({ _id: 'main' }, { session, projection: { categories: 1, inactiveCategories: 1, units: 1 } });
+  const config = await database.collection<{ _id: string; categories: string[]; inactiveCategories?: string[]; productTypes?: ProductTypeOption[]; productBrands?: ProductBrand[]; units: Array<{ id: string; precision: number }> }>('catalog_config')
+    .findOne({ _id: 'main' }, { session, projection: { categories: 1, inactiveCategories: 1, productTypes: 1, productBrands: 1, units: 1 } });
   const activeCategories = config?.categories.filter(category => !config.inactiveCategories?.includes(category)) || [];
   if (changes.category !== undefined && changes.category !== product.category && !activeCategories.includes(changes.category)) throw new Error('PRODUCT_CATEGORY_UNAVAILABLE');
+  if (changes.brand !== undefined && changes.brand !== (product.brand || '') && !isAllowedProductBrand(changes.brand, config)) throw new Error('PRODUCT_BRAND_UNAVAILABLE');
+  if (changes.type !== undefined && changes.type !== product.type && !isActiveProductType(changes.type, config)) throw new Error('PRODUCT_TYPE_UNAVAILABLE');
   if (changes.minimumStock !== undefined && !decimal(changes.minimumStock).eq(asText(product.minimumStock))) {
     const unit = config?.units.find(row => row.id === product.unitId);
     if (!unit || decimal(changes.minimumStock).decimalPlaces() > unit.precision) throw new Error('PRODUCT_UNIT_PRECISION_INVALID');
@@ -58,7 +63,7 @@ export async function updateProductInTransaction(database: Db, session: ClientSe
   if (changes.minimumStock !== undefined && !decimal(changes.minimumStock).eq(asText(product.minimumStock))) {
     set.minimumStock = Decimal128.fromString(changes.minimumStock); changedFields.push('minimumStock');
   }
-  if (changes.sku !== undefined && changes.sku !== product.sku) { set.sku = changes.sku; set.skuNormalized = changes.sku.toLowerCase(); changedFields.push('sku'); }
+  if (changes.sku !== undefined && changes.sku !== product.sku) { set.sku = changes.sku; set.skuNormalized = productSkuKey(changes.sku, product.id); changedFields.push('sku'); }
   if (changes.barcode !== undefined && changes.barcode !== (product.barcode || '')) {
     if (changes.barcode) set.barcode = changes.barcode; else unset.barcode = '';
     changedFields.push('barcode');

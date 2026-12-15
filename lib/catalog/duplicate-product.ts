@@ -8,7 +8,7 @@ export type ProductDuplicateDraft = {
   brand: string;
   supplierId?: string;
   category: string;
-  type: 'live_fish' | 'equipment' | 'accessory' | 'food' | 'medicine' | 'consumable' | 'service' | 'non_stock';
+  type: string;
   unitId: string;
   cost: string;
   retailPrice: string;
