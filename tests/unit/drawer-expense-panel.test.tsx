@@ -15,7 +15,7 @@ vi.mock('@/modules/expenses/operating-expenses', () => ({
 }));
 
 it('shows posted drawer history and totals without merging them with manual expenses', async () => {
-  const database = {} as Awaited<ReturnType<typeof requireUser>>['database'];
+  const database = { collection: () => ({ findOne: async () => null }) } as unknown as Awaited<ReturnType<typeof requireUser>>['database'];
   vi.mocked(requireUser).mockResolvedValue({ user: { name: 'Accountant', role: 'accountant' }, database } as Awaited<ReturnType<typeof requireUser>>);
   vi.mocked(readDrawerExpenses).mockResolvedValue({
     amount: '90.02', paging: pagination('1', 26),

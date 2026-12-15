@@ -1,5 +1,6 @@
 import { MongoServerError, type Db } from 'mongodb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPENSE_CATEGORY_COLLECTION } from '@/modules/expenses/categories';
 import { POST } from '@/app/api/expenses/route';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { expenseDraftSchema, expenseFiltersSchema } from '@/lib/validation/operating-expenses';
@@ -28,6 +29,7 @@ function fakeMongo() {
   });
   const aggregate = vi.fn(() => ({ toArray: async () => [] }));
   const collection = vi.fn((name: string) => {
+    if (name === EXPENSE_CATEGORY_COLLECTION) return { findOne: async () => null };
     if (name !== OPERATING_EXPENSES_COLLECTION) throw new Error('Unexpected collection');
     return { insertOne, findOne, aggregate };
   });
@@ -76,7 +78,7 @@ describe('manual operating expenses', () => {
     expect(expenseFiltersSchema.safeParse({ division: 'fish-farm', category: 'rent' }).success).toBe(false);
   });
 
-  it('stores only a scoped decimal expense, with safe retry and no other collections touched', async () => {
+  it('stores only a scoped decimal expense, with safe retry and no postings to other registers', async () => {
     const { database, rows, collection } = fakeMongo();
     const result = await recordOperatingExpense(database, actor, draft, clock);
     expect(result.expense.amount).toBe('1245.50');
@@ -86,7 +88,7 @@ describe('manual operating expenses', () => {
     await expect(recordOperatingExpense(database, { ...actor, id: 'another-user' }, draft, clock)).rejects.toThrow('EXPENSE_DUPLICATE_CONFLICT');
     expect(rows.size).toBe(1);
     expect(rows.get(input.eventId)).toMatchObject({ divisionId: draft.divisionId, categoryId: draft.categoryId, createdByUserId: actor.id });
-    expect(collection.mock.calls).toEqual(Array.from({ length: 4 }, () => [OPERATING_EXPENSES_COLLECTION]));
+    expect(collection.mock.calls.flat()).toEqual(Array.from({ length: 4 }, () => [OPERATING_EXPENSES_COLLECTION, EXPENSE_CATEGORY_COLLECTION]).flat());
   });
 
   it('limits rows and totals to the accounting viewer’s selected division/category/date', async () => {
@@ -118,6 +120,6 @@ describe('manual operating expenses', () => {
     const invalid = await POST(request({ ...input, categoryId: 'salary' }));
     expect(invalid.status).toBe(400);
     expect(invalid.headers.get('cache-control')).toBe('private, no-store');
-    expect(collection).not.toHaveBeenCalled();
+    expect(collection).toHaveBeenCalledWith(EXPENSE_CATEGORY_COLLECTION);
   });
 });

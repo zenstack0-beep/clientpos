@@ -2,18 +2,18 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { expenseCategories, expenseCategory, type ExpenseDivision } from '@/lib/validation/operating-expenses';
+import type { ExpenseCategory, ExpenseDivision } from '@/lib/validation/operating-expenses';
 import styles from './expenses.module.css';
 
 const subscribe = () => () => undefined;
 const hydrated = () => true;
 const serverRendered = () => false;
 
-export function ExpenseForm({ division, today }: { division: ExpenseDivision; today: string }) {
+export function ExpenseForm({ division, today, categories }: { division: ExpenseDivision; today: string; categories: ExpenseCategory[] }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribe, hydrated, serverRendered);
   const [categoryId, setCategoryId] = useState('');
-  const category = expenseCategory(division, categoryId);
+  const category = categories.find(row => row.id === categoryId);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const inFlight = useRef(false);
@@ -76,8 +76,8 @@ export function ExpenseForm({ division, today }: { division: ExpenseDivision; to
     <p className={styles.muted}>Only record costs that are not already in a linked register. Saving does not send a payment or post to cash, bank, or accounting.</p>
     <form method="post" onSubmit={submit}>
       <fieldset className={styles.fields} disabled={!ready || busy}>
-        <label>Category<select name="categoryId" required value={categoryId} onChange={event => setCategoryId(event.target.value)}>
-          <option value="">Choose a category</option>{expenseCategories[division].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        <label>Category<select name="categoryId" required value={category?.id ?? ''} onChange={event => setCategoryId(event.target.value)}>
+          <option value="">Choose a category</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>
         {category?.subcategories && <label>Subcategory<select key={category.id} name="subcategoryId" required defaultValue="">
           <option value="">Choose a subcategory</option>{category.subcategories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}

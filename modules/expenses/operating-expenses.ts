@@ -4,7 +4,8 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { money } from '@/lib/financial/decimal';
 import { pagination } from '@/lib/pagination';
 import { businessDateToday } from '@/lib/timezone';
-import { expenseDraftSchema, type ExpenseDivision, type ExpenseDraft, type ExpenseFilters } from '@/lib/validation/operating-expenses';
+import { readExpenseCategories } from './categories';
+import { expenseDraftForCategories, expensePayloadSchema, type ExpenseDivision, type ExpenseDraft, type ExpenseFilters } from '@/lib/validation/operating-expenses';
 
 export const OPERATING_EXPENSES_COLLECTION = 'operating_expenses';
 type Actor = { id: string; name: string; role: string };
@@ -42,7 +43,7 @@ function publicExpense(row: ExpenseRow) {
 
 export async function recordOperatingExpense(database: Db, actor: Actor, input: ExpenseDraft, now = new Date()) {
   if (!canRecordOperatingExpenses(actor.role)) throw new Error('EXPENSE_FORBIDDEN');
-  const draft = expenseDraftSchema.parse(input);
+  const draft = expensePayloadSchema.parse(input);
   if (draft.expenseDate > businessDateToday(now)) throw new Error('EXPENSE_FUTURE_DATE');
 
   const amount = money(draft.amount).toFixed(2);
@@ -56,6 +57,14 @@ export async function recordOperatingExpense(database: Db, actor: Actor, input: 
   };
   // A retry of the same request is safe; this collection never modifies stock or ledgers.
   const expenses = database.collection<ExpenseRow>(OPERATING_EXPENSES_COLLECTION);
+  const config = await readExpenseCategories(database, draft.divisionId);
+  const validation = expenseDraftForCategories(config.categories).safeParse(draft);
+  if (!validation.success) {
+    const existing = await expenses.findOne({ _id: row._id, divisionId: row.divisionId });
+    if (existing?.createdByUserId === actor.id && existing.requestHash === requestHash) return { expense: publicExpense(existing), duplicate: true };
+    if (existing) throw new Error('EXPENSE_DUPLICATE_CONFLICT');
+    throw new Error('EXPENSE_CATEGORY_INVALID:' + (validation.error.issues[0]?.message ?? 'Choose an active category.'));
+  }
   try {
     await expenses.insertOne(row);
     return { expense: publicExpense(row), duplicate: false };

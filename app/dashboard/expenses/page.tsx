@@ -3,11 +3,13 @@ import { ChevronLeft, ExternalLink, Wallet } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
 import type { PageQuery } from '@/lib/pagination';
 import { businessDateToday } from '@/lib/timezone';
-import { expenseCategories, expenseCategory, expenseDivisionSchema, expenseDivisions, expenseFiltersSchema } from '@/lib/validation/operating-expenses';
+import { expenseDivisionSchema, expenseDivisions, expenseFilterPayloadSchema } from '@/lib/validation/operating-expenses';
 import { readDrawerExpenses } from '@/modules/expenses/drawer-expenses';
 import { readLinkedExpenseSources } from '@/modules/expenses/linked-sources';
 import { canReadOperatingExpenses, canRecordOperatingExpenses, readManualExpenses } from '@/modules/expenses/operating-expenses';
 import { ListPagination } from '../list-pagination';
+import { canManageExpenseCategories, readExpenseCategories } from '@/modules/expenses/categories';
+import { ExpenseCategoryManager } from './expense-category-manager';
 import { ExpenseForm } from './expense-form';
 import styles from './expenses.module.css';
 
@@ -21,9 +23,11 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   }
 
   const params = await searchParams;
-  const parsed = expenseFiltersSchema.safeParse({ division: params.division, from: params.from, to: params.to, category: params.category });
   const division = expenseDivisionSchema.safeParse(params.division).data ?? 'aquarium-shop';
-  const divisionName = expenseDivisions.find(item => item.id === division)?.label;
+  const divisionName = expenseDivisions.find(item => item.id === division)?.label ?? division;
+  const options = await readExpenseCategories(database, division);
+  const parsed = expenseFilterPayloadSchema.refine(filters => !filters.category || options.categories.some(row => row.id === filters.category))
+    .safeParse({ division: params.division, from: params.from, to: params.to, category: params.category });
   const [manual, sources, drawer] = parsed.success ? await Promise.all([
     readManualExpenses(database, user.role, parsed.data, params.page),
     readLinkedExpenseSources(database, division, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, user.role).catch(() => null),
@@ -56,7 +60,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         <label>From<input type="date" name="from" defaultValue={field('from')}/></label>
         <label>To<input type="date" name="to" defaultValue={field('to')}/></label>
         <label>Manual category<select key={division} name="category" defaultValue={field('category')}>
-          <option value="">All manual categories</option>{expenseCategories[division].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          <option value="">All manual categories</option>{options.categories.map(item => <option key={item.id} value={item.id}>{item.label}{item.archived ? ' (removed)' : ''}</option>)}
         </select></label>
         <div className={styles.actions}><button className="outline-button" type="submit">Apply filters</button>
           <Link href={href + '?division=' + division} className="outline-button">Clear filters</Link></div>
@@ -96,7 +100,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       </> : <p role="status">Drawer expenses are temporarily unavailable.</p>}
     </section>}
 
-    {canRecordOperatingExpenses(user.role) && <ExpenseForm key={division} division={division} today={businessDateToday()}/>}
+    {canManageExpenseCategories(user.role) && <ExpenseCategoryManager key={division} division={division} divisionName={divisionName} initial={options}/>}
+    {canRecordOperatingExpenses(user.role) && <ExpenseForm key={division} division={division} today={businessDateToday()} categories={options.categories.filter(row => !row.archived)}/>}
 
     {manual && parsed.success && <section className="form-panel" id="manual-expense-history">
       <h2>Manually recorded expenses</h2>
@@ -107,7 +112,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       {manual.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
         <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th><th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>
         <tbody>{manual.rows.map(row => {
-          const category = expenseCategory(row.divisionId, row.categoryId);
+          const category = options.categories.find(item => item.id === row.categoryId);
           const subcategory = category?.subcategories?.find(item => item.id === row.subcategoryId);
           return <tr key={row.id}>
             <td>{row.expenseDate}</td><td>{category?.label ?? row.categoryId}{row.subcategoryId && <small>{subcategory?.label ?? row.subcategoryId}</small>}</td>
