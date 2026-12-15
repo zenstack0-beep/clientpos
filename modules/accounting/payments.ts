@@ -77,7 +77,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
     return { paymentId: duplicate.id, receiptNumber: duplicate.receiptNumber, amount: duplicate.amount.toString(), duplicate: true };
   }
   if (!await database.collection('divisions').findOne({ id: draft.divisionId, active: true }, { session, projection: { _id: 0, id: 1 } })) throw new Error('DIVISION_UNAVAILABLE');
-  const customer = await database.collection<{ id: string; name: string; active: boolean }>('customers').findOne({ id: draft.customerId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, active: 1 } });
+  const customer = await database.collection<{ id: string; name: string; active: boolean }>('customers').findOne({ id: draft.customerId }, { session, projection: { _id: 0, id: 1, name: 1, active: 1 } });
   if (!customer) throw new Error('CUSTOMER_UNAVAILABLE');
   const cashSession = await resolveCashSession(database, session, actor, draft);
   const occurredAt = new Date(draft.occurredAt || Date.now()), now = new Date();
@@ -86,6 +86,7 @@ export async function createCustomerPaymentInTransaction(database: Db, session: 
   const requested = await allocateOldest(database, session, { collection: 'sales', allocationCollection: 'payment_allocations', entityField: 'customerId', entityId: customer.id, divisionId: draft.divisionId, paymentId: draft.paymentId, amount: paymentAmount });
   const projectedDue = decimal(currentBalance?.balance?.toString() || '0');
   const applied = Decimal.min(paymentAmount, requested.totalOpen, projectedDue);
+  if (customer.active !== true && applied.lt(paymentAmount)) throw new Error('ARCHIVED_CUSTOMER_PAYMENT_EXCEEDS_DUE');
   const advance = money(paymentAmount.minus(applied));
   if (applied.lt(requested.allocations.reduce((sum, row) => sum.plus(row.amount), new Decimal(0)))) throw new Error('CUSTOMER_LEDGER_RECONCILIATION_REQUIRED');
   await database.collection('customer_balances').updateOne({ customerId: customer.id }, {

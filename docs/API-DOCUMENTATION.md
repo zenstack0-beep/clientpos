@@ -28,6 +28,7 @@ Password reset, MFA, cryptographic device credentials, and custom role editing a
 | POST | `/api/products/import/preview` | `products.manage` | Check up to 100 validated CSV product codes against the current catalogue; read-only duplicate preview |
 | GET | `/api/products/imports` | `products.manage` | Read the 10 latest completed CSV import audit summaries, including row-level skipped reasons |
 | GET/POST | `/api/customers` | `customers.read` / `customers.manage` | Search directory and create customer |
+| PATCH | `/api/customers/[customerId]` | Owner or manager | Update a customer profile, archive, or restore with the current revision |
 | GET/POST | `/api/suppliers` | `suppliers.manage` | Search directory and create supplier |
 | GET/POST | `/api/sales` | `sales.read.all` or own / `sales.create` | Read recent invoices or post transactional shop sale |
 | POST | `/api/sales/{saleId}/returns` | `sales.refund` | Process a partial/full return with original-cost stock restoration, a cash refund linked to the cashier's open same-division session, or card/bank refund/customer credit, and balanced journal posting |

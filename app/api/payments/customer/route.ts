@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     if (code === 'PAYMENT_ID_CONFLICT') return NextResponse.json({ error: 'This payment ID belongs to another payment.' }, { status: 409 });
     if (code === 'DIVISION_UNAVAILABLE') return NextResponse.json({ error: 'This division is unavailable.' }, { status: 400 });
     if (code === 'CUSTOMER_UNAVAILABLE') return NextResponse.json({ error: 'This customer is unavailable.' }, { status: 400 });
+    if (code === 'ARCHIVED_CUSTOMER_PAYMENT_EXCEEDS_DUE') return NextResponse.json({ error: 'Archived customers can only pay their outstanding invoices in the selected division. Restore this customer to record an advance.' }, { status: 409 });
     if (code === 'CUSTOMER_LEDGER_RECONCILIATION_REQUIRED') return NextResponse.json({ error: 'Customer invoices and balance need reconciliation before this payment can be posted.' }, { status: 409 });
     if (code === 'CASH_SESSION_REQUIRED') return NextResponse.json({ error: 'Open your division cash register before receiving cash.' }, { status: 400 });
     if (code === 'CASH_SESSION_UNAVAILABLE') return NextResponse.json({ error: 'The cash session is closed, belongs to another cashier, or is for another division.' }, { status: 409 });

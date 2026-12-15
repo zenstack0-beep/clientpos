@@ -10,3 +10,12 @@ export const customerSchema = z.object({
 }).strict();
 
 export const customerQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
+
+export const customerMutationSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('edit'), revision: z.number().int().nonnegative(), customer: customerSchema.required() }).strict(),
+  z.object({ action: z.enum(['archive', 'restore']), revision: z.number().int().nonnegative() }).strict()
+]);
+
+export function canManageCustomerAccounts(role: string): boolean {
+  return role === 'owner' || role === 'manager';
+}
