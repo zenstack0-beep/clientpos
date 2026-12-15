@@ -2,15 +2,18 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import type { ExpenseCategory, ExpenseDivision } from '@/lib/validation/operating-expenses';
+import { useExpenseCategories } from './expense-category-provider';
+import type { ExpenseDivision } from '@/lib/validation/operating-expenses';
 import styles from './expenses.module.css';
 
 const subscribe = () => () => undefined;
 const hydrated = () => true;
 const serverRendered = () => false;
 
-export function ExpenseForm({ division, today, categories }: { division: ExpenseDivision; today: string; categories: ExpenseCategory[] }) {
+export function ExpenseForm({ division, today }: { division: ExpenseDivision; today: string }) {
   const router = useRouter();
+  const { catalogue } = useExpenseCategories();
+  const categories = catalogue.categories.filter(item => !item.archived);
   const ready = useSyncExternalStore(subscribe, hydrated, serverRendered);
   const [categoryId, setCategoryId] = useState('');
   const category = categories.find(row => row.id === categoryId);

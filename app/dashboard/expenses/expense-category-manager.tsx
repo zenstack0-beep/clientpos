@@ -1,19 +1,17 @@
 'use client';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useExpenseCategories, type ExpenseCategoryState } from './expense-category-provider';
 import type { ExpenseCategory, ExpenseDivision } from '@/lib/validation/operating-expenses';
 import styles from './expenses.module.css';
 
-type State = { revision: number; categories: ExpenseCategory[] };
 type Action = 'create' | 'rename' | 'archive' | 'restore';
 
-export function ExpenseCategoryManager({ division, divisionName, initial }: { division: ExpenseDivision; divisionName: string; initial: State }) {
-  const router = useRouter();
+export function ExpenseCategoryManager({ division, divisionName }: { division: ExpenseDivision; divisionName: string }) {
+  const { catalogue: state, setCatalogue } = useExpenseCategories();
   const panelId = useId();
   const nameField = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState(initial);
   const [edit, setEdit] = useState<ExpenseCategory | null>(null);
   const [remove, setRemove] = useState<string>();
   const [name, setName] = useState('');
@@ -28,11 +26,10 @@ export function ExpenseCategoryManager({ division, divisionName, initial }: { di
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ divisionId: division, expectedRevision: state.revision, action, categoryId, ...(label && { label }) })
       });
-      const result = await response.json() as State & { error?: string };
+      const result = await response.json() as ExpenseCategoryState & { error?: string };
       if (!response.ok) throw new Error(result.error || 'Could not save category.');
-      setState(result); setEdit(null); setRemove(undefined); setName('');
+      setCatalogue(result); setEdit(null); setRemove(undefined); setName('');
       setNotice({ text: action === 'archive' ? 'Removed from new expenses. Existing records are unchanged.' : 'Expense categories updated.' });
-      router.refresh();
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : 'Could not save category.', error: true });
     } finally { setBusy(false); }
