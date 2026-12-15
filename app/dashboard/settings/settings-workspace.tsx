@@ -8,6 +8,7 @@ import { businessSettingsSchema, defaultBusinessSettings, type BusinessSettings 
 import { commitOfflineOperation } from '@/lib/offline/outbox';
 import { readSettingsSynchronization, type SettingsSynchronization } from '@/lib/offline/settings-synchronization';
 import { useRouter } from 'next/navigation';
+import { centeredPopupFeatures } from '@/lib/ui-popup-position';
 import { BillDocument } from '../sales/[saleId]/bill-document';
 import { billPaperLayout, billPrintPageCss, resolveBillFormat, resolvePrintAlignment } from '../sales/[saleId]/bill-format';
 
@@ -32,7 +33,7 @@ async function readImage(event: ChangeEvent<HTMLInputElement>, setValue: (value:
 function printTestBill(sample: HTMLElement | null, settings: BusinessSettings) {
   const bill = sample?.querySelector('article[data-bill-format]');
   if (!bill) return false;
-  const popup = window.open('', '_blank', 'popup,width=760,height=790');
+  const popup = window.open('', '_blank', centeredPopupFeatures(window, { width: 760, height: 790 }));
   if (!popup) return false;
   popup.opener = null;
   const doc = popup.document;

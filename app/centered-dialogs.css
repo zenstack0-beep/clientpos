@@ -1,0 +1,14 @@
+@media screen {
+  /* All native workspace dialogs enter the top layer via showModal(). */
+  dialog:modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    block-size: fit-content;
+    max-inline-size: calc(100vw - 2rem);
+    max-block-size: calc(100vh - 2rem);
+    max-block-size: calc(100dvh - 2rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
