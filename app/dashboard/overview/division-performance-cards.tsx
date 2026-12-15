@@ -34,7 +34,7 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
       <p>Goods bought for stock and internal transfers are not expenses again. Stock is counted at cost when sold or consumed.</p>
       {division === 'fish-farm' && <p>Fish production and transfers are not Farm income. Only posted Farm income is counted here.</p>}
       <p><Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery}>View expenses</Link>{' '}
-        <Link className="outline-button" href={'/dashboard/staff?division=' + encodeURIComponent(division)}>View payroll</Link>{' '}
+        <Link className="outline-button" href={'/dashboard/staff?' + expenseQuery + '#salary-history'}>View payroll</Link>{' '}
         {division !== 'fish-farm' && <Link className="outline-button" href={(division === 'aquarium-shop' ? '/dashboard/sales?' : '/dashboard/service/invoices?') + dates}>View invoices</Link>}</p>
     </details>
   </section>;

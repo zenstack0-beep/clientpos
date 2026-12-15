@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
-import { issueAtAverageCost, receiveAtWeightedAverage, type StockCost } from '@/modules/costing/weighted-average';
+import { issueAtBookValue, receiveAtBookValue, receiveAtWeightedAverage, type RecordedStockCost, type StockCost } from '@/modules/costing/weighted-average';
 
 export type InventoryMovement = {
   id: string;
@@ -30,13 +30,13 @@ export function receiveMovement(input: Omit<InventoryMovement, 'kind' | 'quantit
 export function transferStock(input: {
   operationId: string; transferId: string; productId: string; divisionId: string;
   sourceLocationId: string; destinationLocationId: string; quantity: string; occurredAt: string;
-}, source: StockCost, destination: StockCost) {
+}, source: RecordedStockCost, destination: RecordedStockCost) {
   if (input.sourceLocationId === input.destinationLocationId) throw new Error('Source and destination locations must differ.');
-  const qty = quantity(input.quantity), sourceUnitCost = decimal(source.averageUnitCost);
-  const issued = issueAtAverageCost(source, qty.toFixed(3));
-  const received = receiveAtWeightedAverage(destination, { quantity: qty.toFixed(3), unitCost: sourceUnitCost.toFixed(8) });
-  const value = money(sourceUnitCost.times(qty)).toFixed(2);
-  const shared = { operationId: input.operationId, productId: input.productId, divisionId: input.divisionId, transferId: input.transferId, occurredAt: input.occurredAt, unitCost: sourceUnitCost.toFixed(8), totalCost: value };
+  const qty = quantity(input.quantity);
+  const issued = issueAtBookValue(source, qty.toFixed(3));
+  const value = issued.costOfIssue;
+  const received = receiveAtBookValue(destination, qty.toFixed(3), value);
+  const shared = { operationId: input.operationId, productId: input.productId, divisionId: input.divisionId, transferId: input.transferId, occurredAt: input.occurredAt, unitCost: issued.unitCostOfIssue, totalCost: value };
   return {
     source: issued.remaining,
     destination: received,
@@ -57,7 +57,7 @@ export function adjustInventory(input: {
   quantityDelta: string;
   unitCost?: string;
   occurredAt: string;
-}, current: StockCost, precision = 3) {
+}, current: RecordedStockCost, precision = 3) {
   const delta = quantity(input.quantityDelta, precision);
   const onHand = quantity(current.quantity, precision);
   if (delta.isZero()) throw new Error('INVALID_ADJUSTMENT_QUANTITY');
@@ -66,10 +66,9 @@ export function adjustInventory(input: {
   const amount = delta.abs();
   const unitCost = delta.isPositive() ? decimal(input.unitCost || '0') : decimal(current.averageUnitCost);
   if (unitCost.isNegative()) throw new Error('INVALID_ADJUSTMENT_COST');
-  const adjusted = delta.isPositive()
-    ? receiveAtWeightedAverage(current, { quantity: amount.toFixed(precision), unitCost: unitCost.toFixed(8) })
-    : issueAtAverageCost(current, amount.toFixed(precision)).remaining;
-  const totalCost = money(amount.times(unitCost)).toFixed(2);
+  const issue = delta.isNegative() ? issueAtBookValue(current, amount.toFixed(precision)) : null;
+  const totalCost = issue?.costOfIssue ?? money(amount.times(unitCost)).toFixed(2);
+  const adjusted = issue?.remaining ?? receiveAtBookValue(current, amount.toFixed(precision), totalCost);
 
   return {
     balance: adjusted,
@@ -81,7 +80,7 @@ export function adjustInventory(input: {
       locationId: input.locationId,
       kind: 'adjustment' as const,
       quantityDelta: delta.toFixed(precision),
-      unitCost: unitCost.toFixed(8),
+      unitCost: issue?.unitCostOfIssue ?? unitCost.toFixed(8),
       totalCost,
       occurredAt: input.occurredAt
     },

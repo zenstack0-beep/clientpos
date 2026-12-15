@@ -2,10 +2,11 @@ import type { Document, Filter } from 'mongodb';
 import type { PayBasis, StaffDivision } from '@/lib/validation/staff';
 import type { SalaryRecord } from './records';
 
-export function salaryHistoryFilter(division?: StaffDivision, month?: string, employee?: string): Filter<SalaryRecord> {
+export function salaryHistoryFilter(division?: StaffDivision, month?: string, employee?: string, range?: { from: string; to: string }): Filter<SalaryRecord> {
   return {
     ...(division && { divisionId: division }),
     ...(employee && { staffId: employee }),
+    ...(range && { salaryDate: { $gte: range.from, $lte: range.to } }),
     ...(month && { $or: [
       { salaryMonth: month },
       { payBasis: { $exists: false }, salaryDate: { $gte: month + '-01', $lte: month + '-31' } }

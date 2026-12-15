@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ExpenseCategory, ExpenseDivision } from '@/lib/validation/operating-expenses';
 import styles from './expenses.module.css';
@@ -10,6 +10,9 @@ type Action = 'create' | 'rename' | 'archive' | 'restore';
 
 export function ExpenseCategoryManager({ division, divisionName, initial }: { division: ExpenseDivision; divisionName: string; initial: State }) {
   const router = useRouter();
+  const panelId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState(initial);
   const [edit, setEdit] = useState<ExpenseCategory | null>(null);
   const [remove, setRemove] = useState<string>();
@@ -42,11 +45,12 @@ export function ExpenseCategoryManager({ division, divisionName, initial }: { di
     void save(edit ? 'rename' : 'create', edit?.id ?? 'custom-' + crypto.randomUUID().replaceAll('-', ''), label);
   }
 
-  return <details className="form-panel">
-    <summary><strong>Manage expense categories</strong> · {divisionName}</summary>
+  return <section className="form-panel">
+    <button type="button" className="outline-button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>Manage expense categories · {divisionName}</button>
+    <div id={panelId} hidden={!open}>
     <p className={styles.muted}>Changes apply only to this division. Deleting a category hides it from new entries, without deleting past expenses.</p>
     <form className={styles.filters} onSubmit={submit}>
-      <label>{edit ? 'Edit category name' : 'New category name'}<input required maxLength={80} disabled={busy} value={name} onChange={event => setName(event.target.value)}/></label>
+      <label>{edit ? 'Edit category name' : 'New category name'}<input ref={nameField} required maxLength={80} disabled={busy} value={name} onChange={event => setName(event.target.value)}/></label>
       <div className={styles.actions}>
         <button type="submit" className="primary-button" disabled={busy}>{edit ? 'Save name' : 'Add category'}</button>
         {edit && <button type="button" className="outline-button" disabled={busy} onClick={() => { setEdit(null); setName(''); }}>Cancel</button>}
@@ -61,10 +65,11 @@ export function ExpenseCategoryManager({ division, divisionName, initial }: { di
             <button type="button" className="outline-button" disabled={busy} onClick={() => void save('archive', row.id)}>Confirm delete</button>
             <button type="button" className="outline-button" disabled={busy} onClick={() => setRemove(undefined)}>Cancel</button>
           </> : <>
-            <button type="button" className="outline-button" disabled={busy} onClick={() => { setEdit(row); setRemove(undefined); setName(row.label); }}>Edit</button>
+            <button type="button" className="outline-button" disabled={busy} onClick={() => { setEdit(row); setRemove(undefined); setName(row.label); nameField.current?.focus(); }}>Edit</button>
             <button type="button" className="outline-button" disabled={busy} onClick={() => row.archived ? void save('restore', row.id) : setRemove(row.id)}>{row.archived ? 'Restore' : 'Delete'}</button>
           </>}
         </div></td></tr>)}</tbody>
     </table></div>
-  </details>;
+    </div>
+  </section>;
 }

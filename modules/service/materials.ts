@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
-import { issueAtAverageCost } from '@/modules/costing/weighted-average';
+import { issueAtBookValue } from '@/modules/costing/weighted-average';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { serviceMaterialUsageLabels, type ServiceMaterialIssueCommand, type ServiceMaterialUsage } from '@/lib/validation/service-materials';
 
@@ -69,15 +69,14 @@ export async function issueServiceMaterialInTransaction(database: Db, session: C
   if (onHand.minus(reserved).minus(offlineAllocated).lt(amount)) throw new Error('INSUFFICIENT_STOCK');
   const unitCost = decimal(text(balance.weightedAverageCost));
   let issued;
-  try { issued = issueAtAverageCost({ quantity: onHand.toFixed(unit.precision), averageUnitCost: unitCost.toFixed(8) }, amount.toFixed(unit.precision)); }
+  try { issued = issueAtBookValue({ quantity: onHand.toFixed(unit.precision), averageUnitCost: unitCost.toFixed(8), stockValue: balance.stockValue == null ? undefined : text(balance.stockValue) }, amount.toFixed(unit.precision)); }
   catch { throw new Error('INSUFFICIENT_STOCK'); }
   const totalCost = money(issued.costOfIssue);
   const now = new Date();
   const occurredAt = command.occurredAt ? new Date(command.occurredAt) : now;
-  const stockValue = money(decimal(issued.remaining.quantity).times(issued.remaining.averageUnitCost));
   await balances.replaceOne({ _id: balanceId }, {
     ...balance, onHand: Decimal128.fromString(issued.remaining.quantity),
-    weightedAverageCost: Decimal128.fromString(issued.remaining.averageUnitCost), stockValue: Decimal128.fromString(stockValue.toFixed(2)),
+    weightedAverageCost: Decimal128.fromString(issued.remaining.averageUnitCost), stockValue: Decimal128.fromString(issued.remaining.stockValue),
     revision: Number(balance.revision || 0) + 1, updatedAt: now
   }, { session });
 
@@ -85,7 +84,7 @@ export async function issueServiceMaterialInTransaction(database: Db, session: C
     id: command.issueId, payloadHash: digest, createdByUserId: actor.id, jobId: job.id, jobNumber: job.jobNumber,
     divisionId: 'aquarium-service', locationId: location.id, productId: product.id, productName: product.name, sku: product.sku,
     unitId: product.unitId, unitName: unit.name, quantity: Decimal128.fromString(amount.toFixed(unit.precision)),
-    unitCost: Decimal128.fromString(unitCost.toFixed(8)), totalCost: Decimal128.fromString(totalCost.toFixed(2)),
+    unitCost: Decimal128.fromString(issued.unitCostOfIssue), totalCost: Decimal128.fromString(totalCost.toFixed(2)),
     originMode: command.originMode, status: 'posted', occurredAt, createdAt: now,
     ...(command.usageKind ? { usageKind: command.usageKind } : {})
   };

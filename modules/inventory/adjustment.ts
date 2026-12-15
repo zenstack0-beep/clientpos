@@ -56,14 +56,13 @@ export async function adjustStockInTransaction(database: Db, session: ClientSess
     divisionId: draft.divisionId, locationId: draft.locationId,
     quantityDelta: delta.toFixed(unit.precision), unitCost: draft.unitCost,
     occurredAt: occurredAt.toISOString()
-  }, { quantity: onHand.toFixed(unit.precision), averageUnitCost }, unit.precision);
-  const nextValue = money(decimal(changed.balance.quantity).times(changed.balance.averageUnitCost));
+  }, { quantity: onHand.toFixed(unit.precision), averageUnitCost, stockValue: current?.stockValue == null ? undefined : amountText(current.stockValue) }, unit.precision);
 
   const nextBalance: StockBalance = {
     _id: stockId, productId: product.id, locationId: draft.locationId,
     onHand: Decimal128.fromString(changed.balance.quantity), reserved: current?.reserved || Decimal128.fromString('0'),
     offlineAllocated: current?.offlineAllocated || Decimal128.fromString('0'),
-    weightedAverageCost: Decimal128.fromString(changed.balance.averageUnitCost), stockValue: Decimal128.fromString(nextValue.toFixed(2)),
+    weightedAverageCost: Decimal128.fromString(changed.balance.averageUnitCost), stockValue: Decimal128.fromString(changed.balance.stockValue),
     revision: Number(current?.revision || 0) + 1, createdAt: current?.createdAt || now, updatedAt: now
   };
   await balances.replaceOne({ _id: stockId }, nextBalance, { upsert: true, session });

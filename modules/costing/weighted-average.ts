@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 
 export type StockCost = { quantity: string; averageUnitCost: string };
+export type RecordedStockCost = StockCost & { stockValue?: string };
 export type Receipt = { quantity: string; unitCost: string };
 
 export function receiveAtWeightedAverage(current: StockCost, receipt: Receipt): StockCost {
@@ -25,7 +26,7 @@ export function issueAtAverageCost(current: StockCost, issued: string): { remain
 }
 
 /** Issue from the recorded book value so the stock subledger and the journal use the same cents. */
-export function issueAtBookValue(current: StockCost & { stockValue?: string }, issued: string) {
+export function issueAtBookValue(current: RecordedStockCost, issued: string) {
   const onHand = quantity(current.quantity), amount = quantity(issued);
   const average = decimal(current.averageUnitCost);
   const value = money(current.stockValue ?? onHand.times(average));
@@ -42,4 +43,13 @@ export function issueAtBookValue(current: StockCost & { stockValue?: string }, i
       averageUnitCost: remainingQuantity.isZero() ? '0.00000000' : remainingValue.div(remainingQuantity).toFixed(8)
     }
   };
+}
+
+export function receiveAtBookValue(current: RecordedStockCost, received: string, incomingCost: string) {
+  const onHand = quantity(current.quantity), amount = quantity(received);
+  const stored = money(current.stockValue ?? onHand.times(decimal(current.averageUnitCost)));
+  const incoming = money(incomingCost);
+  if (onHand.isNegative() || amount.lte(0) || stored.isNegative() || incoming.isNegative()) throw new Error('Invalid quantity or cost for inventory receipt.');
+  const nextQuantity = onHand.plus(amount), nextValue = stored.plus(incoming);
+  return { quantity: nextQuantity.toFixed(3), stockValue: nextValue.toFixed(2), averageUnitCost: nextValue.div(nextQuantity).toFixed(8) };
 }

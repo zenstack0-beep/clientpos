@@ -13,6 +13,12 @@ describe('Staff salary history', () => {
     expect(salaryHistoryFilter()).toEqual({});
   });
 
+  it('uses the same payment dates and division as the dashboard drill-down', () => {
+    expect(salaryHistoryFilter('aquarium-service', undefined, undefined, { from: '2026-12-01', to: '2026-12-15' })).toEqual({
+      divisionId: 'aquarium-service', salaryDate: { $gte: '2026-12-01', $lte: '2026-12-15' }
+    });
+  });
+
   it('selects the last saved gross for each employee and pay basis without mixing legacy rows', () => {
     expect(latestSalaryAmounts('fish-farm')).toEqual([
       { $match: { divisionId: 'fish-farm', payBasis: { $in: ['monthly', 'daily'] } } },

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
-import { decimal, money, quantity } from '@/lib/financial/decimal';
+import { decimal, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { transferStock } from './movements';
 import type { TransferCommand, TransferDraft } from '@/lib/validation/transfer';
@@ -59,26 +59,21 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
     operationId: draft.transferId, transferId: draft.transferId, productId: product.id, divisionId: draft.divisionId,
     sourceLocationId: draft.sourceLocationId, destinationLocationId: draft.destinationLocationId,
     quantity: transferQuantity.toFixed(unit.precision), occurredAt: occurredAt.toISOString()
-  }, { quantity: amountText(source.onHand), averageUnitCost: sourceAverage }, {
-    quantity: amountText(destination?.onHand), averageUnitCost: amountText(destination?.weightedAverageCost)
+  }, { quantity: amountText(source.onHand), averageUnitCost: sourceAverage, stockValue: source.stockValue == null ? undefined : amountText(source.stockValue) }, {
+    quantity: amountText(destination?.onHand), averageUnitCost: amountText(destination?.weightedAverageCost), stockValue: destination?.stockValue == null ? undefined : amountText(destination.stockValue)
   });
 
   const transferValue = decimal(moved.movements[0].totalCost);
-  const sourceValueBefore = source.stockValue ? decimal(amountText(source.stockValue)) : money(decimal(amountText(source.onHand)).times(sourceAverage));
-  if (sourceValueBefore.lt(transferValue)) throw new Error('STOCK_VALUE_RECONCILIATION_REQUIRED');
-  const destinationValueBefore = destination?.stockValue ? decimal(amountText(destination.stockValue)) : money(decimal(amountText(destination?.onHand)).times(amountText(destination?.weightedAverageCost)));
-  const nextSourceValue = money(sourceValueBefore.minus(transferValue));
-  const nextDestinationValue = money(destinationValueBefore.plus(transferValue));
   const nextSource: StockBalance = {
     ...source, onHand: Decimal128.fromString(moved.source.quantity), weightedAverageCost: Decimal128.fromString(moved.source.averageUnitCost),
-    stockValue: Decimal128.fromString(nextSourceValue.toFixed(2)), revision: Number(source.revision || 0) + 1, updatedAt: now
+    stockValue: Decimal128.fromString(moved.source.stockValue), revision: Number(source.revision || 0) + 1, updatedAt: now
   };
   await balances.replaceOne({ _id: sourceId }, nextSource, { session });
   const nextDestination: StockBalance = {
     _id: destinationId, productId: product.id, locationId: draft.destinationLocationId,
     onHand: Decimal128.fromString(moved.destination.quantity), reserved: destination?.reserved || Decimal128.fromString('0'),
     offlineAllocated: destination?.offlineAllocated || Decimal128.fromString('0'),
-    weightedAverageCost: Decimal128.fromString(moved.destination.averageUnitCost), stockValue: Decimal128.fromString(nextDestinationValue.toFixed(2)),
+    weightedAverageCost: Decimal128.fromString(moved.destination.averageUnitCost), stockValue: Decimal128.fromString(moved.destination.stockValue),
     revision: Number(destination?.revision || 0) + 1, createdAt: destination?.createdAt || now, updatedAt: now
   };
   await balances.replaceOne({ _id: destinationId }, nextDestination, { upsert: true, session });

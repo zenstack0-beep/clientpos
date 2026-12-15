@@ -216,7 +216,7 @@ export function ProductTable({ brands, productTypes, serverRows, showCost, units
       <small className={labelStyles.count}>{labelableRows.length} active products can be labelled. Select products in the table. Print on A4 at 100% scale, then cut along the dashed borders.</small>
     </div>}
     {notice && !selected && !duplicateSource && <p className="sync-notice" role="status">{notice}</p>}
-    {duplicateSource && duplicateDraft && canManage && <section className="form-panel product-edit-panel"><div className="form-panel-head"><div><h3>Duplicate {duplicateSource.name}</h3><p>The copy receives a new SKU and starts without stock or movement history.</p></div><button type="button" className="text-button" onClick={() => { setDuplicateSource(null); setDuplicateDraft(null); setError(''); setNotice(''); }}>Close</button></div>
+    {duplicateSource && duplicateDraft && canManage && <section className="form-panel product-edit-panel"><div className="form-panel-head"><div><h3>Duplicate {duplicateSource.name}</h3><p>SKU and barcode are optional. The copy starts without stock or movement history.</p></div><button type="button" className="text-button" onClick={() => { setDuplicateSource(null); setDuplicateDraft(null); setError(''); setNotice(''); }}>Close</button></div>
       <form className="entity-form" onSubmit={saveDuplicate}>
         <label>Product name<input required maxLength={120} value={duplicateDraft.name} onChange={event => setDuplicateDraft(current => current && ({ ...current, name: event.target.value }))}/></label>
         <label>New SKU (optional)<input maxLength={80} value={duplicateDraft.sku} onChange={event => setDuplicateDraft(current => current && ({ ...current, sku: event.target.value }))}/></label>
