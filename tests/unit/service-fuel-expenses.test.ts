@@ -87,7 +87,7 @@ describe('service fuel validation and recording', () => {
     expect(result.rows).toEqual([]);
     expect(aggregate).toHaveBeenCalledWith([
       { $match: { divisionId: 'aquarium-service', vehicle: 'AB-1234', refuelDate: { $gte: '2026-12-01', $lte: '2026-12-31' } } },
-      { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } }
+      { $group: { _id: null, count: { $sum: 1 }, activeCount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, 1] } }, total: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, '$amount'] } } } }
     ]);
   });
 
