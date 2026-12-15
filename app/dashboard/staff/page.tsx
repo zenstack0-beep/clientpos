@@ -1,3 +1,4 @@
+import { FinancialVoidAction } from '../financial-void-action';
 import Link from 'next/link';
 import { ChevronLeft, Printer } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
@@ -45,7 +46,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   const salaryPaging = pagination(salaryPage, salaryCount);
   const [staff, salaries] = await Promise.all([
     directory.find(directoryFilter, { projection: staffProjection, sort: { name: 1, _id: 1 }, skip: directoryPaging.offset, limit: directoryPaging.pageSize }).toArray(),
-    salaryLog.find(salaryFilter, { projection: { _id: 1, staffName: 1, divisionId: 1, salaryDate: 1, payBasis: 1, salaryMonth: 1, workDate: 1, amount: 1, employeeEpf: 1, employerEpf: 1, employerEtf: 1, reference: 1 }, sort: { salaryDate: -1, createdAt: -1, _id: 1 }, skip: salaryPaging.offset, limit: salaryPaging.pageSize }).toArray()
+    salaryLog.find(salaryFilter, { projection: { _id: 1, staffName: 1, divisionId: 1, salaryDate: 1, payBasis: 1, salaryMonth: 1, workDate: 1, amount: 1, employeeEpf: 1, employerEpf: 1, employerEtf: 1, reference: 1, voided: 1 }, sort: { salaryDate: -1, createdAt: -1, _id: 1 }, skip: salaryPaging.offset, limit: salaryPaging.pageSize }).toArray()
   ]);
   const names = Object.fromEntries(staffDivisions.map(item => [item.id, item.name]));
   const params = { division, month, employee, from, to, staffPage, salaryPage };
@@ -86,7 +87,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <thead><tr><th>Payment date</th><th>Employee</th><th>Division</th><th>Pay basis</th><th>Salary period</th><th>Gross salary (LKR)</th><th>Employee EPF</th><th>Employer EPF</th><th>Employer ETF</th><th>Reference</th><th>Salary slip</th></tr></thead>
           <tbody>{salaries.map(row => <tr key={row._id}><td>{row.salaryDate}</td><td>{row.staffName}</td><td>{names[row.divisionId]}</td><td>{row.payBasis === 'daily' ? 'Daily' : row.payBasis === 'monthly' ? 'Monthly' : 'Legacy'}</td><td>{row.workDate ?? row.salaryMonth ?? 'Not recorded'}</td><td>{row.amount.toString()}</td>
             <td>{row.employeeEpf?.toString() ?? '—'}</td><td>{row.employerEpf?.toString() ?? '—'}</td><td>{row.employerEtf?.toString() ?? '—'}</td><td>{row.reference || '—'}</td>
-            <td><Link className="outline-button" prefetch={false} href={`/dashboard/staff/slips/${encodeURIComponent(row._id)}`} aria-label={`Print salary slip for ${row.staffName}, ${row.workDate ?? row.salaryMonth ?? row.salaryDate}`}><Printer size={15} aria-hidden="true"/> Print slip</Link></td></tr>)}</tbody>
+            <td>{row.voided ? <><b>Voided</b><small>{row.voided.reason} · {row.voided.byName}</small></> : <Link className="outline-button" prefetch={false} href={`/dashboard/staff/slips/${encodeURIComponent(row._id)}`} aria-label={`Print salary slip for ${row.staffName}, ${row.workDate ?? row.salaryMonth ?? row.salaryDate}`}><Printer size={15} aria-hidden="true"/> Print slip</Link>}{canWrite && !row.voided && <FinancialVoidAction kind="salary" id={row._id}/>}</td></tr>)}</tbody>
         </table></div> : <p>No salary records match these filters.</p>}
         <ListPagination pathname="/dashboard/staff" params={params} paging={salaryPaging} pageKey="salaryPage" anchor="salary-history" label="Salary records"/>
       </section>

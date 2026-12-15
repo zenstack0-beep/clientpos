@@ -1,3 +1,4 @@
+import { FinancialVoidAction } from '../financial-void-action';
 import Link from 'next/link';
 import { ChevronLeft, ExternalLink, Wallet } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
@@ -107,14 +108,15 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     {manual && parsed.success && <section className="form-panel" id="manual-expense-history">
       <h2>Manually recorded expenses</h2>
       <div className="bw-overview-kpis" aria-label="Manual expense totals">
-        <div className="bw-overview-kpi"><span>Expenses in view</span><b>{manual.paging.total.toLocaleString('en-LK')}</b></div>
+        <div className="bw-overview-kpi"><span>Active expenses in view</span><b>{manual.activeCount.toLocaleString('en-LK')}</b></div>
         <div className="bw-overview-kpi"><span>Manual expenses total</span><b>LKR {manual.amount}</b></div>
       </div>
       {manual.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
-        <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th><th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>
+        <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th><th scope="col">Reference / notes</th><th scope="col">Recorded by</th><th scope="col">Status / action</th></tr></thead>
         <tbody>{manual.rows.map(row => <tr key={row.id}>
             <td>{row.expenseDate}</td><td><ExpenseHistoryCategoryLabel categoryId={row.categoryId} subcategoryId={row.subcategoryId}/></td>
             <td>LKR {row.amount}</td><td>{row.reference || '—'}{row.notes && <small>{row.notes}</small>}</td><td>{row.recordedBy}</td>
+            <td>{row.voided ? <><b>Voided</b><small>{row.voided.reason} · {row.voided.byName} · {row.voided.at.slice(0, 10)}</small></> : (canRecordOperatingExpenses(user.role) ? <FinancialVoidAction kind="expense" id={row.id}/> : 'Recorded')}</td>
           </tr>)}</tbody>
       </table></div> : <p className={styles.muted}>No manual expenses match these filters.</p>}
       <ListPagination pathname={href} params={{ ...parsed.data, drawerPage: params.drawerPage }} paging={manual.paging} anchor="manual-expense-history" label="Manual expenses"/>

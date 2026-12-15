@@ -23,6 +23,7 @@ type FuelExpense = {
   recordedBy: string;
   createdAt: Date;
   requestHash: string;
+  voided?: { reason: string; by: string; byName: string; at: Date };
 };
 
 export function canReadServiceFuel(role: string) {
@@ -37,7 +38,7 @@ function publicExpense(row: FuelExpense) {
   return {
     id: row._id, refuelDate: row.refuelDate, vehicle: row.vehicle, amount: money(row.amount.toString()).toFixed(2),
     litres: row.litres ? quantity(row.litres.toString()).toFixed(3) : null,
-    reference: row.reference, notes: row.notes, recordedBy: row.recordedBy
+    reference: row.reference, notes: row.notes, recordedBy: row.recordedBy, voided: row.voided && { reason: row.voided.reason, byName: row.voided.byName, at: row.voided.at.toISOString() }
   };
 }
 
@@ -78,13 +79,13 @@ export async function readServiceFuelExpenses(database: Db, role: string, filter
     divisionId, ...(filters.vehicle ? { vehicle: filters.vehicle } : {}),
     ...(filters.from || filters.to ? { refuelDate: range } : {})
   };
-  const [summary] = await expenses.aggregate<{ count: number; total: Decimal128 }>([
-    { $match: match }, { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } }
+  const [summary] = await expenses.aggregate<{ count: number; activeCount: number; total: Decimal128 }>([
+    { $match: match }, { $group: { _id: null, count: { $sum: 1 }, activeCount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, 1] } }, total: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, '$amount'] } } } }
   ]).toArray();
   const paging = pagination(page, summary?.count ?? 0);
   const rows = summary ? await expenses.find(match, {
-    projection: { _id: 1, refuelDate: 1, vehicle: 1, amount: 1, litres: 1, reference: 1, notes: 1, recordedBy: 1 },
+    projection: { _id: 1, refuelDate: 1, vehicle: 1, amount: 1, litres: 1, reference: 1, notes: 1, recordedBy: 1, voided: 1 },
     sort: { refuelDate: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize
   }).toArray() : [];
-  return { rows: rows.map(publicExpense), paging, total: money(summary?.total.toString() ?? '0').toFixed(2) };
+  return { rows: rows.map(publicExpense), paging, activeCount: summary?.activeCount ?? 0, total: money(summary?.total.toString() ?? '0').toFixed(2) };
 }

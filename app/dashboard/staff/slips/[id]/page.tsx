@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   referrer: 'no-referrer'
 };
 
-type SlipRecord = Pick<SalaryRecord, 'staffName' | 'divisionId' | 'salaryDate' | 'payBasis' | 'salaryMonth' | 'workDate' | 'amount' | 'employeeEpf' | 'employerEpf' | 'employerEtf' | 'reference'>;
+type SlipRecord = Pick<SalaryRecord, 'staffName' | 'divisionId' | 'salaryDate' | 'payBasis' | 'salaryMonth' | 'workDate' | 'amount' | 'employeeEpf' | 'employerEpf' | 'employerEtf' | 'reference' | 'voided'>;
 
 const amount = (value: string | undefined) => value === undefined ? 'Not recorded' : money(value).toFixed(2);
 
@@ -33,7 +33,7 @@ export default async function SalarySlipPage({ params }: { params: Promise<{ id:
   const record = await database.collection<SlipRecord & { _id: string }>('staff_salary_records').findOne({ _id: id.data }, {
     projection: {
       _id: 0, staffName: 1, divisionId: 1, salaryDate: 1, payBasis: 1, salaryMonth: 1, workDate: 1,
-      amount: 1, employeeEpf: 1, employerEpf: 1, employerEtf: 1, reference: 1
+      amount: 1, employeeEpf: 1, employerEpf: 1, employerEtf: 1, reference: 1, voided: 1
     }
   });
   if (!record) notFound();
@@ -48,13 +48,14 @@ export default async function SalarySlipPage({ params }: { params: Promise<{ id:
     <section className={styles.workspace} aria-label="Salary slip workspace">
       <nav className={`${styles.actions} no-print`} aria-label="Salary slip actions">
         <Link className="outline-button" href="/dashboard/staff#salary-history" prefetch={false}><ChevronLeft size={15} aria-hidden="true" /> Salary records</Link>
-        <PrintButton label="Print salary slip" />
+        {!record.voided && <PrintButton label="Print salary slip" />}
       </nav>
       <article className={styles.slip} aria-labelledby="salary-slip-title">
         <header className={styles.header}>
           <div><p className={styles.brand}>{business?.name || 'Blue Water Aquarium'}</p><h1 id="salary-slip-title">Salary slip</h1></div>
           <span className={styles.private}>Private payroll record</span>
         </header>
+        {record.voided && <p className={styles.note}><strong>VOIDED. Not a valid salary slip.</strong> {record.voided.reason}</p>}
         <dl className={styles.identity}>
           <div><dt>Employee</dt><dd>{record.staffName}</dd></div>
           <div><dt>Division</dt><dd>{division}</dd></div>

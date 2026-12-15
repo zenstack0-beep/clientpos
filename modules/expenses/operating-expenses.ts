@@ -23,6 +23,7 @@ type ExpenseRow = {
   recordedBy: string;
   createdAt: Date;
   requestHash: string;
+  voided?: { reason: string; by: string; byName: string; at: Date };
 };
 
 export function canReadOperatingExpenses(role: string) {
@@ -37,7 +38,7 @@ function publicExpense(row: ExpenseRow) {
   return {
     id: row._id, divisionId: row.divisionId, categoryId: row.categoryId, subcategoryId: row.subcategoryId,
     expenseDate: row.expenseDate, amount: money(row.amount.toString()).toFixed(2), reference: row.reference,
-    notes: row.notes, recordedBy: row.recordedBy
+    notes: row.notes, recordedBy: row.recordedBy, voided: row.voided && { reason: row.voided.reason, byName: row.voided.byName, at: row.voided.at.toISOString() }
   };
 }
 
@@ -85,12 +86,12 @@ export async function readManualExpenses(database: Db, role: string, filters: Ex
     ...(filters.from || filters.to ? { expenseDate: dateRange } : {})
   };
   const expenses = database.collection<ExpenseRow>(OPERATING_EXPENSES_COLLECTION);
-  const [summary] = await expenses.aggregate<{ count: number; amount: Decimal128 }>([
-    { $match: match }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }
+  const [summary] = await expenses.aggregate<{ count: number; activeCount: number; amount: Decimal128 }>([
+    { $match: match }, { $group: { _id: null, count: { $sum: 1 }, activeCount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, 1] } }, amount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, '$amount'] } } } }
   ]).toArray();
   const paging = pagination(rawPage, summary?.count ?? 0);
   const rows = summary ? await expenses.find(match, {
     sort: { expenseDate: -1, createdAt: -1, _id: -1 }, skip: paging.offset, limit: paging.pageSize
   }).toArray() : [];
-  return { rows: rows.map(publicExpense), paging, amount: money(summary?.amount.toString() ?? '0').toFixed(2) };
+  return { rows: rows.map(publicExpense), paging, activeCount: summary?.activeCount ?? 0, amount: money(summary?.amount.toString() ?? '0').toFixed(2) };
 }

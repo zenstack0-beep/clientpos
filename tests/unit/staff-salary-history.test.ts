@@ -21,7 +21,7 @@ describe('Staff salary history', () => {
 
   it('selects the last saved gross for each employee and pay basis without mixing legacy rows', () => {
     expect(latestSalaryAmounts('fish-farm')).toEqual([
-      { $match: { divisionId: 'fish-farm', payBasis: { $in: ['monthly', 'daily'] } } },
+      { $match: { divisionId: 'fish-farm', payBasis: { $in: ['monthly', 'daily'] }, voided: { $exists: false } } },
       { $sort: { createdAt: -1, salaryDate: -1, _id: -1 } },
       { $group: { _id: { staffId: '$staffId', payBasis: '$payBasis' }, amount: { $first: '$amount' } } }
     ]);

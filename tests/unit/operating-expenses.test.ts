@@ -100,7 +100,7 @@ describe('manual operating expenses', () => {
     expect((await readManualExpenses(database, 'accountant', filters, undefined)).amount).toBe('0.00');
     expect(aggregate).toHaveBeenCalledWith([
       { $match: { divisionId: 'aquarium-service', categoryId: 'maintenance', expenseDate: { $gte: '2026-12-01', $lte: '2026-12-31' } } },
-      { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }
+      { $group: { _id: null, count: { $sum: 1 }, activeCount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, 1] } }, amount: { $sum: { $cond: [{ $ifNull: ['$voided', false] }, 0, '$amount'] } } } }
     ]);
   });
 

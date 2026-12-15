@@ -28,6 +28,7 @@ export type SalaryRecord = {
   employerEpf?: Decimal128;
   employerEtf?: Decimal128;
   reference: string;
+  voided?: { reason: string; by: string; byName: string; at: Date };
   requestHash: string;
   recordedBy: string;
   createdAt: Date;
@@ -118,7 +119,7 @@ export async function persistStaffCommand(database: Db, actorId: string, command
           // replace them. Flag a possible conflict in either involved month.
           const months = [...new Set([salaryMonth, command.salaryDate.slice(0, 7)])];
           const legacy = await salaryRecords.findOne({
-            staffId: staff._id, payBasis: { $exists: false },
+            staffId: staff._id, payBasis: { $exists: false }, voided: { $exists: false },
             $or: months.map(month => ({ salaryDate: { $gte: month + '-01', $lte: month + '-31' } }))
           }, { session, projection: { _id: 1 } });
           if (legacy) throw new StaffRecordError('LEGACY_SALARY_REVIEW');

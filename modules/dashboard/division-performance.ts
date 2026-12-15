@@ -30,7 +30,7 @@ export async function readDivisionPerformance(database: Db, divisionId: ExpenseD
   ], { maxTimeMS: 7_000 }).toArray();
   function aggregate(collection: string, match: Document, expression: string | Document, group: string | null = null) {
     return database.collection(collection).aggregate<Totals>([
-      { $match: { divisionId, ...match } }, { $group: { _id: group, amount: { $sum: expression } } }
+      { $match: { divisionId, ...match, voided: { $exists: false } } }, { $group: { _id: group, amount: { $sum: expression } } }
     ], { maxTimeMS: 5_000 }).toArray();
   }
   const [journal, payroll, manual, fuel, options] = await Promise.all([

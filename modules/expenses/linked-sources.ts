@@ -51,9 +51,9 @@ export async function readLinkedExpenseSources(database: Db, divisionId: Expense
   const service = divisionId === 'aquarium-service';
   const [purchases, salary, fuel, transfers] = await Promise.all([
     sum(database, 'purchases', { divisionId, void: { $ne: true }, status: { $ne: 'void' }, ...(dates && { occurredAt: booked }) }, '$totalAmount'),
-    sum(database, 'staff_salary_records', { divisionId, ...(dates && { salaryDate: dateText }) },
+    sum(database, 'staff_salary_records', { divisionId, voided: { $exists: false }, ...(dates && { salaryDate: dateText }) },
       { $add: [{ $ifNull: ['$amount', zero] }, { $ifNull: ['$employerEpf', zero] }, { $ifNull: ['$employerEtf', zero] }] }),
-    service ? sum(database, SERVICE_FUEL_COLLECTION, { divisionId, ...(dates && { refuelDate: dateText }) }, '$amount') : null,
+    service ? sum(database, SERVICE_FUEL_COLLECTION, { divisionId, voided: { $exists: false }, ...(dates && { refuelDate: dateText }) }, '$amount') : null,
     service ? sum(database, 'inventory_transfers', {
       sourceLocationId: 'aquarium-shop', destinationDivisionId: 'aquarium-service', status: 'completed', ...(dates && { occurredAt: booked })
     }, '$totalCost') : null

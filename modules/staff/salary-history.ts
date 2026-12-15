@@ -21,7 +21,7 @@ export type LatestSalaryAmount = {
 
 export function latestSalaryAmounts(division?: StaffDivision): Document[] {
   return [
-    { $match: { ...(division && { divisionId: division }), payBasis: { $in: ['monthly', 'daily'] } } },
+    { $match: { ...(division && { divisionId: division }), payBasis: { $in: ['monthly', 'daily'] }, voided: { $exists: false } } },
     { $sort: { createdAt: -1, salaryDate: -1, _id: -1 } },
     { $group: { _id: { staffId: '$staffId', payBasis: '$payBasis' }, amount: { $first: '$amount' } } }
   ];

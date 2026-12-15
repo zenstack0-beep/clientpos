@@ -11,7 +11,7 @@ vi.mock('@/modules/expenses/linked-sources', () => ({ readLinkedExpenseSources: 
 vi.mock('@/modules/expenses/operating-expenses', () => ({
   canReadOperatingExpenses: (role: string) => role === 'accountant',
   canRecordOperatingExpenses: () => false,
-  readManualExpenses: vi.fn(async () => ({ paging: { total: 0 }, amount: '50.01', rows: [] }))
+  readManualExpenses: vi.fn(async () => ({ paging: { total: 0 }, activeCount: 0, amount: '50.01', rows: [] }))
 }));
 
 it('shows posted drawer history and totals without merging them with manual expenses', async () => {

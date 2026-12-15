@@ -1,3 +1,4 @@
+import { FinancialVoidAction } from '../../financial-void-action';
 import Link from 'next/link';
 import { ChevronLeft, Fuel } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
@@ -45,16 +46,17 @@ export default async function ServiceFuelPage({ searchParams }: { searchParams: 
       </form>
       {!result ? <p className="form-error" role="alert">Enter valid filters. The start date must be on or before the end date.</p> : <>
         <div className="bw-overview-kpis" aria-label="Diesel expense totals">
-          <div className="bw-overview-kpi"><span>Expenses in view</span><b>{result.paging.total.toLocaleString('en-LK')}</b></div>
+          <div className="bw-overview-kpi"><span>Active expenses in view</span><b>{result.activeCount.toLocaleString('en-LK')}</b></div>
           <div className="bw-overview-kpi"><span>Total recorded diesel spend</span><b>LKR {result.total}</b></div>
         </div>
         {result.rows.length ? <div className={`${styles.tableWrap} bw-ui-table`}><table className={styles.table}>
           <caption className={styles.srOnly}>Recorded Aquarium Service diesel expenses</caption>
           <thead><tr><th scope="col">Date</th><th scope="col">Vehicle</th><th scope="col">Amount</th><th scope="col">Litres</th>
-            <th scope="col">Reference / notes</th><th scope="col">Recorded by</th></tr></thead>
+            <th scope="col">Reference / notes</th><th scope="col">Recorded by</th><th scope="col">Status / action</th></tr></thead>
           <tbody>{result.rows.map(row => <tr key={row.id}>
             <td>{row.refuelDate}</td><td>{row.vehicle}</td><td>LKR {row.amount}</td><td>{row.litres ?? '—'}</td>
             <td>{row.reference || '—'}{row.notes && <small>{row.notes}</small>}</td><td>{row.recordedBy}</td>
+            <td>{row.voided ? <><b>Voided</b><small>{row.voided.reason} · {row.voided.byName} · {row.voided.at.slice(0, 10)}</small></> : (canRecordServiceFuel(user.role) ? <FinancialVoidAction kind="diesel" id={row.id}/> : 'Recorded')}</td>
           </tr>)}</tbody>
         </table></div> : <p className={styles.muted}>No diesel expenses match these filters.</p>}
         <ListPagination pathname={href} params={parsed.success ? parsed.data : {}} paging={result.paging} label="Diesel expenses"/>
