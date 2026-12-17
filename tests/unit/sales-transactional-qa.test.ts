@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST as lookupCustomer } from '@/app/api/sales/customer-lookup/route';
 import { GET as listSales, POST as postSale } from '@/app/api/sales/route';
 import { POST as postReturn } from '@/app/api/sales/[saleId]/returns/route';
-import { POST as postPayment } from '@/app/api/payments/customer/route';
+import { GET as getPaymentBalance, POST as postPayment } from '@/app/api/payments/customer/route';
 import { readCustomerStatement } from '@/modules/accounting/statement-reader';
 import { ensureSaleReturnIndexes } from '@/migrations/0009-sale-returns';
 
@@ -150,6 +150,30 @@ describe.skipIf(process.env.BW_SALES_LOCAL_QA !== '1')('Blue Water POS transacti
     const sales = await listSales(new Request('http://localhost/api/sales'));
     const results = (await sales.json()).sales as Array<{ id: string; dueAmount: string }>;
     expect(results.find(invoice => invoice.id === sale.saleId)?.dueAmount).toBe('800.00');
+  }, 20_000);
+  it('reads a current customer balance and shows the remaining LKR 500 after a partial receipt', async () => {
+    const testCustomer = randomUUID();
+    const testProduct = randomUUID();
+    await db.collection('customers').insertOne({ id: testCustomer, name: 'QA partial balance', active: true, type: 'retail', creditLimit: d('2000') });
+    await db.collection('products').insertOne({ id: testProduct, name: 'QA non-stock item', sku: 'QA-PARTIAL', active: true, trackStock: false, type: 'equipment', unitId: 'each', retailPrice: d('1000'), cost: d('0') });
+    const sale = { ...saleFixture(), customerId: testCustomer, items: [{ productId: testProduct, quantity: '1' }] };
+    const posted = await postSale(makeRequest('/api/sales', sale));
+    expect(posted.status, JSON.stringify(await posted.clone().json())).toBe(201);
+    const getBalance = (id: string) => getPaymentBalance(new Request('http://localhost/api/payments/customer?customerId=' + encodeURIComponent(id)));
+    const before = await getBalance(testCustomer);
+    expect(before.headers.get('cache-control')).toBe('private, no-store');
+    expect(await before.json()).toEqual({ customerId: testCustomer, outstandingAmount: '1000.00' });
+    const draft = { paymentId: randomUUID(), divisionId, customerId: testCustomer, method: 'bank_transfer', amount: '500.00' };
+    const receipt = await postPayment(makeRequest('/api/payments/customer', draft));
+    expect(receipt.status, JSON.stringify(await receipt.clone().json())).toBe(201);
+    expect((await receipt.json()).payment).toMatchObject({ amount: '500.00', appliedAmount: '500.00', advanceAmount: '0.00' });
+    expect((await postPayment(makeRequest('/api/payments/customer', draft))).status).toBe(200);
+    expect(await (await getBalance(testCustomer)).json()).toEqual({ customerId: testCustomer, outstandingAmount: '500.00' });
+    expect((await readCustomerStatement(db, testCustomer)).statement.closingBalance).toBe('500.00');
+    expect((await getBalance('invalid')).status).toBe(400);
+    expect((await getBalance(randomUUID())).status).toBe(404);
+    try { role('farm_operator'); expect((await getBalance(testCustomer)).status).toBe(403); }
+    finally { role('manager'); }
   }, 20_000);
   it('books every cent when selling out and restores that exact inventory value on returns', async () => {
     const testProductId = randomUUID();

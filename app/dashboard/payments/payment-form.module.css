@@ -1,0 +1,15 @@
+.balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--erp-line, #b9cbd2);
+  border-radius: .5rem;
+  background: color-mix(in srgb, var(--erp-panel, white) 92%, #16847b);
+}
+.balance div { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .9rem; }
+.balance span { font-weight: 650; }
+.balance strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.balance p { margin: 0; font-size: .85rem; color: var(--erp-muted, #475569); }

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { money } from '@/lib/financial/decimal';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
 import { customerPaymentSchema } from '@/lib/validation/payment';
@@ -8,6 +10,26 @@ import { authorizeSyncDevice } from '@/modules/synchronization/devices';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const headers = { 'Cache-Control': 'private, no-store' };
+  const context = await getAuthenticatedUser();
+  if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401, headers });
+  if (!hasPermission(context.user.role, 'customers.payment')) return NextResponse.json({ error: 'You do not have permission to receive customer payments.' }, { status: 403, headers });
+  const input = z.uuid().safeParse(new URL(request.url).searchParams.get('customerId'));
+  if (!input.success) return NextResponse.json({ error: 'Select a valid customer.' }, { status: 400, headers });
+  try {
+    const customerId = input.data;
+    const [customer, balance] = await Promise.all([
+      context.database.collection('customers').findOne({ id: customerId }, { projection: { _id: 0, id: 1 } }),
+      context.database.collection('customer_balances').findOne({ customerId }, { projection: { _id: 0, balance: 1 } })
+    ]);
+    if (!customer) return NextResponse.json({ error: 'This customer is unavailable.' }, { status: 404, headers });
+    return NextResponse.json({ customerId, outstandingAmount: money(balance?.balance?.toString() ?? '0').toFixed(2) }, { headers });
+  } catch {
+    return NextResponse.json({ error: 'Current customer balance is unavailable.' }, { status: 503, headers });
+  }
+}
 
 export async function POST(request: Request) {
   const origin = request.headers.get('origin');
