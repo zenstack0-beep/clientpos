@@ -27,6 +27,7 @@ export async function readStockCosts(database: Db, scope: string, filters: { fro
   function add(row: CostRow) {
     count++;
     totals[row.kind] = totals[row.kind].plus(row.amount);
+    if (pageSize === 0) return;
     rows.push(row);
     if (rows.length > page * pageSize * 2) {
       rows.sort(order);
@@ -40,7 +41,7 @@ export async function readStockCosts(database: Db, scope: string, filters: { fro
     const base = { kind: 'purchase' as const, reference: record.purchaseNumber, purchaseId: record.id, from: 'Supplier', date: record.occurredAt };
     if (!record.items?.length) {
       if (warehouse ? record.locationId === scope : record.divisionId === scope && record.locationId !== 'main-warehouse') {
-        add({ ...base, key: record.id, product: 'Legacy receipt', quantity: '—', unit: '', to: locationLabel(record.locationId), amount: D(record.totalAmount).toFixed(2) });
+        add({ ...base, key: record.id, product: 'Legacy receipt', quantity: '—', unit: '', to: locationLabel(record.locationId || record.divisionId), amount: D(record.totalAmount).toFixed(2) });
       }
       continue;
     }
@@ -87,7 +88,7 @@ export async function readStockCosts(database: Db, scope: string, filters: { fro
     if (src) add({ ...base, key: transfer.id+':out', kind:'outgoing' });
     if (dst) add({ ...base, key: transfer.id+':in', kind:'incoming' });
   }
-  const actualPage = Math.min(page, Math.max(1, Math.ceil(count / pageSize)));
+  const actualPage = pageSize > 0 ? Math.min(page, Math.max(1, Math.ceil(count / pageSize))) : 1;
   return { count, totals: { purchase: totals.purchase.toFixed(2), incoming: totals.incoming.toFixed(2), outgoing: totals.outgoing.toFixed(2) },
     rows: rows.sort(order).slice((actualPage-1)*pageSize,actualPage*pageSize) };
 }

@@ -35,6 +35,14 @@ it.runIf(port > 0)('keeps dashboard income and costs in their division and Colom
     ]);
     await db.collection(SERVICE_FUEL_COLLECTION).insertOne({ divisionId: service, refuelDate: day, amount: d('15') });
     await db.collection('purchases').insertOne({ divisionId: shop, totalAmount: d('350'), occurredAt: inPeriod });
+    await db.collection('inventory_transfers').insertMany([
+      { id:randomUUID(), transferNumber:'QA-T1', quantity:d('2'),totalCost:d('35'), status:'completed', divisionId:shop, destinationDivisionId:farm,
+        sourceLocationId:shop, destinationLocationId:farm, occurredAt:inPeriod },
+      { id:randomUUID(), transferNumber:'QA-T2', quantity:d('1'),totalCost:d('18'), status:'completed', divisionId:farm, destinationDivisionId:service,
+        sourceLocationId:farm, destinationLocationId:service, occurredAt:inPeriod },
+      { id:randomUUID(), transferNumber:'QA-OUT', quantity:d('2'),totalCost:d('500'), status:'completed', divisionId:shop, destinationDivisionId:farm,
+        sourceLocationId:shop, destinationLocationId:farm, occurredAt:outOfPeriod },
+    ]);
     await db.collection('cash_entries').insertOne({ kind: 'expense', amount: d('20'), occurredAt: inPeriod });
     const query = (divisionId: string) => ({ divisionId, from: day, to: day, locationId: null });
     const user = { id: 'owner', name: 'Test', role: 'owner' };
@@ -45,6 +53,9 @@ it.runIf(port > 0)('keeps dashboard income and costs in their division and Colom
     expect(shopReport.financial?.divisionPerformance).toMatchObject({ income: '950.00', salary: '115.00', drawerExpenses: '20.00', diesel: '0.00', expenses: '395.00', profit: '555.00' });
     expect(farmReport.financial?.divisionPerformance).toMatchObject({ income: '50.00', salary: '40.00', expenses: '60.00', profit: '-10.00' });
     expect(serviceReport.financial?.divisionPerformance).toMatchObject({ income: '500.00', salary: '30.00', diesel: '15.00', expenses: '135.00', profit: '365.00' });
+    expect(shopReport.financial?.divisionPerformance?.stockCosts).toEqual({ purchase:'350.00', incoming:'0.00', outgoing:'35.00', received:'350.00' });
+    expect(farmReport.financial?.divisionPerformance?.stockCosts).toEqual({ purchase:'0.00', incoming:'35.00', outgoing:'18.00', received:'35.00' });
+    expect(serviceReport.financial?.divisionPerformance?.stockCosts).toEqual({ purchase:'0.00', incoming:'18.00', outgoing:'0.00', received:'18.00' });
     expect(cashierReport.financial).toBeNull();
   } finally {
     await db.dropDatabase().finally(() => client.close());

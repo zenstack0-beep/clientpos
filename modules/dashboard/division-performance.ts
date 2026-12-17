@@ -1,6 +1,7 @@
 import type { Db, Document } from 'mongodb';
 import { Decimal128 } from 'mongodb';
 import { money } from '@/lib/financial/decimal';
+import { readStockCosts } from '@/modules/expenses/stock-costs';
 import { readExpenseCategories } from '@/modules/expenses/categories';
 import type { ExpenseDivision } from '@/lib/validation/operating-expenses';
 import { OPERATING_EXPENSES_COLLECTION } from '@/modules/expenses/operating-expenses';
@@ -17,6 +18,7 @@ type DateBounds = { range: { from: string; to: string }; start: Date; endExclusi
 export type DivisionPerformance = {
   grossSales: string; salesReturns: string; otherIncome: string; income: string; directCosts: string; salary: string;
   manualExpenses: string; drawerExpenses: string; diesel: string; otherCosts: string; expenses: string; profit: string;
+  stockCosts?: { purchase: string; incoming: string; outgoing: string; received: string } | null;
   manualCategories: Array<{ id: string; label: string; amount: string }>;
 };
 
@@ -33,12 +35,13 @@ export async function readDivisionPerformance(database: Db, divisionId: ExpenseD
       { $match: { divisionId, ...match, voided: { $exists: false } } }, { $group: { _id: group, amount: { $sum: expression } } }
     ], { maxTimeMS: 5_000 }).toArray();
   }
-  const [journal, payroll, manual, fuel, options] = await Promise.all([
+  const [journal, payroll, manual, fuel, options, stock] = await Promise.all([
     ledger,
     aggregate('staff_salary_records', { salaryDate: within }, { $add: ['$amount', { $ifNull: ['$employerEpf', decimalZero] }, { $ifNull: ['$employerEtf', decimalZero] }] }),
     aggregate(OPERATING_EXPENSES_COLLECTION, { expenseDate: within }, '$amount', '$categoryId'),
     divisionId === 'aquarium-service' ? aggregate(SERVICE_FUEL_COLLECTION, { refuelDate: within }, '$amount') : Promise.resolve([]),
-    readExpenseCategories(database, divisionId)
+    readExpenseCategories(database, divisionId),
+    readStockCosts(database, divisionId, dates.range, 1, 0).catch(() => null)
   ]);
   const fromAccount = (id: string) => money(journal.find(row => row._id === id)?.amount.toString() ?? '0');
   const combineAccounts = (ids: readonly string[]) => ids.reduce((sum, id) => sum.plus(fromAccount(id)), money('0'));
@@ -55,6 +58,7 @@ export async function readDivisionPerformance(database: Db, divisionId: ExpenseD
     directCosts: directCosts.toFixed(2), salary: salary.toFixed(2), manualExpenses: manualExpenses.toFixed(2),
     drawerExpenses: drawerExpenses.toFixed(2), diesel: diesel.toFixed(2), otherCosts: otherCosts.toFixed(2),
     expenses: expenses.toFixed(2), profit: income.minus(expenses).toFixed(2),
+    stockCosts: stock ? { ...stock.totals, received: money(stock.totals.purchase).plus(stock.totals.incoming).toFixed(2) } : null,
     manualCategories: manual.map(row => ({ id: String(row._id ?? 'other'), label: options.categories.find(category => category.id === row._id)?.label || 'Other expenses', amount: money(row.amount.toString()).toFixed(2) })).sort((a, b) => a.label.localeCompare(b.label))
   };
 }
