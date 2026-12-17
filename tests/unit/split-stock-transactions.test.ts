@@ -97,6 +97,16 @@ describe.skipIf(!uri)('split receiving and internal transfers', () => {
       // Historical receipt transfer without the new explicit marker must still be excluded.
       await db.collection('inventory_transfers').updateMany({purchaseId:purchase.purchaseId},{$unset:{purchaseId:''}});
       expect(await readStockCosts(db,farm,filter)).toMatchObject({count:2,totals:{purchase:'20.20', incoming:'10.10', outgoing:'0.00'}});
+      // Older receipts had neither a purchaseId on transfers nor transferIds
+      // on allocations. Match the original receipt, not just equal amounts.
+      await db.collection('purchases').updateOne({id:purchase.purchaseId},{$unset:{'items.0.allocations.$[].transferId':''}});
+      await db.collection('inventory_transfers').insertOne({
+        id: randomUUID(), transferNumber: 'QA standalone', productId, productName:'Fixture food', unitId:'piece',
+        divisionId:shop, destinationDivisionId:farm, sourceLocationId:warehouse, destinationLocationId:farm,
+        quantity:Decimal128.fromString('2'), totalCost:Decimal128.fromString('20.20'), occurredAt:new Date(when),
+        notes:'Standalone same-amount transfer', status:'completed', createdByUserId:actor.id, createdAt:new Date(),
+      });
+      expect(await readStockCosts(db,farm,filter)).toMatchObject({count:3,totals:{purchase:'20.20', incoming:'30.30', outgoing:'0.00'}});
     } finally { await session.endSession(); await db.dropDatabase(); await client.close(); }
   }, 40000);
 });

@@ -1,12 +1,12 @@
 import Decimal from 'decimal.js';
-import type { Db, Filter } from 'mongodb';
+import { Decimal128, type Db, type Filter } from 'mongodb';
 import { splitReceiptLine, type ReceiptLine } from '@/modules/purchasing/placements';
 import { bookedDateFilter } from './linked-sources';
 
 type Scalar = string | number | { toString(): string };
 const D = (value: Scalar) => new Decimal(value.toString());
-type Receipt = { id: string; purchaseNumber: string; locationId: string; divisionId: string; occurredAt: Date; items?: ReceiptLine[]; totalAmount: Scalar; status?: string; void?: boolean };
-type Transfer = { id: string; purchaseId?: string; transferNumber: string; productName: string; unitId: string; quantity: Scalar; totalCost: Scalar; divisionId: string; destinationDivisionId?: string; sourceLocationId: string; destinationLocationId: string; occurredAt: Date; status: string };
+type Receipt = { id: string; purchaseNumber: string; locationId: string; divisionId: string; occurredAt: Date; items?: ReceiptLine[]; totalAmount: Scalar; supplierInvoiceNumber?: string; createdByUserId?: string; createdAt?: Date; status?: string; void?: boolean };
+type Transfer = { id: string; productId: string; notes?: string; createdAt?: Date; createdByUserId?: string; purchaseId?: string; transferNumber: string; productName: string; unitId: string; quantity: Scalar; totalCost: Scalar; divisionId: string; destinationDivisionId?: string; sourceLocationId: string; destinationLocationId: string; occurredAt: Date; status: string };
 type CostRow = { key: string; kind: 'purchase' | 'incoming' | 'outgoing'; reference: string; purchaseId?: string; product: string; quantity: string; unit: string; amount: string; from: string; to: string; date: Date };
 export const locationLabel = (id: string) => ({'main-warehouse': 'Main Warehouse','aquarium-shop': 'Aquarium Shop','fish-farm':'Fish Farm','aquarium-service':'Aquarium Service'} as Record<string,string>)[id] || id.replaceAll('-', ' ');
 
@@ -52,8 +52,31 @@ export async function readStockCosts(database: Db, scope: string, filters: { fro
   const linked = new Set<string>();
   // Legacy receipt allocations created paired transfer documents. Exclude them
   // even when reading the sending side or the original receipt was voided.
-  for await (const receipt of receipts.find({ ...dated, 'items.allocations.transferId': { $exists: true } }, { projection: { 'items.allocations.transferId': 1 }, maxTimeMS: 6000 })) {
-    for (const line of receipt.items ?? []) for (const allocation of line.allocations ?? []) if (allocation.transferId) linked.add(allocation.transferId);
+  for await (const receipt of receipts.find({ ...dated, 'items.allocations.0': { $exists: true } }, {
+    projection: { locationId: 1, divisionId: 1, supplierInvoiceNumber: 1, createdByUserId: 1, createdAt: 1, occurredAt: 1, 'items.productId': 1, 'items.allocations': 1 },
+    maxTimeMS: 6000,
+  })) {
+    const legacy = new Map<string, { productId: string; locationId: string; quantity: string; count: number }>();
+    for (const line of receipt.items ?? []) for (const allocation of line.allocations ?? []) {
+      if (allocation.transferId) { linked.add(allocation.transferId); continue; }
+      if (!line.productId) continue;
+      const quantity = D(allocation.quantity).toString();
+      const key = JSON.stringify([line.productId, allocation.locationId, quantity]);
+      const existing = legacy.get(key);
+      if (existing) existing.count++;
+      else legacy.set(key, { productId: line.productId, locationId: allocation.locationId, quantity, count: 1 });
+    }
+    if (!receipt.supplierInvoiceNumber || !receipt.createdByUserId || !(receipt.createdAt instanceof Date) || !(receipt.occurredAt instanceof Date)) continue;
+    if (!Number.isFinite(receipt.createdAt.getTime()) || !Number.isFinite(receipt.occurredAt.getTime())) continue;
+    for (const allocation of legacy.values()) {
+      const matches = await database.collection<Transfer>('inventory_transfers').find({
+        sourceLocationId: receipt.locationId, destinationLocationId: allocation.locationId, divisionId: receipt.divisionId,
+        productId: allocation.productId, quantity: Decimal128.fromString(allocation.quantity), occurredAt: receipt.occurredAt,
+        createdAt: { $gte: receipt.createdAt, $lte: new Date(receipt.createdAt.getTime() + 120_000) },
+        createdByUserId: receipt.createdByUserId, notes: 'Goods receiving · ' + receipt.supplierInvoiceNumber, status: 'completed',
+      }, { projection: { _id: 0, id: 1 }, maxTimeMS: 6000, limit: allocation.count + 1 }).toArray();
+      if (matches.length === allocation.count) for (const match of matches) linked.add(match.id);
+    }
   }
   for await (const transfer of database.collection<Transfer>('inventory_transfers').find(transfersFilter, { maxTimeMS: 6000 })) {
     if (linked.has(transfer.id)) continue;

@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 
 type Scalar = string | number | { toString(): string };
 type Placement = { locationId: string; quantity: Scalar; transferId?: string };
-export type ReceiptLine = { name: string; unitId: string; quantity: Scalar; totalCost: Scalar; allocations?: Placement[] };
+export type ReceiptLine = { productId?: string; name: string; unitId: string; quantity: Scalar; totalCost: Scalar; allocations?: Placement[] };
 const D = (value: Scalar) => new Decimal(value.toString());
 export function splitReceiptLine(line: ReceiptLine, locationId: string, divisionId: string) {
   const received = D(line.quantity);
