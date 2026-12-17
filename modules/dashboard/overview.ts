@@ -1,4 +1,5 @@
 import { farmQuantity, serviceDashboardFilter } from './operation-filters';
+import { shopSaleClassificationStages, shopSalesBreakdown, type ShopSalesBreakdown } from '@/modules/shop/sale-classification';
 import Decimal from 'decimal.js';
 import type { Db, Document } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -24,7 +25,7 @@ const money = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : new Date(String(value || 0)).toISOString();
 
 function zeroPeriod() {
-  return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', purchaseAmount: '0.00', purchaseCount: 0, salesByDivision: {} as Record<string, { amount: string; count: number }>, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
+  return { salesAmount: '0.00', salesCount: 0, salesDiscounts: '0.00', averageInvoice: '0.00', shopSalesByType: undefined as ShopSalesBreakdown | undefined, purchaseAmount: '0.00', purchaseCount: 0, salesByDivision: {} as Record<string, { amount: string; count: number }>, daily: [] as Array<{ date: string; sales: string; purchases: string }>, products: [] as OverviewSummary['topProducts'] };
 }
 
 async function readServiceFinancialSnapshot(database: Db, match: Document) {
@@ -72,6 +73,10 @@ async function readPeriod(database: Db, period: { start: Date; endExclusive: Dat
     salesFacets.products = [{ $match: { serviceJobId: { $exists: false } } }, { $unwind: '$items' }, { $group: { _id: '$items.productId', name: { $first: '$items.name' }, quantity: { $sum: '$items.quantity' }, sales: { $sum: '$items.netAmount' } } }, { $sort: { sales: -1 } }, { $limit: 5 }];
     purchaseFacets.days = [{ $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$occurredAt', timezone: 'Asia/Colombo' } }, amount: { $sum: '$totalAmount' } } }, { $sort: { _id: 1 } }];
   }
+  if (includeDetails && divisionIds.length === 1 && divisionIds[0] === 'aquarium-shop') {
+    salesFacets.shopTypes = [...shopSaleClassificationStages(),
+      { $group: { _id: '$reportSaleType', amount: { $sum: '$totalAmount' }, count: { $sum: 1 } } }];
+  }
   const salesPipeline: Document[] = [{ $match: salesMatch }, { $facet: salesFacets }];
   const purchasePipeline: Document[] = [{ $match: purchaseMatch }, { $facet: purchaseFacets }];
   const [salesRows, purchaseRows] = await Promise.all([
@@ -79,6 +84,7 @@ async function readPeriod(database: Db, period: { start: Date; endExclusive: Dat
     database.collection('purchases').aggregate(purchasePipeline, { maxTimeMS: 7_000 }).toArray()
   ]);
   const salesFacet = (salesRows[0] || {}) as Document;
+  if (salesFacets.shopTypes) result.shopSalesByType = shopSalesBreakdown(Array.isArray(salesFacet.shopTypes) ? salesFacet.shopTypes : []);
   const purchaseFacet = (purchaseRows[0] || {}) as Document;
   const salesTotals = Array.isArray(salesFacet.total) ? (salesFacet.total[0] || {}) as Document : {};
   const purchaseTotals = Array.isArray(purchaseFacet.total) ? (purchaseFacet.total[0] || {}) as Document : {};
@@ -217,6 +223,7 @@ export async function loadOverviewSummary(database: Db, user: OverviewUser, quer
     shopSalesIncluded: selectedSalesDivisions.length > 0,
     salesCount: current.salesCount,
     salesByDivision: current.salesByDivision,
+    ...(current.shopSalesByType ? { shopSalesByType: current.shopSalesByType } : {}),
     serviceFinance,
     salesDiscounts: current.salesDiscounts,
     averageInvoice: current.averageInvoice,

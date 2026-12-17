@@ -308,6 +308,17 @@ export function OverviewDashboard({
           {!shopWorkspace && reportingPeriod}
           <div className="bw-overview-kpis">
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>{appliedDivisionId === 'aquarium-shop' ? 'Shop sales' : 'Sales and service invoices'}</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesAmount) : '—'}</b><small>{financial.shopSalesIncluded ? `${textNumber(financial.salesCount)} posted invoices · before returns` : 'Invoices are outside this division filter'}</small><em>{financial.shopSalesIncluded ? percentLabel(percentage(financial.salesAmount, financial.previous.salesAmount)) : 'Not configured for this division'}</em></Drill>
+            {shopWorkspace && financial.shopSalesByType && (['wholesale', 'retail'] as const).map(type => {
+              const row = financial.shopSalesByType![type];
+              const label = type === 'wholesale' ? 'Wholesale' : 'Retail';
+              const href = drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId, { saleType: type });
+              return <Drill key={type} href={href} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>{label} sales</span><b>{moneyText(row.amount)}</b><small>{textNumber(row.count)} posted invoices · before returns</small><em>View {type} transactions <ArrowRight size={12}/></em></Drill>;
+            })}
+            {shopWorkspace && financial.shopSalesByType && (['wholesale', 'retail'] as const).map(type => {
+              const row = financial.shopSalesByType![type];
+              const label = type === 'wholesale' ? 'Wholesale' : 'Retail';
+              return <Drill key={type + '-average'} href={drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId, { saleType: type })} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Average {type} sale</span><b>{row.count ? moneyText(row.average) : '—'}</b><small>Total {type} sales ÷ posted invoices</small><em>{row.count ? 'Posted invoice value per transaction' : 'No invoices in this period'}</em></Drill>;
+            })}
             {financial.serviceFinance && <Drill href={drillUrl('/dashboard/service/invoices', appliedRange, 'aquarium-service', appliedLocationId)} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi">
               <span>Aquarium Service income</span><b>{moneyText(financial.serviceFinance.netInvoiced)}</b>
               <small>{textNumber(financial.serviceFinance.count)} invoices in range · net of returns</small>
@@ -319,6 +330,7 @@ export function OverviewDashboard({
             {!shopWorkspace && <Drill href="/dashboard/customers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Customer receivables</span><b>{moneyText(financial.customerReceivables)}</b><small>Current shared customer balance</small><em>Point-in-time · all divisions</em></Drill>}
             {!shopWorkspace && <Drill href="/dashboard/suppliers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Supplier payables</span><b>{moneyText(financial.supplierPayables)}</b><small>Current shared supplier balance</small><em>Point-in-time · all divisions</em></Drill>}
           </div>
+          {shopWorkspace && financial.shopSalesByType && <p className="bw-overview-subnote">Older invoices without a saved sale type use the customer&apos;s current category. Walk-in sales count as retail.{financial.shopSalesByType.unclassified.count > 0 && <> <Link href={drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId, { saleType: 'unclassified' })}>{textNumber(financial.shopSalesByType.unclassified.count)} unclassified invoices ({moneyText(financial.shopSalesByType.unclassified.amount)})</Link> are included only in total Shop sales.</>}</p>}
           {financial.inventoryValue !== null && <div className="bw-overview-finance-strip">{!shopWorkspace && <><span>Customer advances <b>{moneyText(financial.customerAdvances)}</b></span><span>Supplier advances <b>{moneyText(financial.supplierAdvances)}</b></span></>}<span>Inventory value <b>{moneyText(financial.inventoryValue)}</b></span></div>}
           <p className="bw-overview-disclosure">{shopWorkspace ? 'Shop invoice totals are before returns.' : 'Combined invoice totals are before returns. Service income is net of returns, and recorded payments and balances are for the service invoices in the selected dates.'} Card and bank amounts are not independently verified. Purchase totals show goods received, not expenses.</p>
         </> : <div className="bw-overview-restricted"><Wallet size={18}/><div><b>Financial totals are restricted for this role</b><span>Open operational information is limited to your assigned business permissions.</span></div></div>}

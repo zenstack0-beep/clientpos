@@ -6,6 +6,7 @@ import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { addCashSessionAmount, expectedCash, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { saleReturnSchema, type SaleReturnDraft } from '@/lib/validation/sale-return';
+import { applyChequeClearingMigration, chequeClearingAccountId } from '@/migrations/0025-cheque-clearing-account';
 import { ensureSaleReturnAccount } from '@/migrations/0009-sale-returns';
 import { calculateReturnAmounts } from './return-math';
 import { readSaleReturnTotals } from './return-totals';
@@ -15,7 +16,7 @@ type SaleLine = { productId: string; name: string; quantity: Decimal128; netAmou
 type ReturnLine = { lineIndex: number; restock?: boolean; quantity: Decimal128; netAmount: Decimal128; costAmount: Decimal128 };
 type SaleRecord = { id: string; void?: boolean; status?: string; reversal?: unknown; returnOperationVersion?: number; divisionId: string; locationId: string; customerId?: string | null; invoiceNumber: string; items: SaleLine[]; paidAmount: Decimal128; dueAmount: Decimal128; payments: Array<{ method: string; amount: Decimal128 }> };
 
-const refundAccounts: Record<'cash' | 'card' | 'bank_transfer', string> = { cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010' };
+const refundAccounts: Record<'cash' | 'card' | 'bank_transfer' | 'cheque', string> = { cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010', cheque: chequeClearingAccountId };
 const hash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const amountText = (value: unknown) => value && typeof value === 'object' && 'toString' in value ? String(value) : String(value ?? '0');
 const currency = (value: Decimal) => money(value).toFixed(2);
@@ -148,7 +149,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   const counter = await counters.findOne({ _id: counterId }, { session });
   if (!counter) throw new Error('RETURN_NUMBER_UNAVAILABLE');
   const returnNumber = `BWRT-${year}-${String(counter.value).padStart(6, '0')}`;
-  const refundStatus = ['card', 'bank_transfer'].includes(draft.refundMethod) ? 'unverified' : 'recorded';
+  const refundStatus = ['card', 'bank_transfer', 'cheque'].includes(draft.refundMethod) ? 'unverified' : 'recorded';
   await returns.insertOne({
     id: draft.returnId, returnNumber, payloadHash, saleId: sale.id, invoiceNumber: sale.invoiceNumber,
     divisionId: sale.divisionId, locationId: sale.locationId, customerId: sale.customerId || null,
@@ -170,6 +171,7 @@ export async function createSaleReturnInTransaction(database: Db, session: Clien
   ];
   // Older workspaces can lack the standard contra-revenue account. Seed
   // only a missing system account inside the successful return transaction.
+  if (draft.refundMethod === 'cheque') await applyChequeClearingMigration(database, session, now);
   await ensureSaleReturnAccount(database, session, now);
   await appendJournalEntry(database, session, { transactionId: draft.returnId, divisionId: sale.divisionId, occurredAt, description: `Sale return ${returnNumber} · ${sale.invoiceNumber}`, lines: journalLines });
   if (cashSession) await addCashSessionAmount(database, session, { sessionId: cashSession.id, actorId: actor.id, divisionId: sale.divisionId, deviceId: actor.deviceId || '', field: 'cashRefunds', amount: refundAmount.toFixed(2) });

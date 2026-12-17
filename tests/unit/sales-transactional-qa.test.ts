@@ -222,4 +222,30 @@ describe.skipIf(process.env.BW_SALES_LOCAL_QA !== '1')('Blue Water POS transacti
     expect(await readSaleReturnTotals(db, randomUUID())).toEqual({ lines: [], tenders: [] });
   }, 20_000);
 
+  it('records and idempotently refunds a cheque without changing the cash drawer or bank account', async () => {
+    const sale = { ...saleFixture(), payments: [{ method: 'cheque', amount: '1200.00' }] };
+    const drawerCount = await db.collection('cash_sessions').countDocuments();
+    const pay = await postSale(makeRequest('/api/sales', sale));
+    expect(pay.status, JSON.stringify(await pay.clone().json())).toBe(201);
+    expect((await postSale(makeRequest('/api/sales', sale))).status).toBe(200);
+    expect((await db.collection('sales').findOne({ id: sale.saleId }))?.payments[0]).toMatchObject({ method: 'cheque', status: 'unverified' });
+    const path = '/api/sales/' + sale.saleId + '/returns';
+    const draft = { returnId: randomUUID(), saleId: sale.saleId, divisionId, lines: [{ lineIndex: 0, quantity: '1' }], refundMethod: 'cheque', reason: 'Synthetic cheque return' };
+    const params = { params: Promise.resolve({ saleId: sale.saleId }) };
+    const refunded = await postReturn(makeRequest(path, draft), params);
+    expect(refunded.status, JSON.stringify(await refunded.clone().json())).toBe(201);
+    expect((await postReturn(makeRequest(path, draft), params)).status).toBe(200);
+    expect((await db.collection('sale_returns').findOne({ id: draft.returnId }))?.refundStatus).toBe('unverified');
+    const journals = db.collection('journal_entries');
+    for (const [transactionId, debit, credit] of [[sale.saleId, '1200.00', '0.00'], [draft.returnId, '0.00', '1200.00']]) {
+      expect(await journals.countDocuments({ transactionId })).toBe(1);
+      const accounts = (await journals.findOne({ transactionId }))?.lines;
+      expect(accounts.find((entry: { accountId: string }) => entry.accountId === 'account-1030')).toMatchObject({ debit: d(debit), credit: d(credit) });
+      expect(accounts.map((entry: { accountId: string }) => entry.accountId)).not.toEqual(expect.arrayContaining(['account-1000']));
+      expect(accounts.map((entry: { accountId: string }) => entry.accountId)).not.toEqual(expect.arrayContaining(['account-1010']));
+    }
+    expect(await db.collection('chart_of_accounts').countDocuments({ id: 'account-1030' })).toBe(1);
+    expect(await db.collection('cash_sessions').countDocuments()).toBe(drawerCount);
+  }, 20_000);
+
 });

@@ -3,11 +3,12 @@ import Decimal from 'decimal.js';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
 import { hasPermission } from '@/lib/auth/permissions';
+import { applyChequeClearingMigration, chequeClearingAccountId } from '@/migrations/0025-cheque-clearing-account';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import { issueAtBookValue } from '@/modules/costing/weighted-average';
 import type { SaleDraft } from '@/lib/validation/sale';
-import { resolvePosUnitPrice } from '@/lib/shop/pos-price';
+import { posPriceTier, resolvePosUnitPrice } from '@/lib/shop/pos-price';
 import { settlePosTender } from './pos-tender';
 import { allocateInvoiceDiscount } from './invoice-math';
 import { allocateMarginSafeBillDiscount, amountForPosDiscount, posMarginHeadroom, validatePosDiscountLimit } from './pos-discounts';
@@ -21,7 +22,7 @@ type SaleProduct = {
 };
 
 const paymentAccount: Record<SaleDraft['payments'][number]['method'], string> = {
-  cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010', customer_advance: 'account-2100'
+  cash: 'account-1000', card: 'account-1020', bank_transfer: 'account-1010', cheque: chequeClearingAccountId, customer_advance: 'account-2100'
 };
 
 function moneyString(value: Decimal): string { return value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2); }
@@ -221,6 +222,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
   const sale = {
     id: draft.saleId, invoiceNumber, payloadHash: saleHash, divisionId: draft.divisionId, locationId: draft.locationId,
     cashSessionId: cashSession?.id || null,
+    ...(draft.divisionId === 'aquarium-shop' ? { saleType: posPriceTier(customer?.type) } : {}),
     customerId: customer?.id || null, customerName: customer ? (await database.collection('customers').findOne({ id: customer.id }, { session, projection: { name: 1 } }))?.name || '' : 'Walk-in customer',
     items: finalLines, subtotalAmount: Decimal128.fromString(money(subtotal).toFixed(2)),
     discountAmount: Decimal128.fromString(invoiceDiscount.toFixed(2)), totalAmount: Decimal128.fromString(totalAmount.toFixed(2)),
@@ -241,6 +243,7 @@ export async function createSaleInTransaction(database: Db, session: ClientSessi
     if (sessionUpdate.matchedCount !== 1) throw new Error('CASH_SESSION_UNAVAILABLE');
   }
 
+  if (appliedPayments.some(payment => payment.method === 'cheque')) await applyChequeClearingMigration(database, session, now);
   const journalLines: Array<{ accountId: string; debit: string; credit: string; divisionId: string; memo?: string }> = [];
   for (const payment of appliedPayments) journalLines.push({ accountId: paymentAccount[payment.method], debit: money(payment.amount).toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: payment.method });
   if (dueAmount.gt(0)) journalLines.push({ accountId: 'account-1100', debit: dueAmount.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Customer receivable' });

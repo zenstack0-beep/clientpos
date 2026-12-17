@@ -193,7 +193,7 @@ const failures: Record<string, [string, number]> = {
   REVERSAL_ID_CONFLICT: ['This reversal ID already belongs to another operation.', 409],
   REVERSAL_HAS_RETURNS: ['Invoices with prior returns cannot be voided or adjusted.', 409],
   REVERSAL_HAS_LATER_PAYMENTS: ['Invoices with later payments must be reconciled before correction.', 409],
-  REVERSAL_UNSUPPORTED_TENDER: ['Card and bank transfer sales require a separate reconciliation. Use Return items to record an eligible refund.', 409],
+  REVERSAL_UNSUPPORTED_TENDER: ['Card, bank transfer and cheque sales require a separate reconciliation. Use Return items to record an eligible refund.', 409],
   REVERSAL_DRAWER_REQUIRED: ['Open your authorized cash drawer at the sale location to record an actual cash refund.', 409],
   REVERSAL_DRAWER_INSUFFICIENT: ['The selected drawer does not have enough recorded cash for this refund.', 409],
   REVERSAL_STOCK_UNAVAILABLE: ['The stock history cannot be reconciled automatically. No changes were recorded.', 409],

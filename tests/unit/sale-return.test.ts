@@ -7,6 +7,9 @@ describe('sale return validation and amounts', () => {
     const base = { returnId: 'e2c07247-b7eb-4216-8e1b-1a30b8e2cb45', saleId: '9d3b1c51-a64c-4cd1-bfb6-ec96e3cf91c9', divisionId: 'aquarium-shop', lines: [{ lineIndex: 0, quantity: '1' }], reason: 'Wrong item' };
     expect(saleReturnSchema.safeParse({ ...base, cashSessionId: '7d2a11fd-9094-40bf-8a6f-e99dba351bb6', refundMethod: 'cash' }).success).toBe(true);
     expect(saleReturnSchema.safeParse({ ...base, refundMethod: 'cash' }).success).toBe(false);
+    expect(saleReturnSchema.safeParse({ ...base, refundMethod: 'cheque', originMode: 'offline' }).success).toBe(true);
+    expect(saleReturnSchema.safeParse({ ...base, refundMethod: 'cheque', divisionId: 'aquarium-service' }).success).toBe(false);
+    expect(saleReturnSchema.safeParse({ ...base, refundMethod: 'cheque', cashSessionId: base.saleId }).success).toBe(false);
     expect(saleReturnSchema.safeParse({ ...base, cashSessionId: '7d2a11fd-9094-40bf-8a6f-e99dba351bb6', refundMethod: 'bank_transfer' }).success).toBe(false);
     expect(saleReturnSchema.safeParse({ ...base, refundMethod: 'crypto' }).success).toBe(false);
     expect(saleReturnSchema.safeParse({ ...base, cashSessionId: '7d2a11fd-9094-40bf-8a6f-e99dba351bb6', lines: [{ lineIndex: 0, quantity: '1' }, { lineIndex: 0, quantity: '1' }], refundMethod: 'cash' }).success).toBe(false);

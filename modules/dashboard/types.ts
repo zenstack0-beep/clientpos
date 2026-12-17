@@ -1,3 +1,4 @@
+import type { ShopSalesBreakdown } from '@/modules/shop/sale-classification';
 import type { DivisionPerformance } from './division-performance';
 
 export type OverviewRange = { from: string; to: string };
@@ -18,6 +19,7 @@ export type OverviewSummary = {
     shopSalesIncluded: boolean;
     salesCount: number;
     serviceFinance?: { netInvoiced: string; netPayments: string; outstanding: string; count: number } | null;
+    shopSalesByType?: ShopSalesBreakdown;
     salesByDivision?: Record<string, { amount: string; count: number }>;
     salesDiscounts: string;
     averageInvoice: string;

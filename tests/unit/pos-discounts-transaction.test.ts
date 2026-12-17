@@ -19,6 +19,7 @@ const deviceId = 'fixture-cash-device';
 function fixture(override: Partial<typeof defaultBusinessSettings> = {}, price = '1500.00', customerType = 'wholesale', wholesale: string | null = '1250.00') {
   const insertSale = vi.fn(); const stock = vi.fn(); const journal = vi.fn(); const drawer = vi.fn().mockResolvedValue({ matchedCount: 1 });
   const account = (id: string) => ({ id });
+  const seedAccount = vi.fn();
   const collections: Record<string, object> = {
     sales: { findOne: async () => null, insertOne: insertSale }, divisions: { findOne: async () => ({ id: base.divisionId }) },
     inventory_locations: { findOne: async () => ({ id: base.locationId }) },
@@ -37,13 +38,37 @@ function fixture(override: Partial<typeof defaultBusinessSettings> = {}, price =
     document_counters: { updateOne: vi.fn(), findOne: async () => ({ value: 1 }) },
     journal_entries: { findOne: async () => null, insertOne: journal },
     cash_sessions: { findOne: async () => ({ id: cashSessionId, locationId: base.locationId, deviceId }), updateOne: drawer },
-    chart_of_accounts: { find: (query: { id: { $in: string[] } }) => ({ toArray: async () => query.id.$in.map(account) }) },
+    schema_migrations: { updateOne: vi.fn() },
+    chart_of_accounts: { updateOne: seedAccount, find: (query: { id: { $in: string[] } }) => ({ toArray: async () => query.id.$in.map(account) }) },
   };
   const db = { collection: (name: string) => { if (!collections[name]) throw new Error('Unmocked ' + name); return collections[name]; } } as unknown as Db;
-  return { db, insertSale, stock, journal, drawer };
+  return { db, insertSale, stock, journal, drawer, seedAccount };
 }
 
 describe('Shop POS server discount guard', () => {
+  it('posts a Shop cheque as a noncash unverified declaration to its own clearing account', async () => {
+    const f = fixture();
+    const draft = saleSchema.parse({ ...base, items: [item], originMode: 'offline', payments: [{ method: 'cheque', amount: '1500.00' }] });
+    const sale = await createSaleInTransaction(f.db, session, actor, draft);
+    expect(sale).toMatchObject({ paidAmount: '1500.00', dueAmount: '0.00', changeAmount: '0.00' });
+    expect(f.insertSale.mock.calls[0][0]).toMatchObject({
+      cashSessionId: null, payments: [{ method: 'cheque', amount: M('1500.00'), status: 'unverified' }]
+    });
+    expect(f.drawer).not.toHaveBeenCalled();
+    expect(f.seedAccount).toHaveBeenCalledWith({ id: 'account-1030' }, expect.objectContaining({ $setOnInsert: expect.objectContaining({ type: 'asset' }) }), expect.objectContaining({ upsert: true }));
+    expect(f.journal.mock.calls[0][0].lines).toContainEqual(expect.objectContaining({ accountId: 'account-1030', debit: M('1500.00'), credit: M('0.00') }));
+    expect(f.journal.mock.calls[0][0].lines.map((line: { accountId: string }) => line.accountId)).not.toContain('account-1000');
+    expect(saleSchema.safeParse({ ...draft, divisionId: 'aquarium-service' }).success).toBe(false);
+  });
+
+  it('never uses a cheque for change or accepts a noncash overpayment', () => {
+    const cheque = { method: 'cheque' as const, amount: '100.00' };
+    const payment = settlePosTender(new Decimal('150.00'), [cheque, { method: 'cash', amount: '55.00' }]);
+    expect(payment.payments).toEqual([cheque, { method: 'cash', amount: '50.00' }]);
+    expect(payment.change.toFixed(2)).toBe('5.00');
+    expect(() => settlePosTender(new Decimal('90.00'), [cheque])).toThrow('PAYMENT_EXCEEDS_TOTAL');
+  });
+
   it('rejects discounted prices below weighted cost even for the owner and old amount-only clients', async () => {
     const f = fixture();
     const byItem = saleSchema.parse({ ...base, items: [{ ...item, discount: { mode: 'amount', value: '501.00' } }] });

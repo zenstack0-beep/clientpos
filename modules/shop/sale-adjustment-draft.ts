@@ -19,7 +19,7 @@ export function revisionUnavailable(sale: SaleRevisionSnapshot, hasReturn: boole
   if (sale.reversal || sale.void || sale.status === 'void') return 'This invoice is already reversed.';
   if (hasReturn || hasAllocation) return 'This invoice already has a return or a later payment. Use the regular return or payment workflow.';
   if (!Array.isArray(sale.items) || !sale.items.length || !Array.isArray(sale.payments)) return 'This older invoice is missing its saved stock or tender details.';
-  if (sale.payments.some(row => !(row.method === 'cash' && row.status === 'recorded') && !(row.method === 'customer_advance' && row.status === 'allocated'))) return 'Card and bank payments need external reconciliation. Use Return items to record an eligible refund; the system does not send it.';
+  if (sale.payments.some(row => !(row.method === 'cash' && row.status === 'recorded') && !(row.method === 'customer_advance' && row.status === 'allocated'))) return 'Card, bank and cheque payments need external reconciliation. Use Return items to record an eligible refund; the system does not send it.';
   return '';
 }
 

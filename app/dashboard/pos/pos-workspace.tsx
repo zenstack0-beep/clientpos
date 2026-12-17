@@ -2,7 +2,7 @@
 
 import Decimal from 'decimal.js';
 import Link from 'next/link';
-import { Check, ChevronDown, Minus, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Expand, Minus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { commitOfflineOperation } from '@/lib/offline/outbox';
@@ -23,10 +23,10 @@ type Product = { id: string; name: string; sku: string; barcode?: string; catego
 type Customer = { id: string; phone?: string; name: string; companyName: string; type: string; creditLimit: string; advance: string };
 type CartLine = { productId: string; quantity: string; discount: DiscountInput };
 type PricedCartLine = CartLine & { product: Product; price: string | null; amount: Decimal; knownCost: Decimal | null; itemDiscount: Decimal; invalid: string };
-type PaymentLine = { method: 'cash' | 'card' | 'bank_transfer' | 'customer_advance'; amount: string };
+type PaymentLine = { method: 'cash' | 'card' | 'bank_transfer' | 'cheque' | 'customer_advance'; amount: string };
 type Props = { products: Product[]; customers: Customer[]; units?: Array<{ id: string; name: string; precision?: number }>; role: string; cashSession: { id: string; registerName: string } | null; userId: string; canDiscount: boolean; canCredit: boolean; discountLimit?: number; adjustment?: AdjustmentSeed };
 
-const paymentNames = { cash: 'Cash', card: 'Card terminal', bank_transfer: 'Bank transfer', customer_advance: 'Customer advance' };
+const paymentNames = { cash: 'Cash', card: 'Card terminal', bank_transfer: 'Bank transfer', cheque: 'Cheque', customer_advance: 'Customer advance' };
 const displayMoney = (value: Decimal) => `LKR ${value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)}`;
 const safeDecimal = (value: string) => { try { return new Decimal(value || '0'); } catch { return new Decimal(0); } };
 
@@ -78,6 +78,7 @@ function PosCategoryPicker({ categories, value, onChange }: { categories: string
 export function PosWorkspace({ products: serverProducts, customers: serverCustomers, units = [], role, cashSession, userId, canDiscount, canCredit, discountLimit = 100, adjustment }: Props) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null), customerRef = useRef<HTMLInputElement>(null), checkoutRef = useRef<HTMLFormElement>(null);
+  const billReviewRef = useRef<HTMLDialogElement>(null), billReviewListRef = useRef<HTMLDivElement>(null), billReviewButtonRef = useRef<HTMLButtonElement>(null);
   const [products, setProducts] = useState(serverProducts), [customers, setCustomers] = useState(serverCustomers);
   const [search, setSearch] = useState(''), [category, setCategory] = useState(''), [customerId, setCustomerId] = useState(adjustment?.customerId || '');
   const [cart, setCart] = useState<CartLine[]>(adjustment?.items || []), [discount, setDiscount] = useState<DiscountInput>(noPosDiscount);
@@ -284,6 +285,8 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
+      // Never submit the sale or move focus behind the open review.
+      if (billReviewRef.current?.open) return;
       const target = event.target;
       const typing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -483,7 +486,13 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
     </section>
     <section className="pos-checkout" aria-labelledby="pos-bill-heading">
       <div className="bw-pos-bill-head">
-      <div className="pos-section-head"><div><h2 id="pos-bill-heading">{adjustment ? 'Adjust bill' : 'Current Bill'}</h2></div><span className="pos-lines-count">{cart.length} item types</span></div>
+      <div className="pos-section-head"><div><h2 id="pos-bill-heading">{adjustment ? 'Adjust bill' : 'Current Bill'}</h2></div><div className="bw-pos-bill-heading-actions">
+         <span className="pos-lines-count">{cart.length} {cart.length === 1 ? 'item type' : 'item types'}</span>
+         <button ref={billReviewButtonRef} type="button" className="outline-button bw-pos-review-open" disabled={!cart.length || busy} aria-haspopup="dialog" onClick={() => {
+           billReviewRef.current?.showModal();
+           billReviewListRef.current?.scrollTo({ top: 0 });
+         }}><Expand size={16} aria-hidden="true"/>Review full bill</button>
+       </div></div>
       {adjustment && <p className="pos-hint"><strong>{adjustment.invoiceNumber}</strong> · Online only. A new invoice replaces the original only after saving succeeds. Current catalogue prices apply; saved discounts are carried into item lines. <Link href={`/dashboard/sales/${adjustment.id}?${new URLSearchParams({ returnTo: adjustment.returnTo })}`}>Cancel adjustment</Link></p>}
       <p className="pos-hint">{cashSession ? `Cash drawer: ${cashSession.registerName}` : <>Cash tender needs an open drawer session. <a href="/dashboard/cash-registers">Open cash registers</a></>}</p>
       {cashSession && <CounterResume key={cashSession.id} sessionId={cashSession.id} registerName={cashSession.registerName} userId={userId}/>}
@@ -518,10 +527,11 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
       <form ref={checkoutRef} className="pos-payments" onSubmit={submit}>
         <div className="bw-pos-payment-fields">
         <div className="pos-section-head"><h3>Payment</h3><button type="button" className="text-button" disabled={payments.length >= 3} onClick={() => setPayments(current => [...current, { method: 'card', amount: '0.00' }])}>Add split payment</button></div>
-        {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option>{customerId && availableAdvance.gt(0) && <option value="customer_advance">Customer advance · {displayMoney(availableAdvance)}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
+        {payments.map((payment, index) => <div className="pos-payment-row" key={index}><select aria-label={`Payment method ${index + 1}`} value={payment.method} onChange={event => updatePayment(index, { method: event.target.value as PaymentLine['method'] })}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option>{customerId && availableAdvance.gt(0) && <option value="customer_advance">Customer advance · {displayMoney(availableAdvance)}</option>}</select><input aria-label={`Payment amount ${index + 1}`} type="number" min="0" step="0.01" value={payment.amount} onChange={event => updatePayment(index, { amount: event.target.value })}/>{payments.length > 1 && <button className="text-button" type="button" onClick={() => setPayments(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>)}
         {tenderError ? <p className="form-error" role="alert">{tenderError}</p> : <div className="pos-balance"><span>{due.gt(0) ? 'Balance due' : 'Change'}</span><b>{displayMoney(due.gt(0) ? due : tender?.change ?? new Decimal(0))}</b></div>}
         {reviseAdvanceAmount && <button type="button" className="outline-button" onClick={() => updatePayment(0, { amount: total.toFixed(2) })}>Use revised total for advance</button>}
         {due.gt(0) && (!customerId || !canCredit) && <p className="pos-hint">A customer and credit permission are required to leave a balance.</p>}
+        {payments.some(payment => payment.method === 'cheque' && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Cheque is recorded as unverified. This does not deposit or clear the cheque.</p>}
         {payments.some(payment => (payment.method === 'card' || payment.method === 'bank_transfer') && safeDecimal(payment.amount).gt(0)) && <p className="pos-hint">Card and bank payments are recorded as unverified declarations; no card details are stored.</p>}
         {adjustment && <label>Reason for adjustment (required)<input required minLength={3} maxLength={240} value={adjustmentReason} onChange={event => setAdjustmentReason(event.target.value)}/></label>}
         {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="sync-notice" role="status">{notice}</p>}
@@ -531,5 +541,34 @@ export function PosWorkspace({ products: serverProducts, customers: serverCustom
         <button className="primary-link form-submit" disabled={busy || lookingUpCustomer || customerBusy || !cart.length || !!discountError || !!tenderError}>{busy ? 'Saving…' : adjustment ? 'Save adjustment' : 'Complete sale'}</button>
       </form>
     </section>
+    <dialog ref={billReviewRef} className="bw-pos-review" aria-labelledby="bw-pos-review-title" aria-describedby="bw-pos-review-help" onClose={() => billReviewButtonRef.current?.focus()}>
+      <header className="bw-pos-review-header">
+        <div>
+          <h2 id="bw-pos-review-title">{adjustment ? 'Review adjusted bill' : 'Review current bill'}</h2>
+          <p id="bw-pos-review-help">{cart.length} {cart.length === 1 ? 'item type' : 'item types'} · Check every item and quantity before completing the bill.</p>
+        </div>
+        <button type="button" className="outline-button bw-pos-review-close" aria-label="Close bill review" autoFocus onClick={() => billReviewRef.current?.close()}><X size={20} aria-hidden="true"/></button>
+      </header>
+      <div ref={billReviewListRef} className="bw-pos-review-list" role="region" aria-label="Full bill items" tabIndex={0}>
+        <ol>
+          {lineItems.map(line => <li key={line.productId}>
+            <div className="bw-pos-review-line">
+              <div><b>{line.product.name}</b><small>{line.product.sku}</small></div>
+              <div className="bw-pos-review-quantity"><b>{line.quantity || '—'} {line.product.unitName}</b><small>{line.price === null ? priceMissing : `${displayMoney(safeDecimal(line.price))} each`}</small></div>
+              <strong className="bw-pos-review-amount">{line.price === null || line.invalid ? '—' : displayMoney(line.amount.minus(line.itemDiscount))}</strong>
+              {line.invalid && <p className="form-error bw-pos-review-line-error">{line.invalid}</p>}
+            </div>
+          </li>)}
+        </ol>
+      </div>
+      <footer className="bw-pos-review-footer">
+        {lineItems.length !== cart.length && <p className="form-error">Some products are no longer available. Return to the bill to check it.</p>}
+        {discountError && <p className="form-error">{discountError}</p>}
+        <div className="bw-pos-review-total">
+          <div><span>Total</span><b>{displayMoney(total)}</b></div>
+          <button type="button" className="primary-link form-submit" onClick={() => billReviewRef.current?.close()}>Back to bill</button>
+        </div>
+      </footer>
+    </dialog>
   </div>;
 }

@@ -3,9 +3,10 @@ import Decimal from 'decimal.js';
 import { hasPermission } from '@/lib/auth/permissions';
 import { decimal } from '@/lib/financial/decimal';
 import { parseOverviewRange } from '@/modules/dashboard/date-range';
+import { isShopSaleType, shopSaleClassificationStages, type ShopSaleType } from './sale-classification';
 import { overviewDivisionScope } from '@/modules/dashboard/overview';
 
-export type SalesHistoryParams = { q?: string; from?: string; to?: string; divisionId?: string; locationId?: string; productId?: string; page?: string };
+export type SalesHistoryParams = { q?: string; from?: string; to?: string; divisionId?: string; locationId?: string; productId?: string; saleType?: string; page?: string };
 export type SalesHistoryDivision = 'aquarium-shop' | 'aquarium-service';
 
 type HistoryUser = { id: string; role: string; name: string };
@@ -23,6 +24,7 @@ export function salesHistorySelection(user: HistoryUser, divisionId: SalesHistor
   const locationId = user.role === 'owner' || user.role === 'manager' ? text(raw.locationId) : '';
   const productId = /^[a-zA-Z0-9_-]{1,100}$/.test(text(raw.productId)) ? text(raw.productId) : '';
   // Date ranges are opt-in: a search or unfiltered list must also find older POS bills.
+  const saleType = divisionId === 'aquarium-shop' && isShopSaleType(raw.saleType) ? raw.saleType : undefined;
   const range = from || to ? parseOverviewRange(from || null, to || null) : null;
   const invalidRange = Boolean((from || to) && !range);
   const filter: Record<string, unknown> = { divisionId: { $in: [divisionId] } };
@@ -31,9 +33,26 @@ export function salesHistorySelection(user: HistoryUser, divisionId: SalesHistor
   if (invalidRange) filter.id = { $in: [] };
   if (locationId) filter.locationId = locationId;
   if (productId) filter['items.productId'] = productId;
+  if (saleType) { filter.status = { $ne: 'void' }; filter.void = { $ne: true }; }
   if (q) filter.$or = ['invoiceNumber', 'customerName', 'items.name', 'items.sku', 'items.imei'].map(field => ({ [field]: { $regex: escapeRegex(q), $options: 'i' } }));
-  const params = { q: q || undefined, from: from || undefined, to: to || undefined, locationId: locationId || undefined, productId: productId || undefined, page: raw.page };
+  const params = { q: q || undefined, from: from || undefined, to: to || undefined, locationId: locationId || undefined, productId: productId || undefined, saleType, page: raw.page };
   return { filter, params, invalidRange };
+}
+
+export function typedSalesHistoryPipeline(filter: Document, saleType: ShopSaleType): Document[] {
+  return [{ $match: filter }, ...shopSaleClassificationStages(), { $match: { reportSaleType: saleType } }];
+}
+
+export async function typedSalesHistoryTotals(database: Db, pipeline: Document[]) {
+  return database.collection('sales').aggregate<{ total: { toString(): string }; count: number }>([
+    ...pipeline, { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$totalAmount' } } }
+  ], { maxTimeMS: 7000 }).next();
+}
+
+export async function typedSalesHistoryRows(database: Db, pipeline: Document[], skip: number, limit: number) {
+  return database.collection('sales').aggregate([
+    ...pipeline, { $sort: historySort }, { $skip: skip }, { $limit: limit }, { $project: historyProjection }
+  ], { maxTimeMS: 7000 }).toArray();
 }
 
 export async function hydrateSalesHistory(database: Db, user: HistoryUser, sales: Document[]) {
@@ -61,7 +80,7 @@ export async function hydrateSalesHistory(database: Db, user: HistoryUser, sales
       cashier: sale.createdByUserId === user.id ? user.name : cashiersById.get(String(sale.createdByUserId)) || '—',
       total: decimal(String(sale.totalAmount ?? '0')).toFixed(2), paidAtIssue: decimal(String(sale.paidAmount ?? '0')).toFixed(2),
       paid: decimal(String(sale.paidAmount ?? '0')).plus(paidAfterSale.get(id) || 0).toFixed(2), balance: balance.toFixed(2),
-      status, returned: hasReturn.has(id), unverified: !voided && Array.isArray(sale.payments) && sale.payments.some(payment => payment.status === 'unverified'),
+      status, returned: hasReturn.has(id), hasCheque: Array.isArray(sale.payments) && sale.payments.some(payment => payment.method === 'cheque'), unverified: !voided && Array.isArray(sale.payments) && sale.payments.some(payment => payment.status === 'unverified'),
       serviceJobNumber: typeof sale.serviceJobNumber === 'string' ? sale.serviceJobNumber : ''
     };
   });

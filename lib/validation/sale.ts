@@ -18,11 +18,12 @@ export const saleSchema = z.object({
   items: z.array(z.object({ productId: z.string().uuid(), quantity, discountAmount: currency.default('0.00'), discount: discountSelection.optional() }).strict()).min(1).max(100),
   invoiceDiscount: currency.default('0.00'),
   invoiceDiscountSelection: discountSelection.optional(),
-  payments: z.array(z.object({ method: z.enum(['cash','card','bank_transfer','customer_advance']), amount: positiveCurrency }).strict()).max(20).default([]),
+  payments: z.array(z.object({ method: z.enum(['cash','card','bank_transfer','cheque','customer_advance']), amount: positiveCurrency }).strict()).max(20).default([]),
   originMode: z.enum(['online','offline']).default('online'),
   occurredAt: z.string().datetime().optional(),
   notes: z.string().trim().max(500).default('')
 }).strict().superRefine((row, ctx) => {
+  if (row.divisionId !== 'aquarium-shop' && row.payments.some(payment => payment.method === 'cheque')) ctx.addIssue({ code: 'custom', path: ['payments'], message: 'Cheque is only available for Shop sales.' });
   if (row.invoiceDiscountSelection && Number(row.invoiceDiscount) !== 0) ctx.addIssue({ code: 'custom', path: ['invoiceDiscount'], message: 'Select one invoice discount.' });
   for (const [index, item] of row.items.entries()) {
     if (item.discount && Number(item.discountAmount) !== 0) ctx.addIssue({ code: 'custom', path: ['items', index, 'discountAmount'], message: 'Select one item discount.' });

@@ -69,7 +69,7 @@ export default async function SaleInvoicePage({ params, searchParams }: { params
     lineIndex, name: String(item.name), sku: String(item.sku || ''), soldQuantity: String(item.quantity), precision: catalog?.units.find(unit => unit.id === String(item.unitId))?.precision ?? 3,
     returnedQuantity: (returnedByLine.get(lineIndex) || new Decimal(0)).toFixed(3), netAmount: String(item.netAmount), trackStock: item.trackStock === true
   }));
-  const tenders = (['cash', 'card', 'bank_transfer'] as const).map(method => ({
+  const tenders = (['cash', 'card', 'bank_transfer', 'cheque'] as const).map(method => ({
     method, available: Decimal.max(0, sale.payments.filter(payment => payment.method === method)
       .reduce((sum, payment) => sum.plus(payment.amount.toString()), new Decimal(0)).minus(returnedByMethod.get(method) || 0)).toFixed(2)
   }));
