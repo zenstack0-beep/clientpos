@@ -17,7 +17,7 @@ function asCount(value: string) {
   return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 100000 ? Number(value) : 0;
 }
 
-export function VisitFishPanel({ jobId, linkedSite, online, inProgress }: { jobId: string; linkedSite: boolean; online: boolean; inProgress: boolean }) {
+export function VisitFishPanel({ jobId, linkedSite, online, inProgress, starting, onStartVisit }: { jobId: string; linkedSite: boolean; online: boolean; inProgress: boolean; starting?: boolean; onStartVisit?: () => Promise<boolean> }) {
   const [view, setView] = useState<VisitFishStockView>();
   const [placed, setPlaced] = useState<DraftLine[]>([]);
   const [removed, setRemoved] = useState<DraftLine[]>([]);
@@ -43,6 +43,13 @@ export function VisitFishPanel({ jobId, linkedSite, online, inProgress }: { jobI
     } catch {
       setMessage('Fish tracking could not be opened. Check your connection and try again.');
     } finally { pending.current = false; setBusy(false); }
+  }
+
+  async function startAndLoadFish() {
+    if (!onStartVisit || !view?.canStartVisit || !online || starting || busy) return;
+    setMessage('');
+    if (await onStartVisit()) await load();
+    else setMessage('Job start was not confirmed online. Check the job status before posting fish.');
   }
 
   function add(kind: 'placed' | 'removed') {
@@ -160,7 +167,12 @@ export function VisitFishPanel({ jobId, linkedSite, online, inProgress }: { jobI
           </div>
         </form>}
         {unconfirmed && <button type="button" className="outline-button" disabled={!online || busy} onClick={() => void post(unconfirmed)}>Retry same movement</button>}
-        {online && !canEdit && !unconfirmed && <p>Fish movements can only be posted while the job is In progress. <button type="button" className="outline-button" disabled={busy} onClick={() => void load()}>Refresh status</button></p>}
+        {online && !canEdit && !unconfirmed && (view.canStartVisit && onStartVisit ? <section className={styles.history}>
+          <h4>Available Farm fish</h4>
+          {view.farmBatches.length ? <ul>{view.farmBatches.map(batch => <li key={batch.id}><span>{batch.species}<small>{batch.batchCode} · {batch.tankName}</small></span><strong>{batch.available} available</strong></li>)}</ul> : <p>No Farm batches with available stock were found.</p>}
+          <p>When you are at the site and ready to start, start the visit to add its first fish. Starting a visit does not move any stock.</p>
+          <button type="button" className="primary-button" disabled={busy || starting} onClick={() => void startAndLoadFish()}>Start visit to add fish</button>
+        </section> : <p>Fish movements can only be posted on an in-progress visit by staff with stock access. <button type="button" className="outline-button" disabled={busy} onClick={() => void load()}>Refresh status</button></p>)}
         <section className={styles.history}>
           <h4>This visit’s fish movement history</h4>
           {view.movements.length ? <ul>{view.movements.map(movement => <li key={movement.id}>

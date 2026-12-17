@@ -3,12 +3,9 @@ import Link from 'next/link';
 import { ChevronLeft, Fuel } from 'lucide-react';
 import { requireUser } from '@/lib/auth/current-user';
 import type { PageQuery } from '@/lib/pagination';
-import { businessDateToday } from '@/lib/timezone';
 import { serviceFuelFiltersSchema } from '@/lib/validation/service-fuel';
 import { canReadServiceFuel, canRecordServiceFuel, readServiceFuelExpenses } from '@/modules/service/fuel-expenses';
 import { ListPagination } from '../../list-pagination';
-import { ServiceSectionTabs } from '../service-section-tabs';
-import { FuelExpenseForm } from './fuel-expense-form';
 import styles from './fuel-expenses.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -23,17 +20,15 @@ export default async function ServiceFuelPage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const parsed = serviceFuelFiltersSchema.safeParse({ from: params.from, to: params.to, vehicle: params.vehicle });
   const result = parsed.success ? await readServiceFuelExpenses(database, user.role, parsed.data, params.page) : null;
-  const today = businessDateToday();
   const field = (name: string) => typeof params[name] === 'string' ? params[name] : undefined;
   return <div className="dashboard-shell"><section className="dashboard-main">
-    <div className="page-back"><Link href="/dashboard/service"><ChevronLeft size={15}/> Aquarium service</Link></div>
+    <div className="page-back"><Link href="/dashboard/expenses?division=aquarium-service"><ChevronLeft size={15}/> Service expenses</Link></div>
     <header className="dashboard-top"><h1>Service diesel expenses</h1><span className="user-chip">{user.name}</span></header>
-    <ServiceSectionTabs active="fuel"/>
     <div className="module-intro"><div className="module-icon"><Fuel size={20} aria-hidden="true"/></div><div>
       <p className="eyebrow">AQUARIUM SERVICE</p><h2>Vehicle diesel log</h2>
       <p>See how much was recorded for Service vehicles by date or registration.</p>
     </div></div>
-    {canRecordServiceFuel(user.role) && <FuelExpenseForm today={today}/>}
+    {canRecordServiceFuel(user.role) && <p><Link className="outline-button" href="/dashboard/expenses?division=aquarium-service#diesel-expense-entry">Record a diesel expense</Link></p>}
     <section className="form-panel" aria-label="Diesel expense history">
       <h2>Recorded expenses</h2>
       <form className={`${styles.filters} bw-ui-filters`} method="get" action={href}>

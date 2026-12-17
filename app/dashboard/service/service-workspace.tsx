@@ -213,15 +213,12 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     } finally { finishJobWrite(); }
   }
 
-  async function saveUpdate(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || jobWriteInFlight.current) return;
+  async function saveUpdate(job: ServiceJobRow, data: FormData, startOnly = false) {
+    if (busy || jobWriteInFlight.current) return false;
     jobWriteInFlight.current = true; setBusy(true); setMessage('');
-    const form = event.currentTarget;
-    const data = new FormData(form);
     const proposedEventId = crypto.randomUUID();
     const status = String(data.get('status') || job.status) as ServiceJobStatus;
-    const scheduledAt = colomboIso(String(data.get('scheduledAt') || ''));
+    const scheduledAt = startOnly ? job.scheduledAt ?? null : colomboIso(String(data.get('scheduledAt') || ''));
     const completedChecklistIds = data.getAll('completedChecklistIds').map(String);
     if (status === 'completed' && job.checklist.some(item => !completedChecklistIds.includes(item.id))) {
       setMessage('Complete every Visit checklist item before closing this job.');
@@ -240,7 +237,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     };
     const parsed = serviceJobUpdateSchema.safeParse(patch);
     if (!parsed.success) { setMessage('Check the status change, cancellation reason, and completed checklist.'); finishJobWrite(); return; }
-    const command = retainCommand(JSON.stringify(['update', job.id, job.revision, Array.from(data.entries())]), parsed.data);
+    const command = retainCommand(JSON.stringify(['update', job.id, job.revision, startOnly, Array.from(data.entries())]), parsed.data);
     const eventId = command.eventId;
     const technician = technicians.find(row => row.id === command.assignedTechnicianId);
     const checklist = job.checklist.map(item => ({ ...item, completed: command.completedChecklistIds?.includes(item.id) || false }));
@@ -276,9 +273,18 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
       if (outcome.state === 'pending') window.dispatchEvent(new Event('bw-outbox-pending'));
       setMessage(outcome.state === 'pending' ? 'Change saved on this device. It will sync with the same reference, so do not submit it again.' : status === 'completed' ? 'Service job closed.' : 'Service job updated.');
       pendingJobCommand.current = null;
+      return outcome.state === 'saved';
     } catch {
       setMessage('Could not confirm or queue this change. Keep this page open and retry without changing the fields.');
     } finally { finishJobWrite(); }
+  }
+
+  async function startFishVisit(job: ServiceJobRow) {
+    if (!online || !transitions[job.status].includes('in_progress')) return false;
+    const data = new FormData();
+    data.set('status', 'in_progress');
+    for (const item of job.checklist) if (item.completed) data.append('completedChecklistIds', item.id);
+    return Boolean(await saveUpdate(job, data, true));
   }
 
   async function saveMaterial(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {
@@ -385,7 +391,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
           <summary>Visit details and updates</summary>
           <p className="service-job-address">{job.serviceAddress}</p>
           {job.description && <p className="service-job-description">{job.description}</p>}
-          <VisitFishPanel jobId={job.id} linkedSite={!!job.serviceLocationId} online={online} inProgress={job.status === 'in_progress'}/>
+          <VisitFishPanel jobId={job.id} linkedSite={!!job.serviceLocationId} online={online} inProgress={job.status === 'in_progress'} starting={busy} onStartVisit={transitions[job.status].includes('in_progress') ? () => startFishVisit(job) : undefined}/>
           <section className="service-job-materials" aria-label={`Products used on ${job.jobNumber}`}>
             <header><div><h4>Products used</h4><p>Issues reduce stock at the Aquarium Service inventory location.</p></div>{canViewCosts && <strong>Job materials cost · LKR {job.materialCostTotal || '0.00'}</strong>}</header>
             {(materialsByJob.get(job.id) || []).length ? <ul>{(materialsByJob.get(job.id) || []).map(issue => <li key={issue.id}>
@@ -400,7 +406,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
               <small>Use this product&apos;s configured quantity precision. The server checks stock and records weighted-average job cost. Offline issues wait for sync and do not reserve shared stock.</small>
             </form>}
           </section>
-          {!terminal ? <form className="service-update-form" key={`${job.id}-${job.revision}`} onSubmit={event => void saveUpdate(job, event)}>
+          {!terminal ? <form className="service-update-form" key={`${job.id}-${job.revision}`} onSubmit={event => { event.preventDefault(); void saveUpdate(job, new FormData(event.currentTarget)); }}>
             {(role === 'owner' || role === 'manager') && <div className="service-note-field">
               <b>Close on behalf of the technician</b>
               <p>{job.status === 'in_progress'

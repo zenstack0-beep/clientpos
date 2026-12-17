@@ -51,10 +51,12 @@ function scopeOf(job: Visit): Scope | null {
 }
 
 async function view(database: Db, job: Visit, scope: Scope, actor: Actor, duplicate = false): Promise<VisitFishStockView> {
-  const canEdit = job.status === 'in_progress' && hasPermission(actor.role, 'inventory.consume');
+  const canConsume = hasPermission(actor.role, 'inventory.consume');
+  const canEdit = job.status === 'in_progress' && canConsume;
+  const canStartVisit = canConsume && ['pending', 'scheduled', 'assigned'].includes(job.status);
   const [previous, farmBatches, siteStock, movements] = await Promise.all([
     adjacentVisit(database, job, 'previous'),
-    canEdit ? farmFishOptions(database) : Promise.resolve([]),
+    canEdit || canStartVisit ? farmFishOptions(database) : Promise.resolve([]),
     siteFishOptions(database, scope),
     visitFishAudit(database, scope, job.id)
   ]);
@@ -62,7 +64,7 @@ async function view(database: Db, job: Visit, scope: Scope, actor: Actor, duplic
     previous: previous ? { jobNumber: previous.jobNumber, visitedAt: visitAt(previous).toISOString(), entries: previous.visitFish?.entries || [] } : null,
     entries: job.visitFish?.entries || [],
     revision: job.visitFish?.revision || 0,
-    canEdit, farmBatches, siteStock, movements, ...(duplicate ? { duplicate: true } : {})
+    canEdit, canStartVisit, farmBatches, siteStock, movements, ...(duplicate ? { duplicate: true } : {})
   };
 }
 

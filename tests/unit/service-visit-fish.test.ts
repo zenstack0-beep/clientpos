@@ -76,6 +76,22 @@ describe.skipIf(process.env.BW_VISIT_FISH_LOCAL_QA !== '1')('atomic farm-to-serv
     database.collection('fish_batches').findOne({ id }), database.collection('farm_tanks').findOne({ id: tankId })
   ]).then(([batch, tank]) => ({ remaining: batch?.remainingQuantity, tankCount: tank?.currentFishCount, batchRevision: batch?.revision, tankRevision: tank?.revision }));
 
+  it('lists Farm fish for a first assigned visit, but only posts after the visit starts', async () => {
+    const newSite = await site();
+    const first = await job(newSite, 10, 'assigned');
+    const fish = await batch('Guppy', 8);
+    const preview = await (await get(first)).json();
+    expect(preview).toMatchObject({ previous: null, siteStock: [], canStartVisit: true, canEdit: false, farmBatches: [{id: fish.id, available: 8}] });
+    expect((await post(first, placement(fish.id, 2))).status).toBe(409);
+    expect(await balance(fish.id, fish.tankId)).toMatchObject({remaining:'8',tankCount:8});
+    await database.collection('service_jobs').updateOne({ id:first }, { $set:{ status:'in_progress' } });
+    expect(await (await get(first)).json()).toMatchObject({ canStartVisit:false, canEdit:true, siteStock:[] });
+    const response = await post(first, placement(fish.id, 2));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({siteStock:[{quantity:2}]});
+    expect(await balance(fish.id, fish.tankId)).toMatchObject({remaining:'6',tankCount:6});
+  });
+
   it('shows authorized stock only, moves batch and tank stock once even when replayed concurrently, and removes without restocking', async () => {
     const branch = await site();
     const j = await job(branch, 10);

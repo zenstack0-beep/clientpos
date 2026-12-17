@@ -1,3 +1,5 @@
+import { FuelExpenseForm } from '../service/fuel/fuel-expense-form';
+import { canRecordServiceFuel } from '@/modules/service/fuel-expenses';
 import { FinancialVoidAction } from '../financial-void-action';
 import Link from 'next/link';
 import { ChevronLeft, ExternalLink, Wallet } from 'lucide-react';
@@ -111,6 +113,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         <ListPagination pathname={href} params={{ ...parsed.data, page: params.page }} paging={drawer.paging} pageKey="drawerPage" anchor="drawer-expense-history" label="Drawer expenses"/>
       </> : <p role="status">Drawer expenses are temporarily unavailable.</p>}
     </section>}
+
+    {division === 'aquarium-service' && canRecordServiceFuel(user.role) && <div id="diesel-expense-entry"><FuelExpenseForm today={businessDateToday()}/></div>}
 
     {canManageExpenseCategories(user.role) && <ExpenseCategoryManager key={division} division={division} divisionName={divisionName}/>}
     {canRecordOperatingExpenses(user.role) && <ExpenseForm key={division} division={division} today={businessDateToday()}/>}

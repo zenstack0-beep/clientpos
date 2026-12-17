@@ -66,4 +66,4 @@ export type SiteFishOption = { id: string; species: string; quantity: number; so
 export type VisitFishAudit = SiteFishOption & {
   action: 'placed' | 'removed'; purpose?: VisitFishPlacementPurpose; kind?: VisitFishRemovalKind; note?: string; reason?: string; occurredAt: string;
 };
-export type VisitFishStockView = VisitFishView & { farmBatches: FarmFishOption[]; siteStock: SiteFishOption[]; movements: VisitFishAudit[]; duplicate?: boolean };
+export type VisitFishStockView = VisitFishView & { canStartVisit?: boolean; farmBatches: FarmFishOption[]; siteStock: SiteFishOption[]; movements: VisitFishAudit[]; duplicate?: boolean };
