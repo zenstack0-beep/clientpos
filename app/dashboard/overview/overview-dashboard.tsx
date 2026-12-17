@@ -1,5 +1,6 @@
 'use client';
 
+import { displayedDivisionFinance } from '@/modules/dashboard/finance-display';
 import { DivisionPerformanceCards } from './division-performance-cards';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -205,6 +206,13 @@ export function OverviewDashboard({
       ] as Array<[string, string]> : []),
       ...(summary.financial.inventoryValue === null ? [] : [['Inventory value (current)', summary.financial.inventoryValue] as [string, string]])
     );
+    const divisionPerformance = summary.financial?.divisionPerformance;
+    if (divisionPerformance) {
+      const view = displayedDivisionFinance(divisionPerformance);
+      rows.push(['Income (net)', divisionPerformance.income], [view.dashboardBasis ? 'Dashboard expenses' : 'Expenses', view.expenses],
+        [view.dashboardBasis ? 'Dashboard profit / loss' : 'Profit / loss', view.result]);
+      if (view.dashboardBasis) rows.push(['Posted accounting expenses', divisionPerformance.expenses], ['Posted accounting profit / loss', divisionPerformance.profit]);
+    }
     if (summary.financial?.serviceFinance) {
       const service = summary.financial.serviceFinance;
       rows.push(['Aquarium Service income (net invoiced)', service.netInvoiced], ['Recorded payments net of refunds against those invoices', service.netPayments], ['Outstanding against those invoices', service.outstanding]);

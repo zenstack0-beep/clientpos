@@ -80,6 +80,22 @@ describe('module dashboards', () => {
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
   });
 
+  it('renders dashboard profit from the visible expense basis, not the posted profit', async () => {
+    const summary = fixture();
+    summary.financial!.divisionPerformance = {
+      grossSales: '149090.00', salesReturns: '0.00', otherIncome: '0.00', income: '149090.00', directCosts: '27000.00',
+      salary: '1265.00', manualExpenses: '11050.50', drawerExpenses: '0.00', diesel: '0.00', otherCosts: '8900.00',
+      expenses: '48215.50', profit: '100874.50', dashboardExpenses: '118235.50', manualCategories: []
+    };
+    load.mockResolvedValueOnce(summary);
+    const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm' }));
+    expect(html).toContain('Profit (dashboard)');
+    expect(html).toContain('LKR 149,090.00');
+    expect(html).toContain('LKR 118,235.50');
+    expect(html).toContain('LKR 30,854.50');
+    expect(html).not.toContain('LKR 100,874.50');
+  });
+
   it('leaves the existing tools available if dashboard data fails', async () => {
     load.mockRejectedValueOnce(new Error('report unavailable'));
     const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm' }));

@@ -19,7 +19,7 @@ export function FarmSaleHistory({ sales, pagination, outstandingBySale = {}, cre
   return <section className="form-panel" id="farm-sales">
     <div className="form-panel-head"><div><h2>{creditOnly ? 'Farm credit sales' : 'Farm sales history'}</h2>
       <p>{creditOnly ? 'Direct Farm sales recorded on credit, with the remaining balance after later payments.' : 'Direct customer sales only. These sales contribute to Farm income and do not enter Shop or Service sales history.'}</p></div></div>
-    <p>Farm batches do not have a recorded biological inventory cost. Farm profit includes recorded expenses, but no additional fish cost is assumed when a batch is sold.</p>
+    <p>Farm batches do not have a recorded biological inventory cost. Posted Farm profit includes recorded expenses, but no additional fish cost is assumed when a batch is sold.</p>
     {sales.length ? <div className="table-wrap"><table><thead><tr><th>Date</th><th>Receipt</th><th>Fish sold</th><th>Payment</th><th>Sale total</th><th>Balance due</th></tr></thead>
       <tbody>{sales.map(sale => {
         const total = sale.total.toString();
