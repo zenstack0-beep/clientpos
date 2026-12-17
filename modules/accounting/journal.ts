@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import { money } from '@/lib/financial/decimal';
 
-export type JournalLineInput = { accountId: string; debit: string; credit: string; divisionId?: string; memo?: string };
+export type JournalLineInput = { accountId: string; debit: string; credit: string; divisionId?: string; locationId?: string; memo?: string };
 export type JournalLine = JournalLineInput & { debit: string; credit: string };
 
 export function validateBalancedEntry(lines: JournalLineInput[]): JournalLine[] {

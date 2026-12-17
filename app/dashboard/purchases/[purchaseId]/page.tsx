@@ -10,11 +10,13 @@ import styles from '../purchase-layout.module.css';
 import { PurchaseReturnForm } from './return-form';
 import { PrintButton } from '../../sales/print-button';
 import { defaultBusinessSettings, invoicePaperWidth, readBusinessSettings } from '@/lib/settings/business-settings';
+import { splitReceiptLine } from '@/modules/purchasing/placements';
+import { locationLabel } from '@/modules/expenses/stock-costs';
 import type { CSSProperties } from 'react';
 
 export const dynamic = 'force-dynamic';
 
-type PurchaseLine = { productId: string; name: string; sku: string; unitId: string; quantity: { toString(): string }; purchaseUnitCost: { toString(): string }; landedUnitCost: { toString(): string }; totalCost: { toString(): string } };
+type PurchaseLine = { allocations?: Array<{ locationId: string; quantity: string }>; productId: string; name: string; sku: string; unitId: string; quantity: { toString(): string }; purchaseUnitCost: { toString(): string }; landedUnitCost: { toString(): string }; totalCost: { toString(): string } };
 type PurchaseDocument = { id: string; purchaseNumber: string; supplierInvoiceNumber: string; supplierId: string; supplierName: string; divisionId: string; locationId: string; items: PurchaseLine[]; totalAmount: { toString(): string }; paidAmount: { toString(): string }; dueAmount: { toString(): string }; payments: Array<{ method: string; amount: { toString(): string }; status?: string }>; occurredAt: Date; createdAt: Date; notes?: string; status?: string; void?: boolean; voidReason?: string; voidedAt?: Date };
 
 export default async function PurchaseInvoicePage({ params }: { params: Promise<{ purchaseId: string }> }) {
@@ -51,6 +53,11 @@ export default async function PurchaseInvoicePage({ params }: { params: Promise<
   const canVoid = user.role === 'owner' && !voided && returns.length === 0 && new Decimal(purchase.totalAmount.toString()).gt(0);
   const items = purchase.items.map(item => ({ name: String(item.name), sku: String(item.sku || ''), quantity: String(item.quantity), purchaseUnitCost: String(item.purchaseUnitCost), landedUnitCost: String(item.landedUnitCost), totalCost: String(item.totalCost) }));
 
+  const destinationRows = purchase.items.flatMap((item,index) => {
+    try { return splitReceiptLine(item, purchase.locationId, purchase.divisionId).map(row => ({ ...row, item: item.name, key: index + ':' + row.locationId })); }
+    catch { return []; }
+  });
+
   const invoiceStyle = { '--invoice-paper-width': invoicePaperWidth(settings), '--invoice-padding': `${settings.printPadding}mm`, '--invoice-font-size': `${settings.textSize}%`, '--invoice-shift-x': `${settings.shiftRight}mm`, '--invoice-shift-y': `${settings.shiftDown}mm`, '--invoice-extra-top': `${settings.extraTop}mm`, '--invoice-extra-bottom': `${settings.extraBottom}mm`, '--invoice-center': settings.autoCenter ? 'auto' : '0' } as CSSProperties;
   const currency = settings.currencySymbol;
   return <div className="dashboard-shell invoice-shell">
@@ -61,6 +68,10 @@ export default async function PurchaseInvoicePage({ params }: { params: Promise<
       <div className="table-wrap invoice-table"><table><thead><tr><th>Item</th><th className="invoice-detail-column">SKU</th><th>Qty</th><th className="invoice-detail-column">Purchase cost</th><th className="invoice-detail-column">Landed cost</th><th>Amount</th></tr></thead><tbody>{items.map((item, index) => <tr key={`${purchase.id}-${index}`}><td><b>{item.name}</b>{settings.invoiceType === 'thermal' && <small>{item.quantity} × {currency} {item.landedUnitCost}</small>}</td><td className="invoice-detail-column">{item.sku || '—'}</td><td>{item.quantity}</td><td className="invoice-detail-column">{currency} {item.purchaseUnitCost}</td><td className="invoice-detail-column">{currency} {item.landedUnitCost}</td><td>{currency} {item.totalCost}</td></tr>)}</tbody></table></div>
       <div className="invoice-totals"><div><span>Total received</span><b>{currency} {purchase.totalAmount.toString()}</b></div><div><span>Paid at receiving</span><b>{currency} {purchase.paidAmount.toString()}</b></div><div className="invoice-total"><span>Open supplier payable after payments and credits</span><b>{currency} {openPayable}</b></div></div><section className="invoice-payment"><h2>Payments</h2>{purchase.payments.map((payment, index) => <p key={`${payment.method}-${index}`}><span>{payment.method.replaceAll('_', ' ')} · {payment.status || 'recorded'}</span><b>{currency} {payment.amount.toString()}</b></p>)}</section>{returns.length > 0 && <section className="invoice-payment"><h2>Returns</h2>{returns.map(row => <p key={String(row.id)}><span>{String(row.returnNumber)} · {String(row.refundMethod).replaceAll('_', ' ')} · {String(row.refundStatus || 'recorded')}</span><b>{currency} {String(row.refundAmount)}</b></p>)}</section>}{purchase.notes && <p className="invoice-notes">{purchase.notes}</p>}
       {settings.signatureDataUrl && <div className="invoice-signature"><Image src={settings.signatureDataUrl} alt="Authorized signature" width={300} height={128} unoptimized/><span>Authorized signature</span></div>}{settings.returnPolicy && <p className="invoice-policy">{settings.returnPolicy}</p>}{settings.warrantyText && <p className="invoice-policy">{settings.warrantyText}</p>}<footer className="invoice-footer">{settings.receiptFooter || `Purchase and inventory record · ${purchase.purchaseNumber}`}</footer></article>
+      {destinationRows.length > 0 && <section className="form-panel no-print"><h2>Stock received by destination</h2><p>Original purchase allocation, before supplier returns.</p>
+        <div className="table-wrap"><table><thead><tr><th>Item</th><th>Destination</th><th>Quantity</th><th>Landed cost</th></tr></thead><tbody>
+          {destinationRows.map(row => <tr key={row.key}><td>{row.item}</td><td>{locationLabel(row.locationId)}</td><td>{row.quantity}</td><td>{currency} {row.amount}</td></tr>)}
+        </tbody></table></div></section>}
       {!voided && hasPermission(user.role, 'purchases.manage') && <div className="no-print"><PurchaseReturnForm purchaseId={purchase.id} divisionId={purchase.divisionId} userId={user.id} lines={returnLines} tenders={tenders} activeCashSession={activeCashSession ? { id: String(activeCashSession.id), divisionId: String(activeCashSession.divisionId) } : undefined}/></div>}
     </section></div>;
 }

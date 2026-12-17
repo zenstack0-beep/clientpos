@@ -20,7 +20,7 @@ function transferQuantityForUnit(value: string, precision: number) {
   catch { throw new Error('INVALID_TRANSFER_QUANTITY'); }
 }
 
-export async function transferStockInTransaction(database: Db, session: ClientSession, actor: TransferActor, draft: TransferDraft, batch?: { id: string; fingerprint: string; number?: string }) {
+export async function transferStockInTransaction(database: Db, session: ClientSession, actor: TransferActor, draft: TransferDraft, batch?: { id: string; fingerprint: string; number?: string }, receipt?: { id: string; cost: string }) {
   if (!hasPermission(actor.role, 'inventory.transfer')) throw new Error('TRANSFER_NOT_AUTHORIZED');
   const transfers = database.collection<ExistingTransfer & Record<string, unknown>>('inventory_transfers');
   const payloadHash = batch ? createHash('sha256').update(requestHash(draft)).update(batch.fingerprint).digest('hex') : requestHash(draft);
@@ -61,7 +61,7 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
     quantity: transferQuantity.toFixed(unit.precision), occurredAt: occurredAt.toISOString()
   }, { quantity: amountText(source.onHand), averageUnitCost: sourceAverage, stockValue: source.stockValue == null ? undefined : amountText(source.stockValue) }, {
     quantity: amountText(destination?.onHand), averageUnitCost: amountText(destination?.weightedAverageCost), stockValue: destination?.stockValue == null ? undefined : amountText(destination.stockValue)
-  });
+  }, receipt?.cost);
 
   const transferValue = decimal(moved.movements[0].totalCost);
   const nextSource: StockBalance = {
@@ -95,20 +95,21 @@ export async function transferStockInTransaction(database: Db, session: ClientSe
   const counter = await counters.findOne({ _id: counterId }, { session });
   if (!counter) throw new Error('TRANSFER_NUMBER_UNAVAILABLE');
   const transferNumber = `BWT-${occurredAt.getUTCFullYear()}-${String(counter.value).padStart(6, '0')}`;
-  if (destinationDivisionId !== draft.divisionId && transferValue.gt(0)) {
+  if (transferValue.gt(0)) {
     const value = transferValue.toFixed(2);
     await appendJournalEntry(database, session, { transactionId: draft.transferId, divisionId: draft.divisionId, occurredAt, description: `Stock transfer ${transferNumber}`, lines: [
-      { accountId: 'account-1200', debit: '0.00', credit: value, divisionId: draft.divisionId, memo: 'Stock transferred out' },
-      { accountId: 'account-1200', debit: value, credit: '0.00', divisionId: destinationDivisionId, memo: 'Stock transferred in' }
+      { accountId: 'account-1200', debit: '0.00', credit: value, divisionId: draft.divisionId, locationId: draft.sourceLocationId, memo: 'Stock transferred out' },
+      { accountId: 'account-1200', debit: value, credit: '0.00', divisionId: destinationDivisionId, locationId: draft.destinationLocationId, memo: 'Stock transferred in' }
     ] });
   }
   await transfers.insertOne({
     id: draft.transferId, transferNumber, payloadHash, divisionId: draft.divisionId, destinationDivisionId,
     ...(batch ? { batchId: batch.id, batchNumber: batch.number ?? transferNumber } : {}),
+    ...(receipt ? { purchaseId: receipt.id } : {}),
     sourceLocationId: sourceLocation.id, sourceLocationName: sourceLocation.name,
     destinationLocationId: destinationLocation.id, destinationLocationName: destinationLocation.name,
     productId: product.id, productName: product.name, sku: product.sku, unitId: product.unitId,
-    quantity: Decimal128.fromString(transferQuantity.toFixed(unit.precision)), unitCost: Decimal128.fromString(sourceAverage),
+    quantity: Decimal128.fromString(transferQuantity.toFixed(unit.precision)), unitCost: Decimal128.fromString(moved.movements[0].unitCost),
     totalCost: Decimal128.fromString(moved.movements[0].totalCost), notes: draft.notes,
     status: 'completed', originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });

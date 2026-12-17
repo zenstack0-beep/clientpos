@@ -30,10 +30,10 @@ export function receiveMovement(input: Omit<InventoryMovement, 'kind' | 'quantit
 export function transferStock(input: {
   operationId: string; transferId: string; productId: string; divisionId: string;
   sourceLocationId: string; destinationLocationId: string; quantity: string; occurredAt: string;
-}, source: RecordedStockCost, destination: RecordedStockCost) {
+}, source: RecordedStockCost, destination: RecordedStockCost, exactReceiptCost?: string) {
   if (input.sourceLocationId === input.destinationLocationId) throw new Error('Source and destination locations must differ.');
   const qty = quantity(input.quantity);
-  const issued = issueAtBookValue(source, qty.toFixed(3));
+  const issued = issueAtBookValue(source, qty.toFixed(3), exactReceiptCost);
   const value = issued.costOfIssue;
   const received = receiveAtBookValue(destination, qty.toFixed(3), value);
   const shared = { operationId: input.operationId, productId: input.productId, divisionId: input.divisionId, transferId: input.transferId, occurredAt: input.occurredAt, unitCost: issued.unitCostOfIssue, totalCost: value };

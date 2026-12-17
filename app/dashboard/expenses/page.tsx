@@ -6,6 +6,8 @@ import type { PageQuery } from '@/lib/pagination';
 import { businessDateToday } from '@/lib/timezone';
 import { expenseDivisionSchema, expenseDivisions, expenseFilterPayloadSchema } from '@/lib/validation/operating-expenses';
 import { readDrawerExpenses } from '@/modules/expenses/drawer-expenses';
+import { readStockCosts } from '@/modules/expenses/stock-costs';
+import { StockCostPanel } from './stock-cost-panel';
 import { readLinkedExpenseSources } from '@/modules/expenses/linked-sources';
 import { canReadOperatingExpenses, canRecordOperatingExpenses, readManualExpenses } from '@/modules/expenses/operating-expenses';
 import { ListPagination } from '../list-pagination';
@@ -30,13 +32,18 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const options = await readExpenseCategories(database, division);
   const parsed = expenseFilterPayloadSchema.refine(filters => !filters.category || options.categories.some(row => row.id === filters.category))
     .safeParse({ division: params.division, from: params.from, to: params.to, category: params.category });
-  const [manual, sources, drawer] = parsed.success ? await Promise.all([
+  const warehouse = params.stockScope === 'warehouse';
+  const stockScope = warehouse ? 'main-warehouse' : division;
+  const rawStockPage = typeof params.stockPage === 'string' && /^\d+$/.test(params.stockPage) ? Number(params.stockPage) : 1;
+  const stockPage = Math.min(10000, Math.max(1, rawStockPage));
+  const [manual, sources, drawer, stock] = parsed.success ? await Promise.all([
     readManualExpenses(database, user.role, parsed.data, params.page),
     readLinkedExpenseSources(database, division, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, user.role).catch(() => null),
     readDrawerExpenses(database, user.role, division, {
       from: parsed.data.from || undefined, to: parsed.data.to || undefined
-    }, params.drawerPage).catch(() => null)
-  ]) : [null, [], null] as const;
+    }, params.drawerPage).catch(() => null),
+    readStockCosts(database, stockScope, { from: parsed.data.from || undefined, to: parsed.data.to || undefined }, stockPage).catch(() => null)
+  ]) : [null, [], null, null] as const;
   const field = (name: string) => typeof params[name] === 'string' ? params[name] : '';
   function divisionLink(target: string) {
     const query = new URLSearchParams({ division: target });
@@ -59,6 +66,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       <h2>Filter expenses</h2>
       <form className={`${styles.filters} bw-ui-filters`} method="get" action={href}>
         <input type="hidden" name="division" value={division}/>
+        {warehouse && <input type="hidden" name="stockScope" value="warehouse"/>}
         <label>From<input type="date" name="from" defaultValue={field('from')}/></label>
         <label>To<input type="date" name="to" defaultValue={field('to')}/></label>
         <label>Manual category<select key={division} name="category" defaultValue={field('category')}>
@@ -79,10 +87,12 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         {source.amount !== null && <p className={styles.sourceAmount}>LKR {source.amount}</p>}
         {source.count !== null && <p className={styles.muted}>{source.count} {source.count === 1 ? 'record' : 'records'}</p>}
         <p>{source.description}</p>
-        {source.excludedFromSubtotal && <small className={styles.muted}>{source.key === 'stock-from-shop' ? 'Internal stock movement, not cash spending' : 'Not included in manual total'}</small>}
+        {source.excludedFromSubtotal && <small className={styles.muted}>Not included in manual total</small>}
         {source.href && <Link className="outline-button" href={source.href} prefetch={false}>Open {source.label} <ExternalLink size={14} aria-hidden="true"/></Link>}
       </article>)}</div>
     </section>}
+
+    {parsed.success && <StockCostPanel stock={stock} scope={warehouse ? 'Main Warehouse' : divisionName} warehouse={warehouse} params={{ ...params, division }}/>}
 
     {parsed.success && <section className="form-panel" id="drawer-expense-history">
       <h2>Cash drawer expenses</h2>

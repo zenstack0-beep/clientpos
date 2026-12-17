@@ -1,5 +1,4 @@
 import { Decimal128, type Db, type Document } from 'mongodb';
-import { hasPermission } from '@/lib/auth/permissions';
 import { money } from '@/lib/financial/decimal';
 import type { ExpenseDivision } from '@/lib/validation/operating-expenses';
 import { SERVICE_FUEL_COLLECTION, canReadServiceFuel } from '@/modules/service/fuel-expenses';
@@ -45,23 +44,16 @@ function withQuery(path: string, query: Record<string, string | undefined>) {
 }
 
 export async function readLinkedExpenseSources(database: Db, divisionId: ExpenseDivision, filters: Filters, viewerRole?: string): Promise<LinkedExpenseSource[]> {
-  const booked = bookedDateFilter(filters), dateText = stringDateFilter(filters);
+  bookedDateFilter(filters);
+  const dateText = stringDateFilter(filters);
   const dates = Boolean(filters.from || filters.to);
-  const period = filters.from && filters.to ? { from: filters.from, to: filters.to } : {};
   const service = divisionId === 'aquarium-service';
-  const [purchases, salary, fuel, transfers] = await Promise.all([
-    sum(database, 'purchases', { divisionId, void: { $ne: true }, status: { $ne: 'void' }, ...(dates && { occurredAt: booked }) }, '$totalAmount'),
+  const [salary, fuel] = await Promise.all([
     sum(database, 'staff_salary_records', { divisionId, voided: { $exists: false }, ...(dates && { salaryDate: dateText }) },
       { $add: [{ $ifNull: ['$amount', zero] }, { $ifNull: ['$employerEpf', zero] }, { $ifNull: ['$employerEtf', zero] }] }),
-    service ? sum(database, SERVICE_FUEL_COLLECTION, { divisionId, voided: { $exists: false }, ...(dates && { refuelDate: dateText }) }, '$amount') : null,
-    service ? sum(database, 'inventory_transfers', {
-      sourceLocationId: 'aquarium-shop', destinationDivisionId: 'aquarium-service', status: 'completed', ...(dates && { occurredAt: booked })
-    }, '$totalCost') : null
+    service ? sum(database, SERVICE_FUEL_COLLECTION, { divisionId, voided: { $exists: false }, ...(dates && { refuelDate: dateText }) }, '$amount') : null
   ]);
   const sources: LinkedExpenseSource[] = [
-    { key: 'purchases', label: service ? 'Purchasing · outside suppliers' : 'Purchasing', href: withQuery('/dashboard/purchases', { divisionId, ...period }),
-      description: 'Non-void supplier receipts by invoice division and receipt date. Invoice totals are not a cash-paid total; stock returns are tracked in Purchases.',
-      ...purchases, excludedFromSubtotal: true },
     { key: 'salary', label: 'Salary', href: withQuery('/dashboard/staff', { division: divisionId }),
       description: 'Gross salary plus recorded employer EPF/ETF, by salary date. Employee EPF is already in gross salary.',
       ...salary, excludedFromSubtotal: true }
@@ -69,8 +61,5 @@ export async function readLinkedExpenseSources(database: Db, divisionId: Expense
   if (fuel) sources.push({ key: 'diesel', label: 'Diesel', href: !viewerRole || canReadServiceFuel(viewerRole) ? withQuery('/dashboard/service/fuel', filters) : '',
     description: 'Service vehicle fuel entries, by fill date. Existing Fuel log records are shown here without being entered again.',
     ...fuel, excludedFromSubtotal: true });
-  if (transfers) sources.push({ key: 'stock-from-shop', label: 'Purchasing · items from Shop', href: !viewerRole || hasPermission(viewerRole, 'inventory.transfer') ? '/dashboard/inventory/transfers' : '',
-    description: 'Posted Shop-to-Service transfers at inventory carrying cost. Internal stock movement, not money spent; do not add it to cash expenses.',
-    ...transfers, excludedFromSubtotal: true });
   return sources;
 }

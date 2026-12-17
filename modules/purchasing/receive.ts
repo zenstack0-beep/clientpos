@@ -4,7 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money, quantity } from '@/lib/financial/decimal';
-import { receiveAtWeightedAverage } from '@/modules/costing/weighted-average';
+import { splitReceiptLine } from './placements';
+import { receiveAtBookValue } from '@/modules/costing/weighted-average';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 import { addCashSessionAmount, findOpenCashSession } from '@/modules/accounting/cash-sessions';
 import type { PurchaseDraft } from '@/lib/validation/purchase';
@@ -17,7 +18,6 @@ type DraftLine = { allocations: { locationId: string; quantity: string }[]; prod
 type StockBalanceDocument = { _id: string; productId: string; locationId: string; onHand?: Decimal128; reserved?: Decimal128; offlineAllocated?: Decimal128; weightedAverageCost?: Decimal128; stockValue?: Decimal128; revision?: number; createdAt?: Date; updatedAt?: Date };
 
 function payloadHash(draft: PurchaseDraft): string { return createHash('sha256').update(JSON.stringify(draft)).digest('hex'); }
-function moneyString(value: Decimal): string { return value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2); }
 function decimalText(value: unknown, fallback = '0'): string { return value && typeof value === 'object' && 'toString' in value ? String(value) : typeof value === 'string' || typeof value === 'number' ? String(value) : fallback; }
 
 export async function receivePurchaseInTransaction(database: Db, session: ClientSession, actor: PurchaseActor, draft: PurchaseDraft) {
@@ -83,17 +83,17 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     const balance = await inventory.findOne({ _id: stockId }, { session });
     const currentQuantity = decimal(decimalText(balance?.onHand));
     const currentAverage = decimal(decimalText(balance?.weightedAverageCost));
-    const weighted = receiveAtWeightedAverage({ quantity: currentQuantity.toFixed(3), averageUnitCost: currentAverage.toFixed(8) }, { quantity: row.quantity.toFixed(3), unitCost: landedUnitCost.toFixed(8) });
-    const nextValue = money(decimal(weighted.quantity).times(weighted.averageUnitCost));
+    const weighted = receiveAtBookValue({ quantity: currentQuantity.toFixed(3), averageUnitCost: currentAverage.toFixed(8),
+      stockValue: balance?.stockValue && decimalText(balance.stockValue) }, row.quantity.toFixed(3), lineLandedAmount.toFixed(2));
     const nextBalance = {
       _id: stockId, productId: row.product.id, locationId: draft.locationId,
       onHand: Decimal128.fromString(weighted.quantity), reserved: Decimal128.fromString(decimalText(balance?.reserved)),
       offlineAllocated: Decimal128.fromString(decimalText(balance?.offlineAllocated)), weightedAverageCost: Decimal128.fromString(weighted.averageUnitCost),
-      stockValue: Decimal128.fromString(nextValue.toFixed(2)), revision: Number(balance?.revision || 0) + 1,
+      stockValue: Decimal128.fromString(weighted.stockValue), revision: Number(balance?.revision || 0) + 1,
       createdAt: balance?.createdAt || now, updatedAt: now
     };
     await inventory.replaceOne({ _id: stockId }, nextBalance, { upsert: true, session });
-    const movementTotal = money(row.quantity.times(landedUnitCost));
+    const movementTotal = lineLandedAmount;
     await movements.insertOne({
       id: randomUUID(), operationId: draft.purchaseId, lineId: String(index), productId: row.product.id,
       divisionId: draft.divisionId, locationId: draft.locationId, kind: 'receipt',
@@ -104,14 +104,15 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     await products.updateOne({ id: row.product.id }, { $set: { cost: Decimal128.fromString(row.unitCost.toFixed(2)), latestPurchaseCost: Decimal128.fromString(row.unitCost.toFixed(2)), updatedAt: now } }, { session });
     inventoryValue = inventoryValue.plus(movementTotal);
     const recordedAllocations = [];
-    for (const allocation of row.allocations) {
+    const destinations = splitReceiptLine({ name: row.product.name, unitId: row.product.unitId, quantity: row.quantity.toString(), totalCost: movementTotal.toFixed(2), allocations: row.allocations }, draft.locationId, draft.divisionId);
+    for (const allocation of destinations.filter(part => part.locationId !== draft.locationId)) {
       const transfer = await transferStockInTransaction(database, session, actor, {
         transferId: randomUUID(), divisionId: draft.divisionId, destinationDivisionId: allocation.locationId,
         sourceLocationId: draft.locationId, destinationLocationId: allocation.locationId,
         productId: row.product.id, quantity: allocation.quantity, occurredAt: occurredAt.toISOString(), originMode: draft.originMode,
         notes: `Goods receiving · ${draft.supplierInvoiceNumber}`
-      });
-      recordedAllocations.push({ ...allocation, transferId: transfer.transferId });
+      }, undefined, { id: draft.purchaseId, cost: allocation.amount });
+      recordedAllocations.push({ locationId: allocation.locationId, quantity: allocation.quantity, transferId: transfer.transferId, totalCost: Decimal128.fromString(allocation.amount) });
     }
     storedLines.push({ productId: row.product.id, name: row.product.name, sku: row.product.sku, unitId: row.product.unitId,
       quantity: Decimal128.fromString(row.quantity.toFixed(3)), purchaseUnitCost: Decimal128.fromString(row.unitCost.toFixed(2)),
@@ -160,7 +161,7 @@ export async function receivePurchaseInTransaction(database: Db, session: Client
     ...(cashSession ? { cashSessionId: cashSession.id } : {}),
     notes: draft.notes, originMode: draft.originMode, createdByUserId: actor.id, occurredAt, createdAt: now
   }, { session });
-  const journalLines = [{ accountId: 'account-1200', debit: inventoryValue.toFixed(2), credit: '0.00', divisionId: draft.divisionId, memo: 'Inventory received' },
+  const journalLines = [{ accountId: 'account-1200', debit: inventoryValue.toFixed(2), credit: '0.00', divisionId: draft.divisionId, locationId: draft.locationId, memo: 'Inventory received' },
     ...draft.payments.map(payment => ({ accountId: payment.method === 'cash' ? 'account-1000' : payment.method === 'bank_transfer' ? 'account-1010' : 'account-1300', debit: '0.00', credit: money(payment.amount).toFixed(2), divisionId: draft.divisionId, memo: payment.method })),
     ...(dueAmount.gt(0) ? [{ accountId: 'account-2000', debit: '0.00', credit: dueAmount.toFixed(2), divisionId: draft.divisionId, memo: 'Supplier payable' }] : [])];
   await appendJournalEntry(database, session, { transactionId: draft.purchaseId, divisionId: draft.divisionId, occurredAt, description: `Goods received ${purchaseNumber}`, lines: journalLines });
