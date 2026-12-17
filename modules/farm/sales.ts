@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { hasPermission } from '@/lib/auth/permissions';
-import { money } from '@/lib/financial/decimal';
+import { decimal, money } from '@/lib/financial/decimal';
 import type { FarmSaleDraft } from '@/lib/validation/farm-sale';
+import { applyChequeClearingMigration, chequeClearingAccountId } from '@/migrations/0025-cheque-clearing-account';
 import { appendJournalEntry } from '@/modules/accounting/ledger';
 
 const farm = 'fish-farm' as const;
@@ -15,6 +16,8 @@ export class FarmSaleError extends Error {
 type SaleLine = { batchId: string; batchCode: string; species: string; tankId: string; tankName: string; quantity: number; unitPrice: string; amount: string };
 export type FarmSale = {
   _id: string; divisionId: typeof farm; paymentMethod: FarmSaleDraft['paymentMethod']; reference: string;
+  id?: string; customerId?: string; customerName?: string; dueAmount?: Decimal128; createdAt?: Date;
+  paymentStatus?: 'recorded' | 'unverified' | 'credit';
   lines: SaleLine[]; total: Decimal128; occurredAt: Date; createdBy: string; payloadHash: string;
 };
 type Batch = { id: string; divisionId: string; status: string; remainingQuantity: string; tankId?: string; batchCode: string; species: string };
@@ -23,7 +26,9 @@ type Tank = { id: string; divisionId: string; status: string; currentFishCount: 
 const payloadHash = (draft: FarmSaleDraft) => createHash('sha256').update(JSON.stringify(draft)).digest('hex');
 const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const summary = (sale: FarmSale, duplicate: boolean) => ({
-  id: sale._id, total: sale.total.toString(), occurredAt: sale.occurredAt.toISOString(), duplicate
+  id: sale._id, total: sale.total.toString(), dueAmount: sale.dueAmount?.toString() ?? '0.00', paymentMethod: sale.paymentMethod,
+  paymentStatus: sale.paymentStatus ?? (sale.paymentMethod === 'cash' ? 'recorded' : 'unverified'),
+  occurredAt: sale.occurredAt.toISOString(), duplicate
 });
 
 export async function recordFarmSale(db: Db, session: ClientSession, actor: { id: string; role: string }, draft: FarmSaleDraft, now = new Date()) {
@@ -36,6 +41,9 @@ export async function recordFarmSale(db: Db, session: ClientSession, actor: { id
     return summary(prior, true);
   }
 
+  const customer = draft.customerId ? await db.collection<{ id: string; name: string; creditLimit?: Decimal128 }>('customers')
+    .findOne({ id: draft.customerId, active: true }, { session, projection: { _id: 0, id: 1, name: 1, creditLimit: 1 } }) : null;
+  if ((draft.customerId || draft.paymentMethod === 'credit') && !customer) throw new FarmSaleError('Select an active Farm customer to continue.');
   const batches = db.collection<Batch>('fish_batches');
   const tanks = db.collection<Tank>('farm_tanks');
   const lines: SaleLine[] = [];
@@ -71,15 +79,37 @@ export async function recordFarmSale(db: Db, session: ClientSession, actor: { id
   }
 
   const total = lines.reduce((sum, row) => sum.plus(row.amount), money('0')).toFixed(2);
-  const sale: FarmSale = { _id: draft.saleId, divisionId: farm, paymentMethod: draft.paymentMethod,
-    reference: draft.reference, lines, total: Decimal128.fromString(total), occurredAt: now, createdBy: actor.id, payloadHash: hash };
+  if (draft.paymentMethod === 'credit' && customer) {
+    const balances = db.collection<{ customerId: string; balance?: Decimal128 }>('customer_balances');
+    const current = await balances.findOne({ customerId: customer.id }, { session });
+    const available = decimal(customer.creditLimit?.toString() ?? '0').minus(decimal(current?.balance?.toString() ?? '0'));
+    if (money(total).gt(available)) throw new FarmSaleError('This sale exceeds the customer credit limit.');
+    // The shared customer balance serializes competing credit sales and receipts
+    // with the MongoDB transaction's write-conflict retry.
+    await balances.updateOne({ customerId: customer.id }, {
+      $setOnInsert: { customerId: customer.id, createdAt: now },
+      $inc: { balance: Decimal128.fromString(total) }, $set: { updatedAt: now }
+    }, { upsert: true, session });
+  }
+  if (draft.paymentMethod === 'cheque') await applyChequeClearingMigration(db, session, now);
+  const tenders = {
+    cash: { accountId: 'account-1000', status: 'recorded', memo: 'Farm cash received outside tills' },
+    bank_transfer: { accountId: 'account-1010', status: 'unverified', memo: 'Farm bank transfer received' },
+    cheque: { accountId: chequeClearingAccountId, status: 'unverified', memo: 'Farm cheque declared, not cleared' },
+    credit: { accountId: 'account-1100', status: 'credit', memo: 'Farm customer receivable' }
+  } as const;
+  const tender = tenders[draft.paymentMethod];
+  const sale: FarmSale = { _id: draft.saleId, id: draft.saleId, divisionId: farm, paymentMethod: draft.paymentMethod, paymentStatus: tender.status,
+    ...(customer && { customerId: customer.id, customerName: customer.name }),
+    reference: draft.reference, lines, total: Decimal128.fromString(total),
+    dueAmount: Decimal128.fromString(draft.paymentMethod === 'credit' ? total : '0.00'),
+    occurredAt: now, createdAt: now, createdBy: actor.id, payloadHash: hash };
   await sales.insertOne(sale, { session });
   // Biological batches currently track fish counts, not capitalized book costs. Existing Farm operating costs stay in the profit report.
   const journal = await appendJournalEntry(db, session, {
     transactionId: 'farm-sale:' + sale._id, divisionId: farm, occurredAt: now, description: 'Direct Farm sale ' + sale._id,
     lines: [
-      { accountId: draft.paymentMethod === 'cash' ? 'account-1000' : 'account-1010', debit: total, credit: '0.00', divisionId: farm,
-        memo: draft.paymentMethod === 'cash' ? 'Farm cash received outside tills' : 'Farm bank transfer received' },
+      { accountId: tender.accountId, debit: total, credit: '0.00', divisionId: farm, memo: tender.memo },
       { accountId: 'account-4000', debit: '0.00', credit: total, divisionId: farm, memo: 'Direct Farm fish sales' }
     ]
   });

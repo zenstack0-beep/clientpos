@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import { ModuleDashboard } from '../overview/module-dashboard';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
@@ -11,6 +10,7 @@ import { FarmWorkspace } from './farm-workspace';
 import { canPostFarmSale, FARM_SALES_COLLECTION, type FarmSale } from '@/modules/farm/sales';
 import { FarmSaleForm } from './farm-sale-form';
 import { FarmSaleHistory } from './farm-sale-history';
+import { readFarmCreditSummary, readFarmOutstandingBySale } from '@/modules/farm/receivables';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,16 +25,21 @@ export default async function FishFarmPage({ searchParams }: { searchParams: Pro
   const from = typeof params.from === 'string' ? params.from : null;
   const to = typeof params.to === 'string' ? params.to : null;
   const range = from || to ? parseOverviewRange(from, to) : null;
+  const creditOnly = params.farmSales === 'credit';
+  const metricRange = range ?? parseOverviewRange(null, null);
   const activity = params.activity === 'production' || params.activity === 'mortality' ? params.activity : undefined;
   const occurredAt = range ? { occurredAt: { $gte: range.start, $lt: range.endExclusive } } : {};
   const batchRows = database.collection('fish_batches');
   const farmRows = database.collection('farm_events');
   const tankHistory = database.collection('farm_tank_events');
-  const baseFilter = { divisionId: 'fish-farm', ...occurredAt };
+  const baseFilter = { divisionId: 'fish-farm' as const, ...occurredAt };
+  const saleFilter = { ...baseFilter, ...(creditOnly ? { paymentMethod: 'credit' as const } : {}) };
   const eventFilter = { ...baseFilter, ...(activity ? { type: activity } : {}) };
-  const [batchCount, eventCount, tankEventCount, farmSaleCount] = await Promise.all([
+  const [batchCount, eventCount, tankEventCount, farmSaleCount, farmCredit, creditCustomers] = await Promise.all([
     batchRows.countDocuments(baseFilter), farmRows.countDocuments(eventFilter), tankHistory.countDocuments(baseFilter),
-    canViewSales ? sales.countDocuments({ divisionId: 'fish-farm', ...occurredAt }) : 0
+    canViewSales ? sales.countDocuments(saleFilter) : 0,
+    canViewSales && metricRange ? readFarmCreditSummary(database, metricRange).catch(() => null) : undefined,
+    canSell ? database.collection<{ id: string; name: string }>('customers').find({ active: true }, { projection: { _id: 0, id: 1, name: 1 }, sort: { name: 1, id: 1 } }).toArray() : []
   ]);
   const batchPage = pagination(params.batchPage, batchCount);
   const eventPage = pagination(params.eventPage, eventCount);
@@ -47,8 +52,9 @@ export default async function FishFarmPage({ searchParams }: { searchParams: Pro
     farmRows.find(eventFilter, { projection: { _id: 0, id: 1, type: 1, batchId: 1, tankId: 1, quantity: 1, reason: 1, notes: 1, occurredAt: 1 }, sort: { occurredAt: -1, id: 1 }, skip: eventPage.offset, limit: eventPage.pageSize }).toArray(),
     tankHistory.find(baseFilter, { projection: { _id: 0, id: 1, tankId: 1, type: 1, tankName: 1, tankType: 1, capacityLitres: 1, previousStatus: 1, status: 1, location: 1, notes: 1, occurredAt: 1 }, sort: { occurredAt: -1, id: 1 }, skip: tankPage.offset, limit: tankPage.pageSize }).toArray(),
     batchRows.find({ divisionId: 'fish-farm', status: 'active' }, { projection: batchFields, sort: { occurredAt: -1, id: 1 } }).toArray(),
-    canViewSales ? sales.find({ divisionId: 'fish-farm', ...occurredAt }, { sort: { occurredAt: -1, _id: 1 }, skip: salePage.offset, limit: salePage.pageSize }).toArray() : []
+    canViewSales ? sales.find(saleFilter, { sort: { occurredAt: -1, _id: 1 }, skip: salePage.offset, limit: salePage.pageSize }).toArray() : []
   ]);
+  const outstandingBySale = canViewSales ? await readFarmOutstandingBySale(database, saleRows.filter(row => row.paymentMethod === 'credit').map(row => row._id)).catch(() => ({})) : {};
   const eventBatchIds = [...new Set(events.flatMap(row => typeof row.batchId === 'string' ? [row.batchId] : []))];
   const eventBatches = eventBatchIds.length ? await batchRows.find({ divisionId: 'fish-farm', id: { $in: eventBatchIds } }, { projection: { _id: 0, id: 1, batchCode: 1 } }).toArray() : [];
   const eventBatchLabels = Object.fromEntries(eventBatches.map(row => [String(row.id), String(row.batchCode)]));
@@ -64,11 +70,21 @@ export default async function FishFarmPage({ searchParams }: { searchParams: Pro
   }) : [];
   const initialEvents = events.map(row => ({ id: String(row.id), type: String(row.type), batchId: String(row.batchId), ...(typeof row.tankId === 'string' ? { tankId: row.tankId } : {}), quantity: String(row.quantity), reason: typeof row.reason === 'string' ? row.reason : undefined, notes: String(row.notes || ''), occurredAt: new Date(row.occurredAt as Date).toISOString() }));
   const initialTankEvents = tankEvents.map(row => ({ id: String(row.id), tankId: String(row.tankId), type: String(row.type), tankName: typeof row.tankName === 'string' ? row.tankName : undefined, tankType: typeof row.tankType === 'string' ? row.tankType : undefined, capacityLitres: row.capacityLitres ? String(row.capacityLitres) : undefined, previousStatus: typeof row.previousStatus === 'string' ? row.previousStatus : undefined, status: typeof row.status === 'string' ? row.status : undefined, location: typeof row.location === 'string' ? row.location : undefined, notes: String(row.notes || ''), occurredAt: new Date(row.occurredAt as Date).toISOString() }));
-  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><h1>Fish farm</h1>{range && <small>Activity: {range.range.from} to {range.range.to}</small>}</div><span className="user-chip">{user.name}</span></header>{(from || to) && !range && <p className="form-error" role="alert">Choose a valid date range of up to 366 days. Showing today on the dashboard.</p>}<Suspense fallback={null}><ModuleDashboard database={database} user={user} divisionId="fish-farm" from={range?.range.from} to={range?.range.to}/></Suspense>
-    {canSell && <FarmSaleForm userId={user.id} batches={sellableBatches}/>}
-    {canViewSales && <FarmSaleHistory sales={saleRows} pagination={<ListPagination pathname="/dashboard/farm" params={params} paging={salePage} pageKey="salePage" anchor="farm-sales" label="Farm sales"/>}/>}
+  return <div className="dashboard-shell"><section className="dashboard-main"><div className="page-back"><Link href="/dashboard"><ChevronLeft size={15}/> Overview</Link></div><header className="dashboard-top"><div><h1>Fish farm</h1>{range && <small>Activity: {range.range.from} to {range.range.to}</small>}</div><span className="user-chip">{user.name}</span></header>{(from || to) && !range && <p className="form-error" role="alert">Choose a valid date range of up to 366 days. Showing today on the dashboard.</p>}<ModuleDashboard database={database} user={user} divisionId="fish-farm" from={range?.range.from} to={range?.range.to} farmCredit={farmCredit}/>
+    {canSell && <FarmSaleForm userId={user.id} batches={sellableBatches} customers={creditCustomers.map(row => ({ id: row.id, name: row.name }))}/>}
+    {canViewSales && <nav aria-label="Filter Farm sales" className="filter-actions" id="farm-sale-filters">
+      <Link className="outline-button" aria-current={!creditOnly ? 'page' : undefined} href={farmHistoryLink(false, range?.range)}>All Farm sales</Link>
+      <Link className="outline-button" aria-current={creditOnly ? 'page' : undefined} href={farmHistoryLink(true, range?.range)}>Credit sales only</Link>
+    </nav>}
+    {canViewSales && <FarmSaleHistory sales={saleRows} outstandingBySale={outstandingBySale} creditOnly={creditOnly} pagination={<ListPagination pathname="/dashboard/farm" params={params} paging={salePage} pageKey="salePage" anchor="farm-sales" label="Farm sales"/>}/>}
     <FarmWorkspace key={JSON.stringify([range?.range, activity, batchPage.page, eventPage.page, tankPage.page])} activity={activity} canPrice={canPrice} activeBatchOptions={activeBatchOptions} eventBatchLabels={eventBatchLabels}
     batchPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={batchPage} pageKey="batchPage" anchor="fish-batches" label="Fish batches" />}
     tankHistoryPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={tankPage} pageKey="tankPage" anchor="tank-history" label="Tank history" />}
     farmEventsPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={eventPage} pageKey="eventPage" anchor="farm-events" label="Farm events" />} initialTanks={initialTanks} initialBatches={initialBatches} initialEvents={initialEvents} initialTankEvents={initialTankEvents} userId={user.id}/></section></div>;
+}
+
+function farmHistoryLink(creditOnly: boolean, range?: { from: string; to: string }) {
+  const query = new URLSearchParams(range);
+  if (creditOnly) query.set('farmSales', 'credit');
+  return '/dashboard/farm' + (query.size ? '?' + query.toString() : '') + '#farm-sale-filters';
 }

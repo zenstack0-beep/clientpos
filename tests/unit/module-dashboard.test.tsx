@@ -40,6 +40,16 @@ describe('module dashboards', () => {
     expect(findOne).not.toHaveBeenCalled();
   });
 
+  it('labels dated Farm credit sales separately from the all-date outstanding balance', async () => {
+    load.mockResolvedValueOnce(fixture());
+    const html = renderToStaticMarkup(await ModuleDashboard({
+      database, user: owner, divisionId: 'fish-farm',
+      farmCredit: { periodCount: 2, periodSales: '1900.00', openCount: 2, outstanding: '620.55' }
+    }));
+    for (const value of ['Farm credit sales', '1,900.00', 'Farm payments still due', '620.55', 'across all dates', 'farmSales=credit', 'from=2026-12-01']) expect(html).toContain(value);
+    expect(html).not.toContain('Service income');
+  });
+
   it('shows Service income, payments, balance and jobs, not Shop or Farm figures', async () => {
     load.mockResolvedValueOnce(fixture());
     const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'aquarium-service' }));

@@ -1,0 +1,46 @@
+.salePanel { display: grid; gap: 16px; }
+.header { display: flex; align-items: flex-start; gap: 12px; }
+.headerIcon {
+  display: grid; place-items: center; flex: 0 0 44px; height: 44px;
+  border-radius: 11px; color: var(--workspace-primary,var(--erp-accent)); background: var(--workspace-tint,var(--erp-canvas));
+}
+.header h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; color: var(--erp-ink); }
+.header p { margin: 4px 0 0; color: var(--erp-muted); }
+.notice, .empty { margin: 0; }
+.empty { border: 1px dashed var(--erp-line); border-radius: 10px; padding: 14px; color: var(--erp-muted); }
+.saleForm { display: grid; gap: 15px; }
+.fields {
+  display: grid; gap: 10px; margin: 0; padding: 12px;
+  min-inline-size: 0; border: 1px solid var(--erp-line); border-radius: 12px;
+}
+.fields legend { padding-inline: 5px; color: var(--erp-ink); font-weight: 700; }
+.fields label { display: grid; gap: 4px; min-width: 0; color: var(--erp-muted); font-size: .875rem; font-weight: 650; }
+.fields :is(select,input) { width: 100%; min-width: 0; min-height: 42px; }
+.lineList { display: grid; gap: 8px; }
+.line {
+  display: grid; grid-template-columns: minmax(0,2fr) minmax(0,.75fr) minmax(0,1fr) minmax(0,.85fr) auto;
+  align-items: end; gap: 8px 10px; padding: 10px; min-width: 0;
+  border: 1px solid var(--erp-line); border-radius: 9px; background: var(--erp-canvas);
+}
+.lineTotal, .total { display: grid; gap: 3px; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lineTotal span, .total span { color: var(--erp-muted); font-size: .875rem; }
+.lineTotal strong { min-height: 42px; display: flex; align-items: center; color: var(--erp-ink); }
+.fields .add { justify-self: start; display: inline-flex; align-items: center; gap: 7px; }
+.fields .remove { display: grid; place-items: center; padding: 0; min-width: 42px; height: 42px; }
+.paymentFields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.help { margin: 0; color: var(--erp-muted); font-size: .875rem; }
+.action { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--erp-line); padding-top: 12px; }
+.total strong { color: var(--erp-ink); font-size: 1.25rem; }
+.statusRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.statusRow p { margin: 0; }
+@media (max-width: 920px) {
+  .line { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
+  .batch { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .fields { padding: 8px; }
+  .line { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .fields .remove { justify-self: end; }
+  .paymentFields { grid-template-columns: minmax(0,1fr); }
+  .action > button { flex: 1 1 100%; }
+}

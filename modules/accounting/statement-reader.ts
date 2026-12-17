@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import { FARM_SALES_COLLECTION } from '@/modules/farm/sales';
 import { decimal, money } from '@/lib/financial/decimal';
 import { activityNetChange, buildAccountStatement, type AccountActivityInput } from './statements';
 
@@ -8,6 +9,8 @@ type LedgerDocument = {
   invoiceNumber?: string;
   purchaseNumber?: string;
   receiptNumber?: string;
+  divisionId?: string;
+  total?: { toString(): string } | string;
   totalAmount?: { toString(): string } | string;
   paidAmount?: { toString(): string } | string;
   dueAmount?: { toString(): string } | string;
@@ -61,8 +64,9 @@ function appendLaterPayment(entries: AccountActivityInput[], row: LedgerDocument
 }
 
 export async function readCustomerStatement(database: Db, customerId: string) {
-  const [sales, receipts, credits, summary] = await Promise.all([
-    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, reversal: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+  const [sales, farmSales, receipts, credits, summary] = await Promise.all([
+    database.collection<LedgerDocument>('sales').find({ customerId }, { projection: { _id: 0, id: 1, invoiceNumber: 1, divisionId: 1, totalAmount: 1, paidAmount: 1, dueAmount: 1, reversal: 1, payments: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
+    database.collection<LedgerDocument>(FARM_SALES_COLLECTION).find({ customerId, divisionId: 'fish-farm', paymentMethod: 'credit' }, { projection: { _id: 0, id: 1, invoiceNumber: 1, total: 1, occurredAt: 1, createdAt: 1 } }).toArray(),
     database.collection<LedgerDocument>('customer_payments').find({ customerId }, { projection: { _id: 0, id: 1, receiptNumber: 1, amount: 1, method: 1, status: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('sale_returns').find({ customerId, refundMethod: 'customer_credit' }, { projection: { _id: 0, id: 1, returnNumber: 1, refundAmount: 1, refundMethod: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: -1, createdAt: -1 } }).toArray(),
     database.collection<LedgerDocument>('customer_balances').findOne({ customerId }, { projection: { _id: 0, balance: 1, advance: 1 } })
@@ -77,6 +81,14 @@ export async function readCustomerStatement(database: Db, customerId: string) {
       direction: 'decrease', amount: reversedBalance.toFixed(2)
     });
   });
+  const recordedSales = new Set(sales.filter(sale => sale.divisionId === 'fish-farm').map(sale => sale.id));
+  for (const sale of farmSales) {
+    if (recordedSales.has(sale.id)) continue;
+    entries.push({
+      id: `farm:${sale.id}:invoice`, occurredAt: timestamp(sale.occurredAt), createdAt: timestamp(sale.createdAt ?? sale.occurredAt),
+      reference: sale.invoiceNumber || sale.id, description: 'Farm sales invoice', direction: 'increase', amount: value(sale.total)
+    });
+  }
   receipts.forEach(receipt => appendLaterPayment(entries, receipt, 'customer'));
   credits.forEach(credit => entries.push({ id: credit.id, occurredAt: timestamp(credit.occurredAt), createdAt: timestamp(credit.createdAt), reference: credit.returnNumber || credit.id, description: 'Sales return credit', direction: 'decrease', amount: value(credit.refundAmount) }));
   const currentReceivable = value(summary?.balance), currentAdvance = value(summary?.advance);

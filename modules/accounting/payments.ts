@@ -4,6 +4,7 @@ import { Decimal128, type ClientSession, type Db } from 'mongodb';
 import { decimal, money } from '@/lib/financial/decimal';
 import { appendJournalEntry } from './ledger';
 import { addCashSessionAmount, findOpenCashSession } from './cash-sessions';
+import { FARM_SALES_COLLECTION } from '@/modules/farm/sales';
 import type { CustomerPaymentDraft, SupplierPaymentDraft } from '@/lib/validation/payment';
 
 type PaymentActor = { id: string; role: string; deviceId?: string };
@@ -44,10 +45,23 @@ async function allocateOldest(database: Db, session: ClientSession, options: {
     [options.entityField]: options.entityId, divisionId: options.divisionId, dueAmount: { $gt: zero }, void: { $ne: true }, status: { $ne: 'void' },
     ...(options.collection === 'sales' ? { reversal: { $exists: false } } : {})
   }, { session, projection: { _id: 0, id: 1, divisionId: 1, dueAmount: 1, occurredAt: 1, createdAt: 1 }, sort: { occurredAt: 1, createdAt: 1 } }).toArray();
+  if (options.collection === 'sales' && options.divisionId === 'fish-farm') {
+    // The Farm records have their own inventory workflow but share customer receivables.
+    // Keep pre-existing Farm invoices eligible without double-counting a shared sale id.
+    const legacyIds = new Set(invoices.map(invoice => invoice.id));
+    const farmInvoices = await database.collection<OpenInvoice>(FARM_SALES_COLLECTION).find({
+      customerId: options.entityId, divisionId: 'fish-farm', paymentMethod: 'credit',
+      dueAmount: { $gt: zero }
+    }, { session, projection: { _id: 0, id: 1, dueAmount: 1, occurredAt: 1, createdAt: 1 } }).toArray();
+    invoices.push(...farmInvoices.filter(invoice => !legacyIds.has(invoice.id)));
+    invoices.sort((a, b) => +a.occurredAt - +b.occurredAt ||
+      +(a.createdAt ?? a.occurredAt) - +(b.createdAt ?? b.occurredAt) || a.id.localeCompare(b.id));
+  }
   if (!invoices.length) return { allocations: [] as Array<{ invoiceId: string; amount: string }>, totalOpen: new Decimal(0) };
   const ids = invoices.map(invoice => invoice.id);
   const previous = await database.collection<{ paymentId: string; saleId?: string; purchaseId?: string; amount: Decimal128 }>(options.allocationCollection).find({
-    [options.collection === 'sales' ? 'saleId' : 'purchaseId']: { $in: ids }
+    [options.collection === 'sales' ? 'saleId' : 'purchaseId']: { $in: ids },
+    ...(options.collection === 'sales' && options.divisionId === 'fish-farm' ? { divisionId: 'fish-farm', customerId: options.entityId } : {})
   }, { session }).toArray();
   const allocations: Array<{ invoiceId: string; amount: string }> = [];
   let totalOpen = new Decimal(0), remaining = options.amount;

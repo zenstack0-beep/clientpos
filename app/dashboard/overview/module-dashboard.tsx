@@ -2,14 +2,15 @@ import { DivisionPerformanceCards } from './division-performance-cards';
 import { overviewPresetRange, overviewPresets } from '@/modules/dashboard/date-range';
 import Link from 'next/link';
 import type { Db } from 'mongodb';
+import type { FarmCreditSummary } from '@/modules/farm/receivables';
 import { DashboardMetricCards, type DashboardMetric } from './dashboard-metric-cards';
 import { defaultBusinessSettings, readBusinessSettings } from '@/lib/settings/business-settings';
 import { loadOverviewSummary, type OverviewUser } from '@/modules/dashboard/overview';
 
 type Module = 'fish-farm' | 'aquarium-service';
 
-export async function ModuleDashboard({ database, user, divisionId, from = null, to = null }: {
-  database: Db; user: OverviewUser; divisionId: Module; from?: string | null; to?: string | null;
+export async function ModuleDashboard({ database, user, divisionId, from = null, to = null, farmCredit }: {
+  database: Db; user: OverviewUser; divisionId: Module; from?: string | null; to?: string | null; farmCredit?: FarmCreditSummary | null;
 }) {
   const isFarm = divisionId === 'fish-farm';
   const heading = isFarm ? 'Fish Farm dashboard' : 'Aquarium Service dashboard';
@@ -36,6 +37,13 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
   }
   const business = performance || (!isFarm && finance) ? await database.collection<{ _id: string; settings?: unknown }>('business_config').findOne({ _id: 'main' }, { projection: { _id: 0, settings: 1 } }) : null;
   const { currencySymbol } = business?.settings ? readBusinessSettings(business.settings) : defaultBusinessSettings;
+  const displayMoney = (value: string) => `${currencySymbol} ${Number(value).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (isFarm && farmCredit) {
+    metrics.push(
+      { label: 'Farm credit sales', value: displayMoney(farmCredit.periodSales), hint: `${farmCredit.periodCount} credit invoices in selected period` },
+      { label: 'Farm payments still due', value: displayMoney(farmCredit.outstanding), hint: `${farmCredit.openCount} open credit invoices across all dates` }
+    );
+  }
   if (!isFarm && service) {
     if (finance) {
       const money = (value: string) => `${currencySymbol} ${Number(value).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -68,6 +76,8 @@ export async function ModuleDashboard({ database, user, divisionId, from = null,
     </div>
     {performance ? <DivisionPerformanceCards totals={performance} range={summary.range} division={divisionId} currency={currencySymbol}/> : summary.financial?.divisionPerformance === null ? <p className="bw-overview-disclosure">Income and expenses are temporarily unavailable.</p> : null}
     <DashboardMetricCards metrics={metrics}/>
+    {isFarm && farmCredit === null && <p className="bw-overview-disclosure">Farm credit balances are temporarily unavailable.</p>}
+    {isFarm && farmCredit && <p><Link className="outline-button" href={path + '?' + new URLSearchParams({ ...summary.range, farmSales: 'credit' }) + '#farm-sale-filters'}>View credit sales for this period</Link></p>}
     {!isFarm && finance && <p><Link className="outline-button" href={`/dashboard/service/invoices?from=${encodeURIComponent(summary.range.from)}&to=${encodeURIComponent(summary.range.to)}`}>View service invoices</Link></p>}
   </section>;
 }
