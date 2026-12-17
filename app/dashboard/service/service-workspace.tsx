@@ -213,12 +213,12 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     } finally { finishJobWrite(); }
   }
 
-  async function saveUpdate(job: ServiceJobRow, data: FormData, startOnly = false) {
+  async function saveUpdate(job: ServiceJobRow, data: FormData) {
     if (busy || jobWriteInFlight.current) return false;
     jobWriteInFlight.current = true; setBusy(true); setMessage('');
     const proposedEventId = crypto.randomUUID();
     const status = String(data.get('status') || job.status) as ServiceJobStatus;
-    const scheduledAt = startOnly ? job.scheduledAt ?? null : colomboIso(String(data.get('scheduledAt') || ''));
+    const scheduledAt = colomboIso(String(data.get('scheduledAt') || ''));
     const completedChecklistIds = data.getAll('completedChecklistIds').map(String);
     if (status === 'completed' && job.checklist.some(item => !completedChecklistIds.includes(item.id))) {
       setMessage('Complete every Visit checklist item before closing this job.');
@@ -237,7 +237,7 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     };
     const parsed = serviceJobUpdateSchema.safeParse(patch);
     if (!parsed.success) { setMessage('Check the status change, cancellation reason, and completed checklist.'); finishJobWrite(); return; }
-    const command = retainCommand(JSON.stringify(['update', job.id, job.revision, startOnly, Array.from(data.entries())]), parsed.data);
+    const command = retainCommand(JSON.stringify(['update', job.id, job.revision, Array.from(data.entries())]), parsed.data);
     const eventId = command.eventId;
     const technician = technicians.find(row => row.id === command.assignedTechnicianId);
     const checklist = job.checklist.map(item => ({ ...item, completed: command.completedChecklistIds?.includes(item.id) || false }));
@@ -277,14 +277,6 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
     } catch {
       setMessage('Could not confirm or queue this change. Keep this page open and retry without changing the fields.');
     } finally { finishJobWrite(); }
-  }
-
-  async function startFishVisit(job: ServiceJobRow) {
-    if (!online || !transitions[job.status].includes('in_progress')) return false;
-    const data = new FormData();
-    data.set('status', 'in_progress');
-    for (const item of job.checklist) if (item.completed) data.append('completedChecklistIds', item.id);
-    return Boolean(await saveUpdate(job, data, true));
   }
 
   async function saveMaterial(job: ServiceJobRow, event: FormEvent<HTMLFormElement>) {
@@ -387,11 +379,12 @@ export function ServiceWorkspace({ initialJobs, initialEvents, initialMaterials,
         return <article className="service-job-card" id={job.id} key={job.id}>
           <header className="service-job-head"><div><span className="service-job-number">{job.jobNumber}</span><h3>{job.customerName}</h3><p>{job.serviceLocationName} · {job.serviceType}</p></div><span className={`service-job-status status-${job.status}`}>{titles[job.status]}</span></header>
           <div className="service-job-meta"><span><b>When</b>{job.scheduledAt ? localTime(job.scheduledAt) : 'Not scheduled'}</span><span><b>Technician</b>{job.assignedTechnicianName || 'Unassigned'}</span><span><b>Contact</b>{job.customerPhone || '—'}</span></div>
+          <VisitFishPanel jobId={job.id} linkedSite={!!job.serviceLocationId} online={online} inProgress={job.status === 'in_progress'} terminal={terminal}
+            onVisitStarted={revision => { setJobs(current => current.map(row => row.id === job.id ? { ...row, status: 'in_progress', revision } : row)); router.refresh(); }}/>
           <details className="service-job-details" open={focusedJobId === job.id ? true : undefined}>
           <summary>Visit details and updates</summary>
           <p className="service-job-address">{job.serviceAddress}</p>
           {job.description && <p className="service-job-description">{job.description}</p>}
-          <VisitFishPanel jobId={job.id} linkedSite={!!job.serviceLocationId} online={online} inProgress={job.status === 'in_progress'} starting={busy} onStartVisit={transitions[job.status].includes('in_progress') ? () => startFishVisit(job) : undefined}/>
           <section className="service-job-materials" aria-label={`Products used on ${job.jobNumber}`}>
             <header><div><h4>Products used</h4><p>Issues reduce stock at the Aquarium Service inventory location.</p></div>{canViewCosts && <strong>Job materials cost · LKR {job.materialCostTotal || '0.00'}</strong>}</header>
             {(materialsByJob.get(job.id) || []).length ? <ul>{(materialsByJob.get(job.id) || []).map(issue => <li key={issue.id}>

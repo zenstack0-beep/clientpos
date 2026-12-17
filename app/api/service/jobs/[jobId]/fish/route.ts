@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { ClientSession, Db } from 'mongodb';
 import { getAuthenticatedUser } from '@/lib/auth/current-user';
 import { hasPermission } from '@/lib/auth/permissions';
-import type { ServiceJobRecord } from '@/modules/service/jobs';
+import { applyServiceJobCommand, type ServiceJobRecord } from '@/modules/service/jobs';
 import { speciesKey, visitFishMovement, type VisitFishEntry, type VisitFishRecord, type VisitFishStockView } from '@/modules/service/visit-fish';
 import { checkVisitFishReplay, farmFishOptions, saveVisitFishMovement, siteFishOptions, visitFishAudit, VisitFishStockConflict } from '@/modules/service/visit-fish-stock';
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
 const divisionId = 'aquarium-service' as const;
 const visitStatuses = ['in_progress', 'completed'];
-type Visit = Pick<ServiceJobRecord, 'id' | 'jobNumber' | 'customerId' | 'serviceLocationId' | 'assignedTechnicianId' | 'scheduledAt' | 'createdAt' | 'status'> & { visitFish?: VisitFishRecord };
+type Visit = Pick<ServiceJobRecord, 'id' | 'jobNumber' | 'customerId' | 'serviceLocationId' | 'assignedTechnicianId' | 'scheduledAt' | 'createdAt' | 'status' | 'revision'> & { visitFish?: VisitFishRecord };
 type Actor = { id: string; role: string };
 type Params = { params: Promise<{ jobId: string }> };
 type Scope = { serviceLocationId: string; customerId: string };
@@ -24,7 +25,7 @@ function collection(database: Db) { return database.collection<Visit>('service_j
 
 async function authorizedJob(database: Db, actor: Actor, id: string, session?: ClientSession) {
   return collection(database).findOne({ id, divisionId, ...(actor.role === 'service_technician' ? { assignedTechnicianId: actor.id } : {}) }, {
-    session, projection: { _id: 0, id: 1, jobNumber: 1, customerId: 1, serviceLocationId: 1, scheduledAt: 1, createdAt: 1, status: 1, visitFish: 1 }
+    session, projection: { _id: 0, id: 1, jobNumber: 1, customerId: 1, serviceLocationId: 1, scheduledAt: 1, createdAt: 1, status: 1, revision: 1, visitFish: 1 }
   });
 }
 
@@ -64,7 +65,7 @@ async function view(database: Db, job: Visit, scope: Scope, actor: Actor, duplic
     previous: previous ? { jobNumber: previous.jobNumber, visitedAt: visitAt(previous).toISOString(), entries: previous.visitFish?.entries || [] } : null,
     entries: job.visitFish?.entries || [],
     revision: job.visitFish?.revision || 0,
-    canEdit, canStartVisit, farmBatches, siteStock, movements, ...(duplicate ? { duplicate: true } : {})
+    canEdit, canStartVisit, jobRevision: job.revision, jobInProgress: job.status === 'in_progress', farmBatches, siteStock, movements, ...(duplicate ? { duplicate: true } : {})
   };
 }
 
@@ -116,12 +117,13 @@ export async function POST(request: Request, { params }: Params) {
   const session = database.client.startSession();
   try {
     const outcome = await session.withTransaction(async () => {
-      const job = await authorizedJob(database, user, jobId, session);
+      let job = await authorizedJob(database, user, jobId, session);
       if (!job) return { response: fail('Service job not available.', 404) };
       const scope = scopeOf(job);
       if (!scope) return { response: fail('Fish movements require a saved customer site.', 409) };
       if (await checkVisitFishReplay(database, session, scope, job.id, user.id, command)) return { job, scope, duplicate: true };
-      if (job.status !== 'in_progress') return { response: fail('Only an in-progress visit accepts fish movements.', 409) };
+      const shouldStart = Boolean(command.startVisit && ['pending','scheduled','assigned'].includes(job.status));
+      if (job.status !== 'in_progress' && !shouldStart) return { response: fail('Only an in-progress visit accepts fish movements.', 409) };
       if (command.expectedRevision !== (job.visitFish?.revision || 0)) return { response: fail('This visit was updated elsewhere. Reload fish tracking and try again.', 409) };
       // Same-site edits conflict and retry against fresh adjacent visits and holding balances.
       const site = await database.collection<{ id: string; customerId: string; active: boolean; visitFishLock?: number }>('service_locations')
@@ -130,6 +132,15 @@ export async function POST(request: Request, { params }: Params) {
       const checkRotation = command.placements.some(row => row.purpose === 'rotation');
       const previous = checkRotation ? await adjacentVisit(database, job, 'previous', session) : undefined;
       const next = checkRotation ? await adjacentVisit(database, job, 'next', session) : undefined;
+      if (shouldStart) {
+        const hex = createHash('sha256').update('fish-visit-start:' + command.operationId).digest('hex');
+        const eventId = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
+        const started = await applyServiceJobCommand(database, session, user, {
+          action: 'update', jobId: job.id, eventId, divisionId, expectedRevision: job.revision,
+          status: 'in_progress', originMode: 'online'
+        });
+        job = { ...job, status: started.job.status, revision: started.job.revision };
+      }
       const placed = await saveVisitFishMovement(database, session, scope, job.id, user.id, command, previous?.visitFish?.entries || [], next?.visitFish?.entries || []);
       const visitFish: VisitFishRecord = {
         revision: command.expectedRevision + 1, entries: placed.length ? mergeEntries(job.visitFish?.entries || [], placed) : job.visitFish?.entries || [],
@@ -142,6 +153,9 @@ export async function POST(request: Request, { params }: Params) {
     if (outcome.response) return outcome.response;
     return reply(await view(database, outcome.job!, outcome.scope!, user, outcome.duplicate));
   } catch (error) {
+    if (error instanceof Error && ['SERVICE_JOB_CHANGED','SERVICE_JOB_TRANSITION_INVALID','SERVICE_JOB_TERMINAL','SERVICE_DIVISION_UNAVAILABLE'].includes(error.message)) {
+      return fail('The job changed or is unavailable. Refresh and check its status.', 409);
+    }
     if (error instanceof VisitFishStockConflict) return fail(error.message, 409);
     if (typeof error === 'object' && error && 'code' in error && error.code === 11000) return fail('That operation is already recorded or still posting. Retry without changing it.', 503);
     return fail('The fish movement could not be confirmed. Reconnect and retry the same operation.', 503);

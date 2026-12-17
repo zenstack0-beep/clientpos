@@ -40,7 +40,7 @@ describe('fish movement boundaries', () => {
 // Deliberately hardcoded to a private, opt-in disposable replica-set instance.
 describe.skipIf(process.env.BW_VISIT_FISH_LOCAL_QA !== '1')('atomic farm-to-service movement', () => {
   const client = new MongoClient('mongodb://127.0.0.1:29174/?replicaSet=bwfishqa', { serverSelectionTimeoutMS: 3000 });
-  const owner = { id: uid(), role: 'owner' };
+  const owner = { id: uid(), name: 'QA Owner', role: 'owner' };
   const tech = { id: uid(), role: 'service_technician' };
   let database: Db;
   beforeAll(async () => { await client.connect(); });
@@ -59,7 +59,7 @@ describe.skipIf(process.env.BW_VISIT_FISH_LOCAL_QA !== '1')('atomic farm-to-serv
   async function job(scope: { serviceLocationId?: string; customerId: string }, index: number, status = 'in_progress', species?: string) {
     const id = uid();
     await database.collection('service_jobs').insertOne({
-      ...scope, id, jobNumber: id, divisionId: 'aquarium-service', assignedTechnicianId: tech.id, status, scheduledAt: day(index), createdAt: day(index),
+      ...scope, id, jobNumber: id, divisionId: 'aquarium-service', assignedTechnicianId: tech.id, status, revision: 1, checklist: [], scheduledAt: day(index), createdAt: day(index),
       ...(species ? { visitFish: { revision: 1, entries: [{ species, quantity: 4 }] } } : {})
     });
     return id;
@@ -84,11 +84,17 @@ describe.skipIf(process.env.BW_VISIT_FISH_LOCAL_QA !== '1')('atomic farm-to-serv
     expect(preview).toMatchObject({ previous: null, siteStock: [], canStartVisit: true, canEdit: false, farmBatches: [{id: fish.id, available: 8}] });
     expect((await post(first, placement(fish.id, 2))).status).toBe(409);
     expect(await balance(fish.id, fish.tankId)).toMatchObject({remaining:'8',tankCount:8});
-    await database.collection('service_jobs').updateOne({ id:first }, { $set:{ status:'in_progress' } });
-    expect(await (await get(first)).json()).toMatchObject({ canStartVisit:false, canEdit:true, siteStock:[] });
-    const response = await post(first, placement(fish.id, 2));
+    await database.collection('divisions').insertOne({id:'aquarium-service',active:true});
+    expect((await post(first, {...placement(fish.id, 9), startVisit: true})).status).toBe(409);
+    expect(await database.collection('service_jobs').findOne({id:first})).toMatchObject({status:'assigned',revision:1});
+    expect(await database.collection('service_job_events').countDocuments({jobId:first})).toBe(0);
+    expect(await balance(fish.id, fish.tankId)).toMatchObject({remaining:'8',tankCount:8});
+    const save: VisitFishMovement = {...placement(fish.id, 2),startVisit:true};
+    const response = await post(first, save);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({siteStock:[{quantity:2}]});
+    expect(await response.json()).toMatchObject({ canStartVisit:false, canEdit:true, jobInProgress:true, jobRevision:2,siteStock:[{quantity:2}] });
+    expect(await (await post(first, save)).json()).toMatchObject({duplicate:true, siteStock:[{quantity:2}]});
+    expect(await database.collection('service_job_events').countDocuments({jobId:first,status:'in_progress'})).toBe(1);
     expect(await balance(fish.id, fish.tankId)).toMatchObject({remaining:'6',tankCount:6});
   });
 

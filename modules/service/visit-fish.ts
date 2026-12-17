@@ -51,12 +51,13 @@ const placement = z.object({
 export const visitFishMovement = z.object({
   operationId: z.uuid(),
   expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
+  startVisit: z.literal(true).optional(),
   placements: z.array(placement).max(25),
   removals: z.array(z.object({
     holdingId: z.string().min(1).max(100), quantity: movementQuantity, reason: z.string().trim().min(2).max(200),
     kind: removalKind.default('other')
   }).strict()).max(25)
-}).strict().refine(input => input.placements.length + input.removals.length > 0);
+}).strict().refine(input => input.placements.length + input.removals.length > 0 && (!input.startVisit || (input.placements.length > 0 && input.removals.length === 0)));
 
 export type VisitFishMovement = z.input<typeof visitFishMovement>;
 export type VisitFishPlacementPurpose = z.infer<typeof placementPurpose>;
@@ -66,4 +67,4 @@ export type SiteFishOption = { id: string; species: string; quantity: number; so
 export type VisitFishAudit = SiteFishOption & {
   action: 'placed' | 'removed'; purpose?: VisitFishPlacementPurpose; kind?: VisitFishRemovalKind; note?: string; reason?: string; occurredAt: string;
 };
-export type VisitFishStockView = VisitFishView & { canStartVisit?: boolean; farmBatches: FarmFishOption[]; siteStock: SiteFishOption[]; movements: VisitFishAudit[]; duplicate?: boolean };
+export type VisitFishStockView = VisitFishView & { canStartVisit?: boolean; jobRevision?: number; jobInProgress?: boolean; farmBatches: FarmFishOption[]; siteStock: SiteFishOption[]; movements: VisitFishAudit[]; duplicate?: boolean };
