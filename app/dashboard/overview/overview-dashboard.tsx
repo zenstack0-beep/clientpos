@@ -165,6 +165,9 @@ export function OverviewDashboard({
   const filteredDivisions = summary?.divisions.filter(item => !appliedDivisionId || item.id === appliedDivisionId) || [];
   const saleHref = drillUrl('/dashboard/sales', appliedRange, appliedDivisionId, appliedLocationId);
   const purchaseHref = drillUrl('/dashboard/purchases', appliedRange, appliedDivisionId, appliedLocationId);
+  const goodsHref = appliedDivisionId && (!appliedLocationId || appliedLocationId === appliedDivisionId || appliedLocationId === 'main-warehouse')
+    ? '/dashboard/expenses?' + new URLSearchParams({ division: appliedDivisionId, ...appliedRange,
+      ...(appliedLocationId === 'main-warehouse' ? {stockScope: 'warehouse'} : {}) }) + '#stock-costs' : purchaseHref;
   const inventoryLocation = shopWorkspace ? summary?.locations.find(item => item.id === 'aquarium-shop')?.id || '' : appliedLocationId;
   const inventoryHref = (status: string) => drillUrl('/dashboard/inventory', appliedRange, appliedDivisionId, inventoryLocation, { status });
   const farmHref = drillUrl('/dashboard/farm', appliedRange, appliedDivisionId, appliedLocationId);
@@ -324,7 +327,7 @@ export function OverviewDashboard({
               <small>{textNumber(financial.serviceFinance.count)} invoices in range · net of returns</small>
               <em>Recorded payments {moneyText(financial.serviceFinance.netPayments)} · Due {moneyText(financial.serviceFinance.outstanding)}</em>
             </Drill>}
-            <Drill href={purchaseHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Goods received</span><b>{moneyText(financial.purchaseAmount)}</b><small>{textNumber(financial.purchaseCount)} supplier receipts · inventory additions</small><em>{percentLabel(percentage(financial.purchaseAmount, financial.previous.purchaseAmount))}</em></Drill>
+            <Drill href={goodsHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Goods received</span><b>{moneyText(financial.purchaseAmount)}</b><small>{textNumber(financial.purchaseCount)} supplier receipts · inventory additions</small><em>{percentLabel(percentage(financial.purchaseAmount, financial.previous.purchaseAmount))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Average invoice</span><b>{financial.shopSalesIncluded ? moneyText(financial.averageInvoice) : '—'}</b><small>Posted invoice value per transaction</small><em>{percentLabel(percentage(financial.salesCount ? Number(financial.salesAmount) / financial.salesCount : 0, financial.previous.salesCount ? Number(financial.previous.salesAmount) / financial.previous.salesCount : 0))}</em></Drill>
             <Drill href={saleHref} offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Invoice discounts</span><b>{financial.shopSalesIncluded ? moneyText(financial.salesDiscounts) : '—'}</b><small>Invoice and line discounts recorded</small><em>{textNumber(financial.salesCount)} invoices in current period</em></Drill>
             {!shopWorkspace && <Drill href="/dashboard/customers" offline={offline} onOfflineNavigate={onOfflineNavigate} className="bw-overview-kpi"><span>Customer receivables</span><b>{moneyText(financial.customerReceivables)}</b><small>Current shared customer balance</small><em>Point-in-time · all divisions</em></Drill>}

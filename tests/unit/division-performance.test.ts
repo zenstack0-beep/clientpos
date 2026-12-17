@@ -61,3 +61,32 @@ it.runIf(port > 0)('keeps dashboard income and costs in their division and Colom
     await db.dropDatabase().finally(() => client.close());
   }
 }, 20000);
+
+it.runIf(port > 0)('shows a 30,000 split purchase in Today at its actual destination, not its invoice division', async () => {
+  const client = await MongoClient.connect('mongodb://127.0.0.1:' + port + '/?replicaSet=bwdashboard', { serverSelectionTimeoutMS: 5000 });
+  const db = client.db('bw_today_purchase_' + randomUUID().replaceAll('-', ''));
+  const d = Decimal128.fromString;
+  const [shop, farm, service, warehouse] = ['aquarium-shop', 'fish-farm', 'aquarium-service', 'main-warehouse'];
+  const inPeriod = new Date('2026-12-16T18:30:00.000Z');
+  const owner = { id: 'owner', name: 'QA Owner', role: 'owner' };
+  const purchaseId = randomUUID();
+  try {
+    await db.collection('divisions').insertMany([shop, farm, service].map(id => ({ id, name:id, active:true })));
+    await db.collection('inventory_locations').insertMany([shop,farm,service,warehouse].map(id => ({id,name:id,active:true,divisionIds:id===warehouse?[shop,farm,service]:[id]})));
+    await db.collection('purchases').insertOne({ id:purchaseId, divisionId:shop, locationId:warehouse, occurredAt:inPeriod, totalAmount:d('30000'),
+      items:[{ name:'Uniform cost fixture', unitId:'piece', quantity:d('100'),totalCost:d('30000'),
+        allocations:[{locationId:shop,quantity:'50'},{locationId:farm,quantity:'30'},{locationId:service,quantity:'10'}] }] });
+    await db.collection('purchases').insertOne({ id:randomUUID(), divisionId:shop, locationId:shop, occurredAt:new Date('2026-12-17T18:30:00.000Z'), totalAmount:d('95000') });
+    const query = (divisionId: string | null, locationId: string | null = null) => ({ divisionId, locationId, from:'2026-12-17',to:'2026-12-17' });
+    for (const [divisionId,value] of [[shop,'15000.00'],[farm,'9000.00'],[service,'3000.00']] as const) {
+      const result=await loadOverviewSummary(db,owner,query(divisionId));
+      expect(result.financial).toMatchObject({purchaseAmount:value,purchaseCount:1,previous:{purchaseAmount:'0.00'}});
+      expect(result.financial?.divisionPerformance).toMatchObject({dashboardExpenses:value, expenses:'0.00', profit:'0.00'});
+      expect(result.trends).toContainEqual({date:'2026-12-17',sales:'0.00',purchases:value});
+      expect(result.activity.find(row=>row.id==='purchase:'+purchaseId)).toMatchObject({amount:value,divisionId});
+    }
+    expect((await loadOverviewSummary(db,owner,query(shop,warehouse))).financial?.purchaseAmount).toBe('3000.00');
+    expect((await loadOverviewSummary(db,owner,query(null))).financial?.purchaseAmount).toBe('30000.00');
+    expect(await db.collection('journal_entries').countDocuments()).toBe(0);
+  } finally { await db.dropDatabase().finally(() => client.close()); }
+},20000);

@@ -18,6 +18,7 @@ type DateBounds = { range: { from: string; to: string }; start: Date; endExclusi
 export type DivisionPerformance = {
   grossSales: string; salesReturns: string; otherIncome: string; income: string; directCosts: string; salary: string;
   manualExpenses: string; drawerExpenses: string; diesel: string; otherCosts: string; expenses: string; profit: string;
+  dashboardExpenses?: string;
   stockCosts?: { purchase: string; incoming: string; outgoing: string; received: string } | null;
   manualCategories: Array<{ id: string; label: string; amount: string }>;
 };
@@ -58,6 +59,9 @@ export async function readDivisionPerformance(database: Db, divisionId: ExpenseD
     directCosts: directCosts.toFixed(2), salary: salary.toFixed(2), manualExpenses: manualExpenses.toFixed(2),
     drawerExpenses: drawerExpenses.toFixed(2), diesel: diesel.toFixed(2), otherCosts: otherCosts.toFixed(2),
     expenses: expenses.toFixed(2), profit: income.minus(expenses).toFixed(2),
+    // The dashboard uses received stock cost instead of sold/consumed stock
+    // cost. Transfers reassign cost; they don't create an additional expense.
+    dashboardExpenses: stock ? expenses.minus(directCosts).plus(stock.totals.purchase).plus(stock.totals.incoming).minus(stock.totals.outgoing).toFixed(2) : undefined,
     stockCosts: stock ? { ...stock.totals, received: money(stock.totals.purchase).plus(stock.totals.incoming).toFixed(2) } : null,
     manualCategories: manual.map(row => ({ id: String(row._id ?? 'other'), label: options.categories.find(category => category.id === row._id)?.label || 'Other expenses', amount: money(row.amount.toString()).toFixed(2) })).sort((a, b) => a.label.localeCompare(b.label))
   };

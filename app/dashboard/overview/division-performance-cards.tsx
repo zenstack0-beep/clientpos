@@ -24,7 +24,7 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
   ];
   const incomeHref = division === 'fish-farm' ? '/dashboard/farm?' + dates + '#farm-sales'
     : (division === 'aquarium-shop' ? '/dashboard/sales?' : '/dashboard/service/invoices?') + dates;
-  const metrics = ([['income', 'Income', totals.income], ['expenses', 'Expenses', totals.expenses]] as const);
+  const metrics = ([['income', 'Income', totals.income], ['expenses', 'Expenses', totals.dashboardExpenses ?? totals.expenses]] as const);
   return <section aria-label={divisionName + ' finances'}>
     <div className="bw-overview-kpis">
       {metrics.map(([key, title, value]) => <button type="button" className="bw-overview-kpi bw-finance-drill"
@@ -32,7 +32,7 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
         onClick={() => setSelected(current => current === key ? null : key)}>
         <span>{title}</span><b>{amount(value)}</b><small>{selected === key ? 'Hide details' : 'View details'}</small>
       </button>)}
-      <div className="bw-overview-kpi"><span>{Number(totals.profit) < 0 ? 'Loss' : 'Profit'}</span><b>{amount(totals.profit)}</b><small>Income minus expenses</small></div>
+      <div className="bw-overview-kpi"><span>{Number(totals.profit) < 0 ? 'Loss' : 'Profit'}</span><b>{amount(totals.profit)}</b><small>Based on posted accounting expenses</small></div>
     </div>
     <section id={sectionId} className="form-panel" hidden={!selected} aria-label={divisionName + ' ' + (selected || 'finance details')}>
       {selected === 'income' && <>
@@ -43,6 +43,8 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
       </>}
       {selected === 'expenses' && <>
         <h3>{divisionName} expenses</h3>
+        {totals.dashboardExpenses !== undefined && <p>Dashboard expenses include stock received at cost, less transfers out. Stock already sold or used is not counted again in this figure.</p>}
+        <h4>Posted accounting expenses: {amount(totals.expenses)}</h4>
         <div className="bw-overview-finance-strip">{costs.map(([label, value]) => <span key={label}>{label} <b>{amount(value)}</b></span>)}</div>
         {totals.manualCategories.length > 0 && <div className="bw-overview-finance-strip">
           {totals.manualCategories.map(row => <span key={row.id}>{row.label} <b>{amount(row.amount)}</b></span>)}
@@ -54,7 +56,7 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
             <span>Transfers received at cost <b>{amount(totals.stockCosts.incoming)}</b></span>
             <span>Transfers sent at cost <b>{amount(totals.stockCosts.outgoing)}</b></span>
           </div>
-          <p>Stock received is shown here at cost. It is not added to profit expenses again; stock costs count when the goods are sold or used.</p>
+          <p>These stock costs are included in the dashboard expense view. Posted profit still uses stock costs when goods are sold or used.</p>
         </section> : totals.stockCosts === null && <p role="status">Stock costs are temporarily unavailable.</p>}
         <p><Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery}>Open expense list</Link>{' '}
           <Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery + '#stock-costs'}>Open stock cost entries</Link>{' '}
