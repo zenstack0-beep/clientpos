@@ -75,7 +75,9 @@ describe('module dashboards', () => {
     };
     load.mockResolvedValueOnce(summary);
     const html = renderToStaticMarkup(await ModuleDashboard({ database, user: owner, divisionId: 'fish-farm' }));
-    for (const item of ['>Income<', '>Expenses<', '>Profit<', '95.00', '28.00', '67.00', 'Fish produced', 'Transport']) expect(html).toContain(item);
+    for (const item of ['>Income<', '>Expenses<', '>Profit<', '95.00', '28.00', '67.00', 'Fish produced']) expect(html).toContain(item);
+    expect(html).not.toContain('Transport');
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
   });
 
   it('leaves the existing tools available if dashboard data fails', async () => {
