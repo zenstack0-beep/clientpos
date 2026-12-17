@@ -1,14 +1,19 @@
+'use client';
+
+import { useId, useState } from 'react';
 import Link from 'next/link';
 import type { DivisionPerformance } from '@/modules/dashboard/division-performance';
 import type { OverviewRange } from '@/modules/dashboard/types';
-import { DashboardMetricCards } from './dashboard-metric-cards';
 
 export function DivisionPerformanceCards({ totals, range, division, currency }: {
   totals: DivisionPerformance; range: OverviewRange; division: string; currency: string;
 }) {
+  const [selected, setSelected] = useState<'income' | 'expenses' | null>(null);
+  const sectionId = useId();
   const amount = (value: string) => currency + ' ' + Number(value).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dates = new URLSearchParams({ from: range.from, to: range.to });
   const expenseQuery = new URLSearchParams({ division, from: range.from, to: range.to });
+  const divisionName = ({ 'aquarium-shop': 'Shop', 'fish-farm': 'Farm', 'aquarium-service': 'Service' } as Record<string,string>)[division] || 'Division';
   const costs = [
     ['Stock and materials used', totals.directCosts], ['Staff salaries and employer contributions', totals.salary],
     ['Manual operating expenses', totals.manualExpenses], ['Drawer expenses', totals.drawerExpenses],
@@ -17,32 +22,44 @@ export function DivisionPerformanceCards({ totals, range, division, currency }: 
   const revenue = [
     ['Posted sales / invoices', totals.grossSales], ['Less returns and credits', totals.salesReturns], ['Other posted income', totals.otherIncome]
   ];
-  return <section aria-label="Income, expenses and profit">
-    <DashboardMetricCards metrics={[
-      { label: 'Income', value: amount(totals.income), hint: 'After returns and credits' },
-      { label: 'Expenses', value: amount(totals.expenses), hint: 'Includes payroll: ' + amount(totals.salary) + (totals.stockCosts ? ' · Stock received at cost (separate): ' + amount(totals.stockCosts.received) : '') },
-      { label: Number(totals.profit) < 0 ? 'Loss' : 'Profit', value: amount(totals.profit), hint: 'Income minus expenses for these dates' }
-    ]}/>
-    {division === 'fish-farm' && Number(totals.grossSales) === 0 && <p className="bw-overview-disclosure">No Farm sales income was posted for these dates.</p>}
-    <details className="bw-overview-disclosure">
-      <summary>Income and expense breakdown</summary>
-      <div className="bw-overview-finance-strip">{revenue.map(([label, value]) => <span key={label}>{label} <b>{amount(value)}</b></span>)}</div>
-      <div className="bw-overview-finance-strip">{costs.map(([label, value]) => <span key={label}>{label} <b>{amount(value)}</b></span>)}</div>
-      {totals.manualCategories.length > 0 && <><small>Manual expense categories · included above</small><div className="bw-overview-finance-strip">
-        {totals.manualCategories.map(category => <span key={category.id}>{category.label} <b>{amount(category.amount)}</b></span>)}
-      </div></>}
-      {totals.stockCosts ? <><small>Stock costs · separate from the Expenses and Profit totals</small>
-        <div className="bw-overview-finance-strip">
-          <span>Purchased stock received <b>{amount(totals.stockCosts.purchase)}</b></span>
-          <span>Transfers received at cost <b>{amount(totals.stockCosts.incoming)}</b></span>
-          <span>Transfers sent at cost <b>{amount(totals.stockCosts.outgoing)}</b></span>
-        </div></> : totals.stockCosts === null && <p role="status">Stock costs are temporarily unavailable.</p>}
-      <p>Goods bought for stock and internal transfers are not expenses again. Stock is counted at cost when sold or consumed.</p>
-      {division === 'fish-farm' && <p>Fish production and transfers are not Farm income. Only posted Farm income is counted here.</p>}
-      <p><Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery}>View expenses</Link>{' '}
-        <Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery + '#stock-costs'}>View stock cost entries</Link>{' '}
-        <Link className="outline-button" href={'/dashboard/staff?' + expenseQuery + '#salary-history'}>View payroll</Link>{' '}
-        {division === 'fish-farm' ? <Link className="outline-button" href={'/dashboard/farm?' + dates + '#farm-sales'}>View Farm sales</Link> : <Link className="outline-button" href={(division === 'aquarium-shop' ? '/dashboard/sales?' : '/dashboard/service/invoices?') + dates}>View invoices</Link>}</p>
-    </details>
+  const incomeHref = division === 'fish-farm' ? '/dashboard/farm?' + dates + '#farm-sales'
+    : (division === 'aquarium-shop' ? '/dashboard/sales?' : '/dashboard/service/invoices?') + dates;
+  const metrics = ([['income', 'Income', totals.income], ['expenses', 'Expenses', totals.expenses]] as const);
+  return <section aria-label={divisionName + ' finances'}>
+    <div className="bw-overview-kpis">
+      {metrics.map(([key, title, value]) => <button type="button" className="bw-overview-kpi bw-finance-drill"
+        key={key} aria-expanded={selected === key} aria-controls={sectionId}
+        onClick={() => setSelected(current => current === key ? null : key)}>
+        <span>{title}</span><b>{amount(value)}</b><small>{selected === key ? 'Hide details' : 'View details'}</small>
+      </button>)}
+      <div className="bw-overview-kpi"><span>{Number(totals.profit) < 0 ? 'Loss' : 'Profit'}</span><b>{amount(totals.profit)}</b><small>Income minus expenses</small></div>
+    </div>
+    <section id={sectionId} className="form-panel" hidden={!selected} aria-label={divisionName + ' ' + (selected || 'finance details')}>
+      {selected === 'income' && <>
+        <h3>{divisionName} income</h3>
+        <div className="bw-overview-finance-strip">{revenue.map(([label, value]) => <span key={label}>{label} <b>{amount(value)}</b></span>)}</div>
+        {division === 'fish-farm' && <p>Only posted Farm income is counted. Fish production and transfers are not income.</p>}
+        <p><Link className="outline-button" href={incomeHref}>View {divisionName} sales</Link></p>
+      </>}
+      {selected === 'expenses' && <>
+        <h3>{divisionName} expenses</h3>
+        <div className="bw-overview-finance-strip">{costs.map(([label, value]) => <span key={label}>{label} <b>{amount(value)}</b></span>)}</div>
+        {totals.manualCategories.length > 0 && <div className="bw-overview-finance-strip">
+          {totals.manualCategories.map(row => <span key={row.id}>{row.label} <b>{amount(row.amount)}</b></span>)}
+        </div>}
+        {totals.stockCosts ? <section aria-label={divisionName + ' stock costs'}>
+          <h4>Stock received: {amount(totals.stockCosts.received)}</h4>
+          <div className="bw-overview-finance-strip">
+            <span>Purchased stock <b>{amount(totals.stockCosts.purchase)}</b></span>
+            <span>Transfers received at cost <b>{amount(totals.stockCosts.incoming)}</b></span>
+            <span>Transfers sent at cost <b>{amount(totals.stockCosts.outgoing)}</b></span>
+          </div>
+          <p>Stock received is shown here at cost. It is not added to profit expenses again; stock costs count when the goods are sold or used.</p>
+        </section> : totals.stockCosts === null && <p role="status">Stock costs are temporarily unavailable.</p>}
+        <p><Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery}>Open expense list</Link>{' '}
+          <Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery + '#stock-costs'}>Open stock cost entries</Link>{' '}
+          <Link className="outline-button" href={'/dashboard/expenses?' + expenseQuery + '&stockScope=warehouse#stock-costs'}>Main Warehouse stock costs</Link></p>
+      </>}
+    </section>
   </section>;
 }

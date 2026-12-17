@@ -453,3 +453,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .erp-mobile-drawer { max-height: min(60dvh, 528px); }
   .cash-session-messages { scroll-margin-top: 80px; }
 }
+/* The finance totals act as buttons without changing the card layout. */
+.bw-finance-drill { background: transparent; text-align: start; font: inherit; cursor: pointer; }
+.bw-finance-drill[aria-expanded="true"] { border-color: var(--erp-accent); }
+.bw-finance-drill:focus-visible { outline: 2px solid var(--erp-accent); outline-offset: 2px; }
