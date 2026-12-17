@@ -1,5 +1,6 @@
 'use client';
 
+import { ClearTankPanel } from './clear-tank-panel';
 import { applyFarmMortality } from '@/modules/farm/batch-display';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
@@ -16,7 +17,7 @@ function localEventTime(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-LK', { timeZone: 'Asia/Colombo' });
 }
 
-export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity, canPrice = false, activeBatchOptions, eventBatchLabels, batchPagination, tankHistoryPagination, farmEventsPagination }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; canPrice?: boolean; activity?: 'production' | 'mortality'; activeBatchOptions?: Batch[]; eventBatchLabels?: Record<string, string>; batchPagination?: ReactNode; tankHistoryPagination?: ReactNode; farmEventsPagination?: ReactNode }) {
+export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, initialTankEvents, userId, activity, canPrice = false, canClear = false, stockTank, activeBatchOptions, eventBatchLabels, batchPagination, tankHistoryPagination, farmEventsPagination }: { initialTanks: Tank[]; initialBatches: Batch[]; initialEvents: Event[]; initialTankEvents: TankEvent[]; userId: string; canPrice?: boolean; canClear?: boolean; stockTank?: string; activity?: 'production' | 'mortality'; activeBatchOptions?: Batch[]; eventBatchLabels?: Record<string, string>; batchPagination?: ReactNode; tankHistoryPagination?: ReactNode; farmEventsPagination?: ReactNode }) {
   const [tanks, setTanks] = useState(initialTanks);
   const [batches, setBatches] = useState(initialBatches);
   const [batchOptions, setBatchOptions] = useState(activeBatchOptions || []);
@@ -206,6 +207,8 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
 
     <CachedRecordPagination rows={tanks} label="Tanks and ponds">{pageRows => <section className="table-wrap"><h2>Tanks and ponds</h2><table><thead><tr><th>Name</th><th>Type</th><th>Capacity</th><th>Tracked fish</th><th>Location</th><th>Status</th></tr></thead><tbody>{pageRows.map(tank => <tr key={tank.id}><td>{tank.name}</td><td>{tank.type}</td><td>{tank.capacityLitres} L</td><td>{tank.currentFishCount}</td><td>{tank.location || '—'}</td><td><select aria-label={`Status for ${tank.name}`} value={tank.status} disabled={busy || !online} onChange={event => void updateTankStatus(tank, event.target.value as Tank['status'])}><option value="active">Active</option><option value="maintenance">Maintenance</option><option value="inactive" disabled={tank.currentFishCount > 0}>Inactive</option></select></td></tr>)}</tbody></table>{!tanks.length && <p className="table-empty">No tanks or ponds recorded yet. Add one before registering a new batch.</p>}</section>}</CachedRecordPagination>
 
+    {canClear && <ClearTankPanel tanks={tanks} batches={selectableBatches} online={online} disabled={busy}/>}
+
     <section className="form-panel">
       <div className="form-panel-head"><div><h3>Production and mortality</h3><p>Each new production batch is assigned to an active tank. Mortality reduces its batch and tank counts together.</p></div></div>
       <form id="farm-entry" className="record-form" action={saveActivity}>
@@ -214,7 +217,7 @@ export function FarmWorkspace({ initialTanks, initialBatches, initialEvents, ini
           <label>Batch code<input name="batchCode" required minLength={2} maxLength={40}/></label>
           <label key="production-species">Species<input name="species" required minLength={2} maxLength={100}/></label>
           {canPrice && <label key="production-price">Selling price per fish (LKR)<input name="sellingUnitPrice" type="number" min="0" max="999999999.99" step="0.01" disabled={!online} placeholder="Optional"/></label>}
-          <label>Tank / pond<select name="tankId" required defaultValue=""><option value="" disabled>Choose an active tank</option>{activeTanks.map(tank => <option value={tank.id} key={tank.id}>{tank.name} · {tank.currentFishCount} tracked fish</option>)}</select></label>
+          <label>Tank / pond<select name="tankId" required defaultValue={activeTanks.some(tank => tank.id === stockTank && tank.currentFishCount === 0) ? stockTank : ""}><option value="" disabled>Choose an active tank</option>{activeTanks.map(tank => <option value={tank.id} key={tank.id}>{tank.name} · {tank.currentFishCount} tracked fish</option>)}</select></label>
         </> : <>
           <label>Batch<select name="batchId" required defaultValue=""><option value="" disabled>Choose a batch</option>{selectableBatches.filter(row => row.status === 'active' && Number(row.remainingQuantity) > 0).map(row => <option value={row.id} key={row.id}>{row.batchCode} · {row.species} · {row.remainingQuantity} available</option>)}</select></label>
           <label key="mortality-reason">Mortality reason<input name="reason" required minLength={2} maxLength={200}/></label>

@@ -6,6 +6,7 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { parseOverviewRange } from '@/modules/dashboard/date-range';
 import { pagination, type PageQuery } from '@/lib/pagination';
 import { ListPagination } from '@/app/dashboard/list-pagination';
+import { canClearFarmTank } from '@/modules/farm/clear-tank';
 import { FarmWorkspace } from './farm-workspace';
 import { canPostFarmSale, FARM_SALES_COLLECTION, type FarmSale } from '@/modules/farm/sales';
 import { FarmSaleForm } from './farm-sale-form';
@@ -77,7 +78,7 @@ export default async function FishFarmPage({ searchParams }: { searchParams: Pro
       <Link className="outline-button" aria-current={creditOnly ? 'page' : undefined} href={farmHistoryLink(true, range?.range)}>Credit sales only</Link>
     </nav>}
     {canViewSales && <FarmSaleHistory sales={saleRows} outstandingBySale={outstandingBySale} creditOnly={creditOnly} pagination={<ListPagination pathname="/dashboard/farm" params={params} paging={salePage} pageKey="salePage" anchor="farm-sales" label="Farm sales"/>}/>}
-    <FarmWorkspace key={JSON.stringify([range?.range, activity, batchPage.page, eventPage.page, tankPage.page])} activity={activity} canPrice={canPrice} activeBatchOptions={activeBatchOptions} eventBatchLabels={eventBatchLabels}
+    <FarmWorkspace key={JSON.stringify([range?.range, activity, batchPage.page, eventPage.page, tankPage.page])} activity={activity} canClear={canClearFarmTank(user.role)} canPrice={canPrice} stockTank={typeof params.stockTank === 'string' ? params.stockTank : undefined} activeBatchOptions={activeBatchOptions} eventBatchLabels={eventBatchLabels}
     batchPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={batchPage} pageKey="batchPage" anchor="fish-batches" label="Fish batches" />}
     tankHistoryPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={tankPage} pageKey="tankPage" anchor="tank-history" label="Tank history" />}
     farmEventsPagination={<ListPagination pathname="/dashboard/farm" params={params} paging={eventPage} pageKey="eventPage" anchor="farm-events" label="Farm events" />} initialTanks={initialTanks} initialBatches={initialBatches} initialEvents={initialEvents} initialTankEvents={initialTankEvents} userId={user.id}/></section></div>;
